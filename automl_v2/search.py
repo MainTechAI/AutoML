@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ from sklearn.base import clone
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, log_loss, matthews_corrcoef,
                              roc_auc_score)
 from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
 
@@ -83,6 +85,42 @@ class BaggedModel:
 
     def predict_proba(self, X):
         return np.mean([_proba(m, X, self.n_classes) for m in self.models], axis=0)
+
+
+def _logit(p: np.ndarray) -> np.ndarray:
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def stack_features(probas: list[np.ndarray]) -> np.ndarray:
+    """Level-2 inputs: the logits of each base model's probabilities (one column per class; binary: class 1)."""
+    return np.hstack([_logit(p[:, 1:] if p.shape[1] == 2 else p) for p in probas])
+
+
+class StackedModel:
+    """A level-2 model trained on the out-of-fold predictions of level-1 bagged models.
+
+    ``with_features``: the level-2 model also sees the original columns (the logits are added as extra
+    columns of the frame it receives); otherwise it sees only the level-1 logits.
+    """
+
+    def __init__(self, bases, l2_models, n_classes, with_features):
+        self.bases, self.l2_models, self.n_classes, self.with_features = bases, l2_models, n_classes, with_features
+
+    def l2_input(self, X: pd.DataFrame, Z: np.ndarray):
+        if not self.with_features:
+            return Z
+        zcols = [f"z{i}" for i in range(Z.shape[1])]
+        return pd.concat([X.reset_index(drop=True), pd.DataFrame(Z, columns=zcols)], axis=1)
+
+    def predict_proba(self, X):
+        Z = stack_features([b.predict_proba(X) for b in self.bases])
+        inp = self.l2_input(X, Z)
+        return np.mean([_proba(m, inp, self.n_classes) for m in self.l2_models], axis=0)
+
+
+class TrialTooSlow(RuntimeError):
+    pass
 
 
 def _internal_names(n: int) -> list[str]:
@@ -222,11 +260,15 @@ class AutoMLClassifier:
                  max_model_bytes: int | None = None, max_predict_ms: float | None = None,
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
-                 memory_limit_bytes: int | None = None, callback=None,
+                 memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
+                 stacking: bool = True,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
-        and only the best models that fit in it together are kept as ensemble candidates."""
+        and only the best models that fit in it together are kept as ensemble candidates.
+        n_parallel: trials run at the same time ("auto": up to 4 when n_jobs >= 4); cores are split between them.
+        stacking: also fit level-2 models on the best trials' out-of-fold predictions; ensemble selection
+        decides whether they are used."""
         self.time_budget, self.metric, self.n_folds = time_budget, metric, n_folds
         self.models, self.imbalance = models, imbalance
         self.max_model_bytes, self.max_predict_ms, self.min_score = max_model_bytes, max_predict_ms, min_score
@@ -235,6 +277,7 @@ class AutoMLClassifier:
         self.random_state, self.n_jobs, self.verbose = random_state, n_jobs, verbose
         self.memory_limit_bytes = memory_limit_bytes
         self.callback = callback  # called with each TrialRecord, e.g. to stream progress to a UI
+        self.n_parallel, self.stacking = n_parallel, stacking
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -292,8 +335,11 @@ class AutoMLClassifier:
             oof[va] = _proba(m, X.iloc[va], self.n_classes_)
             fold_models.append(m)
             held += serialized_bytes(m)
-            if held > self.memory_budget_:  # e.g. a fully grown forest on 100k rows, times 5 folds
-                raise TrialTooLarge(f"{name} fold models need more than {self.memory_budget_ / 1e9:.2f} GB")
+            share = self.memory_budget_ / self.parallel_
+            if held > share:  # e.g. a fully grown forest on 100k rows, times 5 folds
+                raise TrialTooLarge(f"{name} fold models need more than {share / 1e9:.2f} GB")
+            if time.perf_counter() > self.hard_deadline_ and len(fold_models) < len(folds):
+                raise TrialTooSlow(f"{name} stopped after {len(fold_models)} folds at the time budget")
         fit_s = time.perf_counter() - t0
         bagged = BaggedModel(fold_models, self.n_classes_)
         size, latency = self._measure(bagged)
@@ -328,9 +374,14 @@ class AutoMLClassifier:
         if self.metric not in LABEL_METRICS | PROBA_METRICS:
             raise ValueError(f"metric must be one of {sorted(LABEL_METRICS | PROBA_METRICS)}")
         self.num_, self.cat_ = split_columns(X, cat_features)
+        n_jobs = self.n_jobs if self.n_jobs > 0 else (os.cpu_count() or 1)
+        if self.n_parallel == "auto":
+            self.parallel_ = 1 if n_jobs < 4 else min(4, n_jobs // 2)
+        else:
+            self.parallel_ = max(1, min(int(self.n_parallel), n_jobs))
         self.ctx_ = Context(n_rows=len(X), n_features=X.shape[1], n_classes=self.n_classes_,
                             cat_mask=native_categorical_mask(X, self.num_, self.cat_),
-                            random_state=self.random_state, n_jobs=self.n_jobs,
+                            random_state=self.random_state, n_jobs=max(1, n_jobs // self.parallel_),
                             class_weight="balanced" if self.imbalance == "class_weight" else None)
         reg = default_registry()
         if self.models is not None:
@@ -342,19 +393,33 @@ class AutoMLClassifier:
         k = int(min(self.n_folds, max(2, min_class)))
         folds = list(StratifiedKFold(k, shuffle=True, random_state=self.random_state).split(X, y))
         self.records_: list[TrialRecord] = []
+        self.stack_records_: list[TrialRecord] = []
         names = list(self.registry_)
+        lock = threading.Lock()
+        reserve = (0.2 if self.stacking else 0.1) * self.time_budget  # time kept for stacking and ensembling
+        deadline = t_start + self.time_budget - reserve
+        self.hard_deadline_ = t_start + 0.95 * self.time_budget
+
+        def too_slow(name: str) -> bool:
+            """Skip a configuration that its family's history says cannot finish before the deadline."""
+            with lock:
+                past = [r.fit_seconds for r in self.records_ if r.model == name]
+            return bool(past) and time.perf_counter() + float(np.median(past)) > self.hard_deadline_
 
         def objective(trial: optuna.Trial):
             name = trial.suggest_categorical("model", names)
             fixed = trial.user_attrs.get("fixed_params")
             params = dict(fixed) if fixed is not None else self.registry_[name].suggest(trial)
             source = trial.user_attrs.get("source", "tpe")
+            if too_slow(name):
+                if all(too_slow(n) for n in names):
+                    trial.study.stop()
+                raise optuna.TrialPruned(f"{name} would not finish before the time budget")
             try:
                 rec = self._evaluate(name, params, X, y, folds, trial.number, source)
             except Exception as e:  # recorded, never silently scored as 999
                 trial.set_user_attr("error", f"{type(e).__name__}: {e}"[:300])
                 raise
-            self.records_.append(rec)
             # feasibility-aware TPE: values > 0 mean "violated"
             if self.max_model_bytes is not None:
                 trial.set_constraint("size", (rec.size_bytes - self.max_model_bytes) / self.max_model_bytes)
@@ -362,20 +427,23 @@ class AutoMLClassifier:
                 trial.set_constraint("latency", (rec.latency_ms - self.max_predict_ms) / self.max_predict_ms)
             if self.min_score is not None:
                 trial.set_constraint("score", self.min_score - rec.score)
-            self._prune_memory()
-            if self.callback is not None:
-                try:
-                    self.callback(rec)
-                except Exception:  # a broken progress reporter must not stop the search
-                    pass
+            with lock:
+                self.records_.append(rec)
+                self._prune_memory()
+                if self.callback is not None:
+                    try:
+                        self.callback(rec)
+                    except Exception:  # a broken progress reporter must not stop the search
+                        pass
             if self.verbose:
                 print(f"[{trial.number:3d}] {source:9s} {name:14s} {self.metric}={rec.score:.4f} "
                       f"fit={rec.fit_seconds:.1f}s feasible={rec.feasible}")
             return rec.score
 
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        sampler = optuna.samplers.TPESampler(
-            seed=self.random_state, multivariate=True, group=True, n_startup_trials=10)
+        sampler = optuna.samplers.TPESampler(  # constant liar: parallel workers avoid proposing the same point
+            seed=self.random_state, multivariate=True, group=True, n_startup_trials=10,
+            constant_liar=self.parallel_ > 1)
         self.study_ = optuna.create_study(direction="maximize", sampler=sampler)
         for name in names:  # zero-shot portfolio first
             for p in self.registry_[name].portfolio:
@@ -384,16 +452,17 @@ class AutoMLClassifier:
             if cfg.get("model") in self.registry_:
                 self.study_.enqueue_trial({"model": cfg["model"]},
                                           user_attrs={"fixed_params": cfg.get("params", {}), "source": "warmstart"})
-        reserve = 0.1 * self.time_budget  # keep time for ensembling
         # BLAS/OpenMP pools default to every core of the machine, not the cores this process may use;
         # on a 384-core node with 8 allotted that oversubscription made one trial take ~50x longer.
-        with warnings.catch_warnings(), threadpool_limits(limits=self.n_jobs if self.n_jobs > 0 else None):
+        with warnings.catch_warnings(), threadpool_limits(limits=self.ctx_.n_jobs):
             warnings.simplefilter("ignore")
-            self.study_.optimize(objective, timeout=max(1.0, self.time_budget - reserve), catch=(Exception,),
-                                 n_jobs=1)
-        self._prune_memory()
+            self.study_.optimize(objective, timeout=max(1.0, deadline - time.perf_counter()), catch=(Exception,),
+                                 n_jobs=self.parallel_)
+            self._prune_memory()
+            if self.stacking:
+                self._stack(X, y, folds)
 
-        cands = [r for r in self.records_ if r.feasible and r.oof is not None]
+        cands = [r for r in self.records_ + self.stack_records_ if r.feasible and r.oof is not None]
         if not cands:
             raise RuntimeError("no feasible model found; relax max_model_bytes / max_predict_ms / min_score")
         cands.sort(key=lambda r: -r.score)
@@ -435,6 +504,57 @@ class AutoMLClassifier:
                                           [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,
                                           self.threshold_)
 
+    def _stack(self, X, y, folds, max_bases: int = 10):
+        """Level-2 models on the best trials' out-of-fold predictions, cross-fitted on the same folds.
+
+        A logistic regression on the base logits, and LightGBM on the original columns plus those logits.
+        Each becomes a candidate with its own OOF predictions; ensemble selection decides if it is used.
+        """
+        from sklearn.linear_model import LogisticRegression
+        bases = sorted((r for r in self.records_ if r.feasible and r.oof is not None),
+                       key=lambda r: -r.score)[:max_bases]
+        if len(bases) < 2 or time.perf_counter() > self.hard_deadline_:
+            return
+        Z = stack_features([r.oof for r in bases])
+        configs = [("stack_logreg", False, lambda: LogisticRegression(C=0.5, max_iter=2000))]
+        if "lightgbm" in default_registry():
+            from lightgbm import LGBMClassifier
+            zcols = [f"z{i}" for i in range(Z.shape[1])]
+            configs.append(("stack_lgbm", True, lambda: make_pipeline(
+                make_preprocessor("native", self.num_ + zcols, self.cat_),
+                LGBMClassifier(n_estimators=200, learning_rate=0.05, num_leaves=15, min_child_samples=20,
+                               colsample_bytree=0.8, random_state=self.random_state,
+                               n_jobs=self.n_jobs if self.n_jobs > 0 else -1, verbose=-1))))
+        for name, with_features, make in configs:
+            if time.perf_counter() > self.hard_deadline_:
+                break
+            t0 = time.perf_counter()
+            holder = StackedModel([r.bagged for r in bases], [], self.n_classes_, with_features)
+            inp = holder.l2_input(X, Z)
+            oof = np.zeros((len(y), self.n_classes_))
+            try:
+                for tr, va in folds:
+                    part_tr = inp.iloc[tr] if with_features else inp[tr]
+                    part_va = inp.iloc[va] if with_features else inp[va]
+                    m = make().fit(part_tr, y[tr])
+                    oof[va] = _proba(m, part_va, self.n_classes_)
+                    holder.l2_models.append(m)
+            except Exception:  # noqa: BLE001 - a failed stacker is simply not a candidate
+                continue
+            size, latency = self._measure(holder)
+            score = score_proba(self.metric, y, oof)
+            feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
+                        and (self.max_predict_ms is None or latency <= self.max_predict_ms)
+                        and (self.min_score is None or score >= self.min_score))
+            rec = TrialRecord(-1 - len(self.stack_records_), name, dict(bases=[r.number for r in bases]), score,
+                              time.perf_counter() - t0, size, latency, feasible, "stack", oof, holder)
+            self.stack_records_.append(rec)
+            if self.callback is not None:
+                try:
+                    self.callback(rec)
+                except Exception:  # noqa: BLE001
+                    pass
+
     def predict_proba(self, X):
         return self.predictor_.predict_proba(X)
 
@@ -446,7 +566,8 @@ class AutoMLClassifier:
         weights = {id(r): w for w, r in getattr(self, "ensemble_", [])}
         rows = [dict(trial=r.number, source=r.source, model=r.model, score=r.score, fit_s=r.fit_seconds,
                      size_kb=r.size_bytes / 1024, latency_ms=r.latency_ms, feasible=r.feasible,
-                     ensemble_weight=weights.get(id(r), 0.0), params=r.params) for r in self.records_]
+                     ensemble_weight=weights.get(id(r), 0.0), params=r.params)
+                for r in self.records_ + getattr(self, "stack_records_", [])]
         return pd.DataFrame(rows).sort_values("score", ascending=False, ignore_index=True)
 
     def save(self, path):

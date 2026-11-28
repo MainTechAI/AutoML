@@ -1,5 +1,6 @@
 """Regression tests for the bugs found in the review (run: pytest -q tests)."""
 import os
+import time
 
 import numpy as np
 import pandas as pd
@@ -135,3 +136,32 @@ def test_memory_limit_stops_oversized_trials_and_bounds_kept_models():
     assert sum(r.size_bytes for r in kept) <= limit
     errors = [t.user_attrs.get("error", "") for t in clf.study_.trials]
     assert any("TrialTooLarge" in e for e in errors)
+
+def test_stacking_adds_cross_fitted_level2_candidates():
+    X, y = make_classification(600, 12, n_informative=6, flip_y=0.05, random_state=1)
+    clf = AutoMLClassifier(time_budget=25, n_folds=3, models=["hist_gb", "logreg", "random_forest"],
+                           random_state=0, n_jobs=2).fit(X, y)
+    stacks = {r.model for r in clf.stack_records_}
+    assert "stack_logreg" in stacks
+    assert all(r.oof is not None and r.oof.shape == (600, 2) for r in clf.stack_records_)
+    assert clf.ensemble_oof_score_ >= clf.best_single_score_ - 1e-9  # selection never makes OOF worse
+    assert clf.predict_proba(X[:5]).shape == (5, 2)
+    no_stack = AutoMLClassifier(time_budget=10, n_folds=3, models=["logreg"], stacking=False).fit(X, y)
+    assert no_stack.stack_records_ == []
+
+
+def test_parallel_trials_are_consistent():
+    X, y = load_breast_cancer(return_X_y=True)
+    clf = AutoMLClassifier(time_budget=20, n_folds=3, models=["hist_gb", "logreg", "random_forest"],
+                           n_jobs=4, n_parallel=2, random_state=0).fit(X, y)
+    numbers = [r.number for r in clf.records_]
+    assert clf.parallel_ == 2 and len(numbers) == len(set(numbers)) and len(numbers) >= 3
+
+
+def test_time_budget_is_respected_by_slow_models():
+    X, y = make_classification(4000, 30, random_state=0)
+    t0 = time.perf_counter()
+    clf = AutoMLClassifier(time_budget=15, n_folds=5, models=["svm", "random_forest"], random_state=0).fit(X, y)
+    assert time.perf_counter() - t0 < 15 * 1.6  # trials stop at the deadline instead of overrunning it
+    assert clf.records_
+
