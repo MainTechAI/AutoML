@@ -40,6 +40,23 @@ The new functionality is not present in the GUI.
 You need to specify key word arguments of the class _ModelSelection_.
 Examples can be found [here](https://github.com/MainTechAI/AutoML/tree/master/auto_ml/examples).
 ___
+### automl_v2 (new core, Python API)
+[`automl_v2/`](automl_v2/README.md) is a compact rewrite of the search core: leak-free pipelines fitted
+inside stratified folds, a zero-shot portfolio followed by Optuna TPE, model size / latency limits as real
+constraints, greedy ensemble selection over out-of-fold predictions, and threshold tuning.
+
+```
+pip install -r requirements-v2.txt
+python -m pytest -q tests
+```
+
+```python
+from automl_v2 import AutoMLClassifier
+clf = AutoMLClassifier(time_budget=300, metric="roc_auc", max_model_bytes=5_000_000, max_predict_ms=20)
+clf.fit(X_train, y_train)          # pandas DataFrame or numpy array; categoricals and NaN are handled
+clf.predict_proba(X_test)
+```
+___
 TODO:
 * Add type hints
 * Add docstrings
