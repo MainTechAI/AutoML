@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, presets, profiling, runner, settings, storage
+from . import __version__, assistant, connectors, presets, profiling, runner, settings, storage
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -89,6 +89,39 @@ async def upload(file: UploadFile = File(...)):
     if df.empty or df.shape[1] < 2:
         raise HTTPException(400, "The table needs at least two columns and one row.")
     return storage.save_dataset(df, file.filename or "data")
+
+
+class ConnectorIn(BaseModel):
+    config: dict = {}
+    table: str | None = None
+    name: str | None = None
+    limit: int = connectors.DEFAULT_ROW_LIMIT
+
+
+@app.get("/api/connectors")
+def list_connectors():
+    return [c.describe() for c in connectors.CONNECTORS.values()]
+
+
+@app.post("/api/connectors/{name}/tables")
+async def connector_tables(name: str, body: ConnectorIn):
+    try:
+        return dict(tables=await asyncio.to_thread(connectors.get(name).tables, body.config))
+    except connectors.ConnectorError as e:
+        _err(e)
+
+
+@app.post("/api/connectors/{name}/import")
+async def connector_import(name: str, body: ConnectorIn):
+    try:
+        conn = connectors.get(name)
+        df = await asyncio.to_thread(conn.read, body.config, body.table, max(1, min(body.limit, 5_000_000)))
+    except connectors.ConnectorError as e:
+        _err(e)
+    if df.empty or df.shape[1] < 2:
+        raise HTTPException(400, "The result needs at least two columns and one row.")
+    label = body.name or body.table or conn.title
+    return storage.save_dataset(df, label, source=conn.source(body.config, body.table))
 
 
 @app.get("/api/datasets")

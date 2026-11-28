@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Flow } from "../App";
 import { api, memory } from "../api";
+import ConnectorForm, { type ConnectorInfo } from "../components/ConnectorForm";
 import { Button, ErrorNote, Head } from "../components/ui";
 import type { DatasetMeta } from "../types";
 
@@ -9,12 +10,18 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<DatasetMeta[]>([]);
+  const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+  const [source, setSource] = useState("file");
   const input = useRef<HTMLInputElement>(null);
   const ds = flow.dataset;
 
   useEffect(() => {
     api.get<DatasetMeta[]>("/api/datasets").then(setRecent).catch(() => undefined);
   }, [ds?.id]);
+
+  useEffect(() => {
+    api.get<ConnectorInfo[]>("/api/connectors").then(setConnectors).catch(() => undefined);
+  }, []);
 
   async function upload(file: File) {
     setBusy(true);
@@ -54,7 +61,19 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
         Bring a table where each row is one case and one column holds the outcome you want to predict.
       </Head>
 
-      <button className="drop" data-over={over} onClick={() => input.current?.click()}
+      <div className="chips" role="tablist" aria-label="Where the data comes from">
+        <button className="chip" role="tab" aria-selected={source === "file"} aria-pressed={source === "file"} onClick={() => setSource("file")}>File on this computer</button>
+        {connectors.map((c) => (
+          <button key={c.name} className="chip" role="tab" aria-selected={source === c.name} aria-pressed={source === c.name}
+            onClick={() => setSource(c.name)}>{c.title}</button>
+        ))}
+      </div>
+
+      {source !== "file" && connectors.find((c) => c.name === source) && (
+        <ConnectorForm key={source} connector={connectors.find((c) => c.name === source)!} imported={(m) => { setSource("file"); open(m.id); }} />
+      )}
+
+      {source === "file" && <button className="drop" data-over={over} onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) upload(f); }}>
         <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
@@ -63,7 +82,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
         </svg>
         <strong>{busy ? "Reading your file…" : "Drop a file here, or choose one"}</strong>
         <span className="muted small">CSV, Excel, Parquet or JSON, up to 500 MB. It stays on this computer.</span>
-      </button>
+      </button>}
       <input ref={input} type="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.parquet,.json"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
       <ErrorNote message={error} />
@@ -86,7 +105,8 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
           <div className="spread">
             <div>
               <h2>{ds.name}</h2>
-              <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns</p>
+              <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns
+                {ds.source && ds.source.connector !== "file" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
             </div>
             <label className="field" style={{ minWidth: 260 }}>
               Column to predict

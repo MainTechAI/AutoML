@@ -1,0 +1,3 @@
+# The committed web bundle must be byte-identical to a fresh build on any OS (CI checks it).
+automl_studio/static/** binary
+automl_studio/web/** text eol=lf
