@@ -2,7 +2,9 @@ import pandas as pd
 from os import listdir
 from os.path import isfile, join
 import warnings
-from AutoML.meta_learning.util.utils import get_nearest_dids, clear_strings_in_dict
+import os
+from .util.utils import (get_nearest_dids, clear_strings_in_dict, evaluations_dir,
+                         load_metafeature_table, SKLEARN_FLOWS_PKL)
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 # TODO: remove absolute paths from the project
@@ -15,7 +17,7 @@ def get_optimal_hyperparameters_adaboost(closest_dids, n=1, p_type='automl', ver
     for dataset_id in closest_dids:
         df_res_did = get_parameters_by_did_adaboost(dataset_id, n=n, p_type=p_type)
         if df_res_did.shape[0] != 0:
-            df_results = df_results.append(df_res_did, ignore_index=True)
+            df_results = pd.concat([df_results, df_res_did], ignore_index=True)
             df_results = df_results.drop_duplicates(subset=df_results.columns.difference(['function','value']))
         if df_results.shape[0] >= n:
             break
@@ -32,7 +34,7 @@ def get_parameters_by_did_adaboost(did, n=1, p_type='automl'):
     # returns parameters of the best evaluations from OpenML
     #         when there is no such results, returns False
 
-    res_path = 'C:\\Users\\Trogwald\\Desktop\\push_it\\AutoML\\meta_learning\\\parameters_results_study1\\'+str(did)+'\\'
+    res_path = evaluations_dir(did)
 
     pkls = [f for f in listdir(res_path) if isfile(join(res_path, f))]
     tids = [int(f.replace('.pkl','')) for f in pkls]
@@ -42,7 +44,7 @@ def get_parameters_by_did_adaboost(did, n=1, p_type='automl'):
         # combine results from all task_ids
         df_res_tid = get_params_adaboost(did, tid, n, p_type)
         if df_res_tid.shape[0] != 0:
-            df_results = df_results.append(df_res_tid, ignore_index=True)
+            df_results = pd.concat([df_results, df_res_tid], ignore_index=True)
             df_results = df_results.drop_duplicates(subset=df_results.columns.difference(['function','value']))
 
     # get only n best results
@@ -56,12 +58,11 @@ def get_parameters_by_did_adaboost(did, n=1, p_type='automl'):
 # The most important function I guess
 def get_params_adaboost(did, tid, num_results, p_type='automl', pipeline=True):
     # Load all evaluations for a given task_id
-    path = 'C:\\Users\\Trogwald\\Desktop\\push_it\\AutoML\\meta_learning\\'
-    fpath = path + 'parameters_results_study1\\' + str(did) + '\\' + str(tid) + '.pkl'
+    fpath = os.path.join(evaluations_dir(did), str(tid) + '.pkl')
     df = pd.read_pickle(fpath)
 
     # Filter out other packages (Weka, R, etc)
-    FLOW_IDS_ALLOWED = pd.read_pickle(path+r'util\df_sklearn_flows.pkl').id.to_list()
+    FLOW_IDS_ALLOWED = pd.read_pickle(SKLEARN_FLOWS_PKL).id.to_list()
     df = df.loc[df['flow_id'].isin(FLOW_IDS_ALLOWED)].reset_index(drop=True)
 
     # 1. Strict search for RandomForest algorithm (without Pipeline, VotingClassifier, etc)
@@ -86,7 +87,7 @@ def get_params_adaboost(did, tid, num_results, p_type='automl', pipeline=True):
                 continue
             parsed['function'] = metric
             parsed['value'] = value
-            df_params = df_params.append(parsed, ignore_index=True)
+            df_params = pd.concat([df_params, pd.DataFrame([parsed])], ignore_index=True)
             df_params = df_params.drop_duplicates(subset=df_params.columns.difference(['function','value']))
             if df_params.shape[0] == num_results:
                 break
@@ -125,8 +126,7 @@ def parse_adaboost_all(param_dict):
 
 if __name__ == "__main__":
     # Test data (20 samples from OpenML)
-    dqt = r'C:\Users\Trogwald\Desktop\push_it\AutoML\meta_learning\datasets_metafeatures\df_dids_for_test.pkl'
-    datasets_qualities_test = pd.read_pickle(dqt)
+    datasets_qualities_test = load_metafeature_table('test')
     X_test = datasets_qualities_test.drop('Dataset_ID', axis=1).values
     metafeatures = X_test[1]
 

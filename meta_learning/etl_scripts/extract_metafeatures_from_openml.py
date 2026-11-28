@@ -70,7 +70,7 @@ def extract_meta_features_openml(dataset_id, save_dir):
     res = model.extract(suppress_warnings=True, verbose=2, out_type=pd.DataFrame)  # cat_cols=categorical_cols
 
     # save results
-    path = save_dir + str(dataset_id) + '.pkl'
+    path = os.path.join(save_dir, str(dataset_id) + '.pkl')
     res.to_pickle(path)
 
     print("Meta-features of Dataset(id=" + str(dataset_id) + ') were extracted')
@@ -79,7 +79,10 @@ def extract_meta_features_openml(dataset_id, save_dir):
 # datasets_id from Study1 (~500 datasets)
 study = openml.study.get_study(study_id=study_id)
 print(study.data)
-folder = r"C:\Users\Trogwald\Desktop\push_it\AutoML\meta_learning\datasets_metafeatures\\"
+import os
+META_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESULTS_DIR = os.environ.get('AUTOML_META_RESULTS', os.path.join(META_DIR, 'parameters_results_study1'))
+folder = os.path.join(META_DIR, 'datasets_metafeatures')
 
 
 for ds_id in study.data:
@@ -93,15 +96,15 @@ for ds_id in study.data:
 study1_metafeatures = pd.DataFrame()
 
 for ds_id in study.data:
-    path = folder + str(ds_id) + '.pkl'
+    path = os.path.join(folder, str(ds_id) + '.pkl')
     loaded_mf = pd.read_pickle(path)
     loaded_mf['Dataset_ID'] = ds_id
-    study1_metafeatures = study1_metafeatures.append(loaded_mf, ignore_index=True)
+    study1_metafeatures = pd.concat([study1_metafeatures, loaded_mf], ignore_index=True)
 
 column1 = study1_metafeatures.pop('Dataset_ID')
 study1_metafeatures.insert(0, 'Dataset_ID', column1)
 
-study1_metafeatures.to_csv(folder+'study1_metafeatures.csv',index=False)
+study1_metafeatures.to_csv(os.path.join(folder, 'study1_metafeatures.csv'), index=False)
 
 
 #######################################
@@ -110,13 +113,13 @@ study1_metafeatures.to_csv(folder+'study1_metafeatures.csv',index=False)
 #######################################
 
 
-folder = r"C:\Users\Trogwald\Desktop\push_it\AutoML\meta_learning\\"
+folder = META_DIR
 
 
-all_dids = pd.read_csv(folder+'datasets_metafeatures\\study1_metafeatures.csv').Dataset_ID.values.tolist()
+all_dids = pd.read_csv(os.path.join(folder, 'datasets_metafeatures', 'study1_metafeatures.csv')).Dataset_ID.values.tolist()
 all_dids = set(all_dids)
 
-did_tid = pd.read_pickle(folder+'util\\did_tid.pkl')
+did_tid = pd.read_pickle(os.path.join(folder, 'util', 'did_tid.pkl'))
 task_exist = []
 task_not_exist = []
 dataset_exist = []
@@ -124,7 +127,7 @@ dataset_exist = []
 
 for did, tid_list in did_tid.items():
     for tid in tid_list:
-        file_path = folder + 'parameters_results_study1\\' + str(did) + '\\' + str(tid) + '.pkl'
+        file_path = os.path.join(RESULTS_DIR, str(did), str(tid) + '.pkl')
 
         is_exist = os.path.exists(file_path)
         if is_exist:
@@ -151,13 +154,13 @@ dataset_not_exist = list(dataset_not_exist)
 dataset_not_exist = list(map(int, dataset_not_exist))
 
 # Split dataset with meta-features into two datasets (train, test)
-all_meta_features = pd.read_csv(folder+'datasets_metafeatures\\study1_metafeatures.csv')
+all_meta_features = pd.read_csv(os.path.join(folder, 'datasets_metafeatures', 'study1_metafeatures.csv'))
 
 df_dids_for_train = all_meta_features.loc[all_meta_features['Dataset_ID'].isin(dataset_exist)].reset_index(drop=True)
-df_dids_for_train.to_pickle(folder+'datasets_metafeatures\\df_dids_for_train.pkl')
+df_dids_for_train.to_pickle(os.path.join(folder, 'datasets_metafeatures', 'df_dids_for_train.pkl'))
 
 df_dids_for_test = all_meta_features.loc[all_meta_features['Dataset_ID'].isin(dataset_not_exist)].reset_index(drop=True)
-df_dids_for_test.to_pickle(folder+'datasets_metafeatures\\df_dids_for_test.pkl')
+df_dids_for_test.to_pickle(os.path.join(folder, 'datasets_metafeatures', 'df_dids_for_test.pkl'))
 
 # 20 datasets for test
 # 492 datasets for train
