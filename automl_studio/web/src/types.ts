@@ -46,6 +46,7 @@ export interface DatasetMeta {
   n_cols: number;
   columns: string[];
   created: number;
+  source?: Record<string, string | null>;
   preview?: Record<string, unknown>[];
 }
 

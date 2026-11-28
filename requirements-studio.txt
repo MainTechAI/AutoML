@@ -6,6 +6,8 @@ httpx>=0.27
 pydantic>=2.7
 pyarrow>=16
 openpyxl>=3.1
+# data connectors: databases (add your driver, e.g. psycopg or pymysql); cloud storage needs fsspec + s3fs/gcsfs/adlfs
+sqlalchemy>=2.0
 # AI providers: install the ones you use
 anthropic>=2.14
 openai>=1.50
