@@ -1,4 +1,5 @@
 import ast
+import io
 import os
 import re
 import warnings
@@ -410,7 +411,11 @@ class ModelSelection:
 
         # The search only evaluated clones; refit the best model on all the data so that
         # optimal_results[0][1] and the saved models can predict.
-        self.get_model(0)
+        try:
+            self.get_model(0)
+        except IndexError:
+            print('No model satisfies the requirements after refitting on all the data')
+            self.status = 'no_solution'
         return self
 
     def _metalearning_space(self):
@@ -422,10 +427,14 @@ class ModelSelection:
         from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
         from meta_learning.util.utils import get_nearest_dids, extract_meta_features
 
-        x_encoded = self._make_preprocessor().fit_transform(self.x)
+        # With a holdout, the validation rows must not influence which configurations are tried.
+        # (In CV mode every row is used both to pick the warm start and to score it; judge the
+        # warm start on data kept out of fit() altogether.)
+        x_meta, y_meta = (self.x_train, self.y_train) if self.valtype == 'H' else (self.x, self.y)
+        x_encoded = self._make_preprocessor().fit_transform(x_meta)
         n_num = len(self.num_features)
         cat_after_prep = list(range(n_num, n_num + len(self.cat_features)))
-        metafeatures = extract_meta_features(x_encoded, self.y, cat_after_prep)
+        metafeatures = extract_meta_features(x_encoded, y_meta, cat_after_prep)
         closest_dids = get_nearest_dids(metafeatures)
 
         parsers = [
@@ -491,17 +500,44 @@ class ModelSelection:
         self.optimal_results.sort(key=lambda val: val[0], reverse=True)
         self._fitted = {}
 
+    def _deployed_cost(self, fitted):
+        """(bytes written by joblib.dump, median single-row predict ms) of the model that is saved."""
+        buf = io.BytesIO()
+        joblib.dump(fitted, buf)
+        row = self.x.iloc[:1] if hasattr(self.x, 'iloc') else self.x[:1]
+        fitted.predict(row)  # warm-up
+        times = []
+        for _ in range(5):
+            start = perf_counter()
+            fitted.predict(row)
+            times.append(perf_counter() - start)
+        return buf.getbuffer().nbytes, 1000.0 * float(np.median(times))
+
     def get_model(self, i=0):
         """Returns the i-th best model, fitted on all the data passed to fit().
 
         The returned model takes rows with the same columns as ``x`` and predicts the original labels.
         Models are refitted lazily (and cached), because the search only fits clones inside the folds.
+        A refit model can be larger or slower than its fold models (k-NN stores every row), so the
+        refit model is measured again; one that breaks max_model_memory or max_prediction_time is
+        dropped from optimal_results, marked infeasible, and the next one is used.
+        Raises IndexError when no model is left.
         """
-        if i not in self._fitted:
-            accuracy, model, name, *rest = self.optimal_results[i]
+        while i not in self._fitted:
+            if i >= len(self.optimal_results):
+                raise IndexError('no model %d satisfies the requirements' % i)
+            accuracy, model, name, mem, pred_time, train_time = self.optimal_results[i]
             fitted = LabelDecodingClassifier(model).fit(self.x, self.original_y)
-            self._fitted[i] = fitted
-            self.optimal_results[i] = (accuracy, fitted, name, *rest)
+            size, latency = self._deployed_cost(fitted)
+            if size <= self.max_model_memory and latency <= self.max_prediction_time:
+                self._fitted[i] = fitted
+                self.optimal_results[i] = (accuracy, fitted, name, size, latency, train_time)
+                continue
+            print('%s refitted on all rows: %d bytes, %.2f ms, over the limits; dropped' % (name, size, latency))
+            rows = self.results_excel['model'].map(lambda m: m is model)
+            self.results_excel.loc[rows, ['model_memory', 'prediction_time_ms', 'feasible']] = [size, latency, False]
+            del self.optimal_results[i]
+            self._fitted = {k - (k > i): v for k, v in self._fitted.items()}
         return self._fitted[i]
 
     def save_results(self, n_best='All', save_excel=True, save_config=True):
@@ -514,11 +550,16 @@ class ModelSelection:
             named = {"All": len(self.optimal_results), None: 0, "The best": 1, "Top 5": 5, "Top 10": 10,
                      "Top 25": 25, "Top 50": 50}
             model_num = n_best if isinstance(n_best, int) else named[n_best]
-            for i in range(min(model_num, len(self.optimal_results))):
-                model = self.get_model(i)
+            i = 0
+            while i < min(model_num, len(self.optimal_results)):
+                try:
+                    model = self.get_model(i)  # may drop models that break the limits after refitting
+                except IndexError:
+                    break
                 name = str(i + 1) + '_' + str(self.optimal_results[i][2]) + '_' + str(self.optimal_results[i][0])
                 print('Save model: ' + name)
                 joblib.dump(model, os.path.join(path, name + '.joblib'))
+                i += 1
 
         if save_excel == True:
             self.results_excel.sort_values(by='accuracy', ascending=False).to_excel(
