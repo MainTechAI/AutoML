@@ -58,6 +58,26 @@ def CD_processing(path):
 
     return num_cols,cat_cols,txt_cols, label_col
 
+
+def split_features_and_label(DS, num_cols, cat_cols, txt_cols, label_col):
+    """
+    Splits the loaded table into features and label.
+
+    Returns x (numeric and categorical columns only, label excluded), y, and the numeric and
+    categorical column indices re-mapped to the columns of x.
+    """
+    if label_col is None:
+        raise ValueError('The column description file has no Label column')
+    if txt_cols:
+        print('Text columns are not supported yet and will be ignored:', txt_cols)
+    feature_cols = sorted(set(num_cols) | set(cat_cols))
+    if label_col in feature_cols:
+        raise ValueError('The label column is also described as a feature column')
+    position = {col: i for i, col in enumerate(feature_cols)}
+    x = DS[:, feature_cols]
+    y = DS[:, label_col]
+    return x, y, [position[c] for c in num_cols], [position[c] for c in cat_cols]
+
 #########################################
 
 

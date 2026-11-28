@@ -2,9 +2,15 @@ from sklearn import naive_bayes, svm, linear_model, discriminant_analysis, neigh
 from sklearn import tree, ensemble, semi_supervised, neural_network
 from hyperopt import hp
 import xgboost
-import dbn
-import polylearn
 import numpy as np
+try:  # optional, only needed for the (disabled) DBN / polylearn models
+    import dbn
+except ImportError:
+    dbn = None
+try:
+    import polylearn
+except ImportError:
+    polylearn = None
 import uuid
 
 np.random.seed(42)
@@ -148,24 +154,16 @@ class XGBoost:
             'scale': None,
             'model': xgboost.XGBClassifier,
             'param': {
-                # "n_estimators":hp.randint('XGBoost_p1', 500), # was 5000
-                # "subsample":hp.uniform('XGBoost_p3', 0.1, 1),
-                # "booster": hp.choice('XGBoost_p4', ["gbtree","gblinear","dart"]),
-                # 'max_depth': hp.choice('XGBoost_p5',range(1,15)),
-                # "min_child_weight":hp.loguniform('XGBoost_p6', 0, 4.852),
-                # "colsample_bytree":hp.uniform('XGBoost_p7', 0,1),
-                # "colsample_bylevel":hp.uniform('XGBoost_p8', 0,1),
-                # "reg_lambda":hp.loguniform('XGBoost_p9', -6.931, 6.931),
-                # "reg_alpha":hp.loguniform('XGBoost_p10', -6.931, 6.931),
-                'eval_metric': 'mlogloss',
-                "learning_rate": hp.loguniform('XGBoost_p2', -6.931, 0),
-                'max_depth': ('XGBoost_p5', range(1, 15)),
-                'gamma': ('gamma', 1, 9),
-                'reg_alpha': ('reg_alpha', 40, 180, 1),
-                'reg_lambda': ('reg_lambda', 0, 1),
-                'colsample_bytree': ('colsample_bytree', 0.5, 1),
-                'min_child_weight': ('min_child_weight', 0, 10, 1),
-                'n_estimators': ('XGBoost_p1', 500),
+                'n_estimators': hp.quniform('XGBoost_n_estimators', 50, 1000, 25),
+                'learning_rate': hp.loguniform('XGBoost_learning_rate', np.log(0.005), np.log(0.3)),
+                'max_depth': hp.quniform('XGBoost_max_depth', 2, 12, 1),
+                'min_child_weight': hp.loguniform('XGBoost_min_child_weight', 0, np.log(32)),
+                'subsample': hp.uniform('XGBoost_subsample', 0.5, 1.0),
+                'colsample_bytree': hp.uniform('XGBoost_colsample_bytree', 0.3, 1.0),
+                'reg_lambda': hp.loguniform('XGBoost_reg_lambda', np.log(1e-3), np.log(100)),
+                'reg_alpha': hp.loguniform('XGBoost_reg_alpha', np.log(1e-3), np.log(100)),
+                'gamma': hp.pchoice('XGBoost_gamma', [(0.5, 0.0), (0.5, hp.loguniform('XGBoost_gamma_v',
+                                                                                     np.log(1e-3), np.log(5)))]),
             }
         }
 
@@ -200,7 +198,7 @@ class Perceptron:
 
 class Ridge:
     def __init__(self, ):
-        self.name = 'Ridge regression сlassifier'
+        self.name = 'Ridge regression classifier'
         self.short_name = 'Ridge'
 
         self.scale = None
@@ -299,7 +297,7 @@ class LDA:
                 {
                     'solver': hp.choice('LDA_p11', ['lsqr', 'eigen']),
                     'shrinkage': hp.choice('LDA_p12', [None, 'auto', hp.uniform('LDA_p121', 0, 1)]),
-                    'tol': None,
+                    'tol': 1e-4,
                 },
                 {
                     'solver': 'svd',
@@ -563,10 +561,10 @@ class BaggingSVC:
         """
 
         self.name = 'Bagging classifier'
-        self.short_name = 'Bagging(SVС)'
+        self.short_name = 'Bagging(SVC)'
 
         self.default_parameters = {
-            "base_estimator": None,
+            "estimator": None,
             "n_estimators": 10,
             "max_samples": 1.0,
             "max_features": 1.0,
@@ -581,25 +579,25 @@ class BaggingSVC:
         }
 
         self.search_space = {
-            'name': 'Bagging(SVС)',
+            'name': 'Bagging(SVC)',
             'model': ensemble.BaggingClassifier,
-            "scale": hp.choice('Bagging(SVС)_scale', [True, False]),
+            "scale": hp.choice('Bagging(SVC)_scale', [True, False]),
             'param': {
-                "bootstrap": hp.choice('Bagging(SVС)_bootstrap', [True, False]),
-                "n_estimators": hp.choice('Bagging(SVС)_n_estimators', [4, 8, 16, 32, 64]),
-                "max_features": hp.pchoice('Bagging(SVС)_max_features', [(0.05, 0.8), (0.15, 0.9), (0.8, 1.0)]),
-                "max_samples": hp.pchoice('Bagging(SVС)_max_samples', [(0.05, 0.8), (0.15, 0.9), (0.8, 1.0)]),
-                "bootstrap_features": hp.choice('Bagging(SVС)_bootstrap_features', [True, False]),
-                "base_estimator": hp.choice('Bagging(SVС)_base_estimator', [
+                "bootstrap": hp.choice('Bagging(SVC)_bootstrap', [True, False]),
+                "n_estimators": hp.choice('Bagging(SVC)_n_estimators', [4, 8, 16, 32, 64]),
+                "max_features": hp.pchoice('Bagging(SVC)_max_features', [(0.05, 0.8), (0.15, 0.9), (0.8, 1.0)]),
+                "max_samples": hp.pchoice('Bagging(SVC)_max_samples', [(0.05, 0.8), (0.15, 0.9), (0.8, 1.0)]),
+                "bootstrap_features": hp.choice('Bagging(SVC)_bootstrap_features', [True, False]),
+                "estimator": hp.choice('Bagging(SVC)_base_estimator', [
                     {
                         "model": svm.SVC,
                         "param": {
                             "kernel": 'rbf',
-                            'gamma': hp.pchoice('Bagging(SVС)_p1_gamma', [(0.05, 'scale'), (0.05, 'auto'),
+                            'gamma': hp.pchoice('Bagging(SVC)_p1_gamma', [(0.05, 'scale'), (0.05, 'auto'),
                                                                           (0.9,
-                                                                           hp.loguniform('Bagging(SVС)_p1_gamma_sub',
+                                                                           hp.loguniform('Bagging(SVC)_p1_gamma_sub',
                                                                                          -10.4, 2.08))]),
-                            'C': hp.loguniform('Bagging(SVС)_p1_C', -3.46, 4),
+                            'C': hp.loguniform('Bagging(SVC)_p1_C', -3.46, 4),
                         }
                     },
                     {
@@ -723,21 +721,20 @@ class AdaBoost:
         self.scale = None
 
         self.default_parameters = {
-            "base_estimator": None,
+            "estimator": None,
             "n_estimators": 50,
             "learning_rate": 1.,
-            "algorithm": 'SAMME.R',
+            "algorithm": 'SAMME',
             "random_state": None
         }
 
         self.parameters_mandatory_first_check = [
-            {"base_estimator": DecisionTree().get_skl_estimator(max_depth=10)}
+            {"estimator": DecisionTree().get_skl_estimator(max_depth=10)}
         ]
 
         self.parameters_range = {
             "learning_rate": [0.01, 2.0],  # (log-scale)
-            "base_estimator": DecisionTree().get_skl_estimator(
-                max_depth=[1, 10])  # (10 optimal maybe need more)
+            "estimator_max_depth": [1, 10],
         }
 
         self.hpo_results = []
@@ -746,10 +743,17 @@ class AdaBoost:
             'name': 'AdaBoost',
             'model': ensemble.AdaBoostClassifier,
             'param': {
-                "learning_rate": hp.uniform('AdaBoost_p1', 0.01, 2.0),
-                "base_estimator": {
-                    "model": DecisionTree().search_space['model'],
-                    "param": DecisionTree().search_space['param']
+                "learning_rate": hp.loguniform('AdaBoost_p1', np.log(0.01), np.log(2.0)),
+                "n_estimators": hp.choice('AdaBoost_n_estimators', [50, 100, 200, 400]),
+                # Boosting needs weak learners. The generic DecisionTree space drew max_depth=None
+                # (fully grown trees) 70% of the time, so most AdaBoost trials were near-useless.
+                "estimator": {
+                    "model": tree.DecisionTreeClassifier,
+                    "param": {
+                        'max_depth': hp.choice('AdaBoost_tree_max_depth', list(range(1, 11))),
+                        'criterion': hp.choice('AdaBoost_tree_criterion', ['gini', 'entropy']),
+                        'min_samples_leaf': hp.choice('AdaBoost_tree_min_samples_leaf', [1, 5, 10, 20]),
+                    }
                 }
             }
         }

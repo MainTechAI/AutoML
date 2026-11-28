@@ -5,7 +5,7 @@ import os
 from os.path import expanduser
 import sys
 from utility.dialog import Ui_Dialog, Ui_WarningPaths, Ui_WarningName, Ui_WarningModels
-from utility.data import load_DS_as_np, load_CD_as_list, CD_processing
+from utility.data import load_DS_as_np, load_CD_as_list, CD_processing, split_features_and_label
 import config
 import time
 import auto
@@ -53,12 +53,13 @@ class ModelSeletionThread(QThread):
             cfg['search_options']['iterations']
         )
 
+        # x must not contain the label column (passing the whole table leaked the label into the features)
+        x, y, num_features, cat_features = split_features_and_label(DS, num_cols, cat_cols, txt_cols, label_col)
         MS.fit(
-            x=DS,
-            y=DS[:, label_col],
-            num_features=num_cols,
-            cat_features=cat_cols,
-            txt_features=txt_cols,
+            x=x,
+            y=y,
+            num_features=num_features,
+            cat_features=cat_features,
         )
         MS.save_results(n_best=cfg['search_options']['saved_top_models_amount'])
 
