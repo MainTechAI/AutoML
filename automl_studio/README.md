@@ -1,0 +1,72 @@
+# AutoML Studio
+
+A local web app for building classification models without writing code, on top of the `automl_v2` core.
+It runs on your computer; data never leaves it unless you turn on an AI provider, and even then only column
+statistics are sent by default.
+
+```bash
+pip install -r requirements-v2.txt -r requirements-studio.txt
+python -m automl_studio          # opens http://127.0.0.1:8765/
+```
+
+## The flow
+
+1. **Data.** Drop in a CSV, Excel, Parquet or JSON file and pick the column to predict.
+2. **Check.** Automatic checks find:
+   - target leakage (a single column that predicts the outcome almost perfectly, or a column whose blank/filled pattern reveals it);
+   - ID-like, constant and mostly empty columns;
+   - dates, class imbalance, rare classes, duplicates, small data, and continuous targets.
+
+   Each check explains the risk in plain language and offers a one-click fix. Critical fixes are on by default.
+3. **Plan.** Choose a preset, or edit the settings: search time, metric, rare-outcome handling, model size and speed limits, model families. Presets: Quick look, Balanced, Best quality, and Small and fast model.
+4. **Run.** The search runs in its own process. Each trial appears live on the chart and as a point of light on the landscape behind the panels.
+5. **Results.**
+   - The test score from rows held out before the search, with a 95% bootstrap interval, and all other metrics.
+   - The size and single-row latency of the saved model, a confusion matrix, permutation importance and a leaderboard.
+   - Model download and a Python snippet for predicting new rows.
+
+**Comparing plans.** A run can compare up to 4 plans on the same training and test rows, for example an AI plan against the suggested preset. Each plan is tested against the first with a paired bootstrap, and p-values are Holm-corrected. The app says plainly when a difference is within chance.
+
+## AI features (optional)
+
+Settings supports these providers:
+- **Anthropic** (Claude, default `claude-opus-5-5`)
+- **OpenAI**
+- **Google Gemini**
+- **Ollama** (local models, free and private)
+
+Anthropic, OpenAI and Gemini use their own SDKs; Ollama is called over its local HTTP API. A Claude.ai subscription can't be used by third-party apps, so Claude needs an API key.
+
+| Feature | What the model sees | What is checked |
+|---|---|---|
+| **Review my problem** | the data profile | fixes may only use allowed actions on existing columns |
+| **Propose a plan** | the profile, the model registry, your goal | models, metric, budget and limits are validated; warm-start hyperparameters are validated by building the estimator; nothing is executed as code |
+| **Research** | abstracts from OpenAlex and arXiv, plus the profile | citations to papers that were not retrieved are removed; the report is a pre-registered protocol with hypotheses, baselines, validation, statistical test and minimum effect |
+
+Every answer must match a JSON schema, using the provider's structured-output mode. A failed validation is sent back once for correction. Every prompt and answer is stored in `~/.automl_studio/llm_log/`.
+
+**Privacy and security**
+- Sample rows are sent only if you allow it in Settings.
+- Keys go to the OS keychain when `keyring` is installed, otherwise to a file only your user can read. They are never sent back to the browser in full.
+- The server listens on 127.0.0.1 only and rejects non-localhost Host headers (DNS rebinding).
+- Every API call needs a per-session token that only the served page knows.
+
+## Development
+
+```bash
+cd automl_studio/web && npm install
+npm run dev          # Vite on :5173, proxies /api to a studio server started with `python -m automl_studio`
+npm run build        # type-checks and writes the bundle to automl_studio/static (committed)
+python -m pytest -q tests/test_studio.py
+```
+
+Data lives in `AUTOML_STUDIO_HOME` (default `~/.automl_studio`): `datasets/`, `runs/<id>/` (spec, events, result, models), `llm_log/`, and `settings.json`.
+
+**Design.** "Liquid Glass" panels: translucent, blurred and with a specular rim, over a loss-landscape backdrop. Bricolage Grotesque headings and Atkinson Hyperlegible Next text. Light and dark themes. A solid-panel mode follows `prefers-reduced-transparency` or the Settings toggle, and `prefers-reduced-motion` is respected. The layout works at phone widths.
+
+**Not in this MVP:**
+- data connectors (#76);
+- regression and time series;
+- running the research protocol automatically as repeated CV (#75);
+- editing hyperparameter ranges;
+- the PyQt GUI, which stays as it is.

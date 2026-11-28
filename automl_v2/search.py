@@ -222,7 +222,7 @@ class AutoMLClassifier:
                  max_model_bytes: int | None = None, max_predict_ms: float | None = None,
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
-                 memory_limit_bytes: int | None = None,
+                 memory_limit_bytes: int | None = None, callback=None,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
@@ -234,6 +234,7 @@ class AutoMLClassifier:
         self.ensemble_size, self.top_k, self.tune_threshold = ensemble_size, top_k, tune_threshold
         self.random_state, self.n_jobs, self.verbose = random_state, n_jobs, verbose
         self.memory_limit_bytes = memory_limit_bytes
+        self.callback = callback  # called with each TrialRecord, e.g. to stream progress to a UI
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -362,6 +363,11 @@ class AutoMLClassifier:
             if self.min_score is not None:
                 trial.set_constraint("score", self.min_score - rec.score)
             self._prune_memory()
+            if self.callback is not None:
+                try:
+                    self.callback(rec)
+                except Exception:  # a broken progress reporter must not stop the search
+                    pass
             if self.verbose:
                 print(f"[{trial.number:3d}] {source:9s} {name:14s} {self.metric}={rec.score:.4f} "
                       f"fit={rec.fit_seconds:.1f}s feasible={rec.feasible}")

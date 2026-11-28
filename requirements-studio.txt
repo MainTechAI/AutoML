@@ -1,0 +1,14 @@
+# AutoML Studio (web app) on top of requirements-v2.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+httpx>=0.27
+pydantic>=2.7
+pyarrow>=16
+openpyxl>=3.1
+# AI providers: install the ones you use
+anthropic>=2.14
+openai>=1.50
+google-genai>=1.0
+# optional: store API keys in the OS keychain
+# keyring>=25

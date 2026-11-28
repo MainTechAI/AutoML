@@ -1,0 +1,131 @@
+import { Fragment, useEffect, useState } from "react";
+import { api, withToken } from "../api";
+import { ArmCompare, BarList, Confusion } from "../components/charts";
+import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
+import type { ArmResult, RunInfo } from "../types";
+
+function verdict(r: RunInfo["result"] & object, metric: string): string {
+  const c = r.comparisons[0];
+  if (!c) return "";
+  const a = r.arms[c.arm].title, b = r.arms[c.versus].title;
+  const d = Math.abs(c.difference).toFixed(3);
+  if (!c.significant)
+    return `“${a}” and “${b}” differ by ${d} ${METRIC_NAMES[metric]}, which is within what chance alone produces on this test set (p = ${c.p_holm.toFixed(2)}). Treat them as equally good.`;
+  return `“${c.better ? a : b}” is better by ${d} ${METRIC_NAMES[metric]} (p = ${c.p_holm.toFixed(3)} after correction), a difference unlikely to be chance.`;
+}
+
+function ensembleText(a: ArmResult): string {
+  const by = new Map<string, { w: number; n: number }>();
+  for (const e of a.ensemble) {
+    const cur = by.get(e.model) ?? { w: 0, n: 0 };
+    by.set(e.model, { w: cur.w + e.weight, n: cur.n + 1 });
+  }
+  return [...by.entries()].sort((x, y) => y[1].w - x[1].w)
+    .map(([model, { w, n }]) => `${model} ${(100 * w).toFixed(0)}%${n > 1 ? ` (${n} settings)` : ""}`).join(", ");
+}
+
+export default function ResultsView({ runId, again }: { runId: string; again: () => void }) {
+  const [info, setInfo] = useState<RunInfo | null>(null);
+  const [arm, setArm] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [script, setScript] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setArm(r.result?.best_arm ?? 0); }).catch((e) => setError(e.message));
+  }, [runId]);
+
+  if (error) return <ErrorNote message={error} />;
+  if (!info) return <p className="muted">Loading results…</p>;
+  if (!info.result) return <><Head title="No results yet" /><p className="muted">The run is {info.status.state}.</p><ErrorNote message={info.status.error ?? null} /></>;
+  const res = info.result;
+  const a: ArmResult = res.arms[arm];
+  const m = a.metric;
+  const plan = a.plan;
+  const lower = LOWER_IS_BETTER.has(m);
+
+  return (
+    <>
+      <Head title={`Test ${METRIC_NAMES[m] ?? m}: ${fmtMetric(m, a.metrics[m])}`}>
+        Measured once on {res.n_test.toLocaleString()} rows the model never saw. The true value lies between{" "}
+        {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.
+      </Head>
+
+      {res.arms.length > 1 && (
+        <section className="panel stack">
+          <h2>Plans compared on the same test rows</h2>
+          <ArmCompare metric={m} arms={res.arms.map((x) => ({ title: x.title, value: x.metrics[m] as number, ci: x.ci }))} />
+          <p>{verdict(res, m)}</p>
+          <div className="chips" role="group" aria-label="Show plan">
+            {res.arms.map((x, i) => <button key={i} className="chip" aria-pressed={i === arm} onClick={() => setArm(i)}>{x.title}</button>)}
+          </div>
+        </section>
+      )}
+
+      <div className="grid2">
+        <section className="panel stack">
+          <h2>All test scores</h2>
+          <dl className="kv">
+            {Object.entries(a.metrics).filter(([, v]) => v !== null).map(([k, v]) => (
+              <Fragment key={k}><dt>{METRIC_NAMES[k] ?? k}</dt><dd>{fmtMetric(k, v)}</dd></Fragment>
+            ))}
+            <dt>Score during search</dt><dd>{fmtMetric(m, a.cv_score)} (cross-validated)</dd>
+          </dl>
+        </section>
+        <section className="panel stack">
+          <h2>The model you get</h2>
+          <dl className="kv">
+            <dt>Made of</dt><dd>{ensembleText(a)}</dd>
+            <dt>File size</dt><dd>{fmtBytes(a.size_bytes)}{plan.max_model_bytes ? ` (limit ${fmtBytes(plan.max_model_bytes)})` : ""}</dd>
+            <dt>One prediction</dt><dd>{a.latency_ms.toFixed(1)} ms{plan.max_predict_ms ? ` (limit ${plan.max_predict_ms} ms)` : ""}</dd>
+            <dt>Models tried</dt><dd>{a.n_trials} in {Math.round(a.fit_seconds)} s</dd>
+          </dl>
+          <div className="row">
+            <a className="btn primary" href={withToken(`/api/runs/${runId}/model/${arm}`)} download>Download the model</a>
+            <Button onClick={() => api.get<string>(`/api/runs/${runId}/script/${arm}`).then(setScript)}>Show how to use it</Button>
+          </div>
+        </section>
+      </div>
+      {script && (
+        <section className="panel stack">
+          <h3>Predict new rows with Python</h3>
+          <pre className="small" style={{ overflow: "auto", margin: 0 }}><code>{script}</code></pre>
+        </section>
+      )}
+
+      {a.importance && a.importance.length > 0 && (
+        <section className="panel stack">
+          <h2>Which columns matter</h2>
+          <p className="muted small">How much the test score drops when a column's values are shuffled. Near zero means the model barely uses it.</p>
+          <BarList label="Column importance" format={(v) => v.toFixed(3)}
+            items={a.importance.slice(0, 12).map((x) => ({ name: x.feature, value: x.importance, note: `± ${x.std.toFixed(3)}` }))} />
+        </section>
+      )}
+
+      <section className="panel stack">
+        <h2>Where it is right and wrong</h2>
+        <Confusion matrix={a.confusion} classes={a.classes} />
+      </section>
+
+      <section className="panel stack">
+        <h2>Best models found</h2>
+        <div className="tablewrap">
+          <table className="data">
+            <thead><tr><th scope="col" className="n">Trial</th><th scope="col">Model</th><th scope="col" className="n">{METRIC_NAMES[m]} (search)</th><th scope="col" className="n">Size</th><th scope="col" className="n">Prediction</th><th scope="col">In final model</th></tr></thead>
+            <tbody>
+              {a.leaderboard.slice(0, 15).map((r) => (
+                <tr key={r.trial}>
+                  <td className="n">{r.trial}</td><td>{r.model}</td><td className="n">{fmtMetric(m, r.score)}</td>
+                  <td className="n">{fmtBytes(r.size_kb * 1024)}</td><td className="n">{r.latency_ms.toFixed(1)} ms</td>
+                  <td>{r.ensemble_weight > 0 ? `${(100 * r.ensemble_weight).toFixed(0)}%` : r.feasible ? "" : "breaks a limit"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {res.prep_log.length > 0 && <p className="small muted">Before training: {res.prep_log.join("; ")}.</p>}
+      <div className="row"><Button onClick={again}>Try another plan</Button></div>
+    </>
+  );
+}

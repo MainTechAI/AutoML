@@ -1,0 +1,100 @@
+"""Studio settings. API keys go to the OS keychain when `keyring` is installed, otherwise to a file readable
+only by the current user. Keys are never returned to the browser in full, logged, or written to run files."""
+from __future__ import annotations
+
+import os
+import stat
+
+from . import storage
+from .llm import PROVIDERS, ProviderConfig
+
+DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434", share_samples=False)
+SERVICE = "automl-studio"
+
+
+def _settings_path():
+    return storage.home() / "settings.json"
+
+
+def _secrets_path():
+    return storage.home() / "secrets.json"
+
+
+def load() -> dict:
+    data = dict(DEFAULTS)
+    data.update(storage.read_json(_settings_path(), {}) or {})
+    return data
+
+
+def save(update: dict) -> dict:
+    data = load()
+    for k in ("provider", "ollama_url", "share_samples"):
+        if k in update:
+            data[k] = update[k]
+    if "models" in update and isinstance(update["models"], dict):
+        data["models"].update({k: str(v) for k, v in update["models"].items() if k in PROVIDERS})
+    if data["provider"] not in PROVIDERS:
+        raise ValueError(f"unknown provider {data['provider']!r}")
+    storage.write_json(_settings_path(), data)
+    return data
+
+
+def _keyring():
+    try:
+        import keyring
+        keyring.get_keyring()
+        return keyring
+    except Exception:  # noqa: BLE001 - not installed, or no usable backend
+        return None
+
+
+def set_key(provider: str, key: str | None) -> None:
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown provider {provider!r}")
+    kr = _keyring()
+    if kr is not None:
+        if key:
+            kr.set_password(SERVICE, provider, key)
+        else:
+            try:
+                kr.delete_password(SERVICE, provider)
+            except Exception:  # noqa: BLE001
+                pass
+        return
+    secrets = storage.read_json(_secrets_path(), {}) or {}
+    if key:
+        secrets[provider] = key
+    else:
+        secrets.pop(provider, None)
+    storage.write_json(_secrets_path(), secrets)
+    try:
+        os.chmod(_secrets_path(), stat.S_IRUSR | stat.S_IWUSR)
+    except OSError:
+        pass
+
+
+def get_key(provider: str) -> str | None:
+    kr = _keyring()
+    key = kr.get_password(SERVICE, provider) if kr is not None else \
+        (storage.read_json(_secrets_path(), {}) or {}).get(provider)
+    env = PROVIDERS[provider].env_key
+    return key or (os.environ.get(env) if env else None)
+
+
+def public(data: dict | None = None) -> dict:
+    """Settings as the browser may see them: which keys exist, never the keys."""
+    data = data or load()
+    keys = {}
+    for name, cls in PROVIDERS.items():
+        k = get_key(name)
+        keys[name] = None if not k else ("…" + k[-4:] if len(k) > 8 else "set")
+    return dict(data, keys=keys, keychain=_keyring() is not None,
+                providers=[dict(name=n, title=c.title, default_model=c.default_model, needs_key=c.needs_key)
+                           for n, c in PROVIDERS.items()])
+
+
+def provider_config(name: str | None = None) -> ProviderConfig:
+    data = load()
+    name = name or data["provider"]
+    return ProviderConfig(provider=name, model=data["models"].get(name, ""), api_key=get_key(name),
+                          base_url=data["ollama_url"] if name == "ollama" else None)

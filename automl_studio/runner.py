@@ -1,0 +1,315 @@
+"""Runs execute in their own process so the web UI never blocks; progress is appended to ``events.jsonl``.
+
+Protocol for every run:
+* rows with a missing target are dropped, the chosen fixes are applied, then a stratified test split is set
+  aside before any search; the search (with its own internal cross-validation) only sees the training rows;
+* each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
+* test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
+  first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons.
+"""
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+import os
+import signal
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import storage
+from .profiling import apply_fixes
+
+N_BOOT = 1000
+_PROCS: dict[str, mp.Process] = {}
+
+
+def run_dir(run_id: str) -> Path:
+    return storage.home() / "runs" / storage.safe_id(run_id)
+
+
+def start(spec: dict) -> str:
+    run_id = storage.new_id("run")
+    folder = storage.home() / "runs" / run_id
+    folder.mkdir(parents=True)
+    spec = dict(spec, id=run_id, created=time.time())
+    storage.write_json(folder / "spec.json", spec)
+    storage.write_json(folder / "status.json", dict(state="queued"))
+    proc = mp.get_context("spawn").Process(target=execute, args=(str(folder), str(storage.home())), daemon=True)
+    proc.start()
+    _PROCS[run_id] = proc
+    status = storage.read_json(folder / "status.json", {})
+    storage.write_json(folder / "status.json", dict(status, pid=proc.pid))
+    return run_id
+
+
+def cancel(run_id: str) -> None:
+    folder = run_dir(run_id)
+    status = storage.read_json(folder / "status.json", {}) or {}
+    proc = _PROCS.get(run_id)
+    if proc is not None and proc.is_alive():
+        proc.terminate()
+    elif status.get("pid") and status.get("state") in ("queued", "running"):
+        try:
+            os.kill(int(status["pid"]), signal.SIGTERM)
+        except OSError:
+            pass
+    storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
+    _emit(folder, "cancelled")
+
+
+def status(run_id: str) -> dict:
+    folder = run_dir(run_id)
+    st = storage.read_json(folder / "status.json", {}) or {}
+    proc = _PROCS.get(run_id)
+    if st.get("state") == "running" and proc is not None and not proc.is_alive() and proc.exitcode not in (0, None):
+        st = dict(st, state="failed", error=f"the run process stopped (exit code {proc.exitcode})")
+        storage.write_json(folder / "status.json", st)
+    return st
+
+
+def list_runs() -> list[dict]:
+    out = []
+    for p in (storage.home() / "runs").iterdir():
+        spec = storage.read_json(p / "spec.json")
+        if spec:
+            res = storage.read_json(p / "result.json") or {}
+            out.append(dict(id=spec["id"], created=spec["created"], dataset=spec.get("dataset_name"),
+                            target=spec.get("target"), arms=[a.get("title") for a in spec.get("arms", [])],
+                            state=(storage.read_json(p / "status.json") or {}).get("state"),
+                            best=res.get("best_summary")))
+    return sorted(out, key=lambda r: -r["created"])
+
+
+def read_events(run_id: str, offset: int = 0) -> tuple[list[dict], int]:
+    path = run_dir(run_id) / "events.jsonl"
+    if not path.exists():
+        return [], offset
+    with open(path, "rb") as f:
+        f.seek(offset)
+        data = f.read()
+    end = data.rfind(b"\n") + 1  # only complete lines
+    lines = data[:end].decode("utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()], offset + end
+
+
+def _emit(folder: Path, kind: str, **data) -> None:
+    with open(folder / "events.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(dict(type=kind, t=time.time(), **data), default=str) + "\n")
+
+
+# ----------------------------------------------------------------------------- scoring helpers
+def _display(metric: str, value: float) -> float:
+    return -value if metric == "log_loss" else value  # score_proba returns greater-is-better
+
+
+def _boot_ci(fn, n: int, rng) -> tuple[float, float]:
+    vals = []
+    for _ in range(N_BOOT):
+        idx = rng.integers(0, n, n)
+        try:
+            vals.append(fn(idx))
+        except ValueError:  # a resample without every class
+            continue
+    if len(vals) < N_BOOT // 2:
+        return float("nan"), float("nan")
+    return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
+
+
+def _evaluate(clf, Xte, yte_enc, metric, rng):
+    from sklearn.metrics import confusion_matrix
+    from automl_v2.search import score_proba
+    proba = clf.predict_proba(Xte)
+    thr = clf.threshold_
+    n_classes = proba.shape[1]
+    names = ["accuracy", "balanced_accuracy", "roc_auc", "log_loss", "f1_macro"] + (["f1", "mcc"] if n_classes == 2 else [])
+    metrics = {}
+    for m in dict.fromkeys([metric] + names):
+        try:
+            metrics[m] = _display(m, score_proba(m, yte_enc, proba, thr if m not in ("roc_auc", "log_loss") else None))
+        except ValueError:
+            metrics[m] = None
+    lo, hi = _boot_ci(lambda idx: _display(metric, score_proba(metric, yte_enc[idx], proba[idx], thr)), len(yte_enc), rng)
+    pred = (proba[:, 1] >= thr).astype(int) if thr is not None else proba.argmax(1)
+    cm = confusion_matrix(yte_enc, pred, labels=list(range(n_classes))).tolist()
+    return proba, metrics, (lo, hi), cm
+
+
+def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100):
+    from automl_v2.search import score_proba
+    if Xte.shape[1] > max_features:
+        return None
+    rng = np.random.default_rng(seed)
+    X = Xte.iloc[:max_rows].reset_index(drop=True)
+    y = yte_enc[:max_rows]
+    thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
+    try:
+        base = score_proba(metric, y, clf.predict_proba(X), thr)
+    except ValueError:
+        return None
+    out = []
+    for c in X.columns:
+        drops = []
+        for _ in range(3):
+            Xp = X.copy()
+            Xp[c] = X[c].sample(frac=1.0, random_state=int(rng.integers(1 << 30))).to_numpy()
+            try:
+                drops.append(base - score_proba(metric, y, clf.predict_proba(Xp), thr))
+            except ValueError:
+                pass
+        if drops:
+            out.append(dict(feature=str(c), importance=float(np.mean(drops)), std=float(np.std(drops))))
+    return sorted(out, key=lambda d: -d["importance"])[:20]
+
+
+def _compare(arms_out, yte_enc, metric, rng):
+    """Paired bootstrap of (arm k - arm 0) on the same test rows; Holm-corrected two-sided p-values."""
+    from automl_v2.search import score_proba
+    base = arms_out[0]
+    rows = []
+    n = len(yte_enc)
+    for k, arm in enumerate(arms_out[1:], start=1):
+        diffs = []
+        for _ in range(N_BOOT):
+            idx = rng.integers(0, n, n)
+            try:
+                diffs.append(_display(metric, score_proba(metric, yte_enc[idx], arm["_proba"][idx], arm["_thr"]))
+                             - _display(metric, score_proba(metric, yte_enc[idx], base["_proba"][idx], base["_thr"])))
+            except ValueError:
+                continue
+        diffs = np.asarray(diffs)
+        p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if len(diffs) else float("nan")
+        rows.append(dict(arm=k, versus=0, difference=float(arm["metrics"][metric] - base["metrics"][metric]),
+                         ci=[float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))] if len(diffs) else None,
+                         p_value=p))
+    order = sorted(range(len(rows)), key=lambda i: rows[i]["p_value"])  # Holm step-down
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, rows[i]["p_value"] * (len(rows) - rank)))
+        rows[i]["p_holm"] = running
+    better_is_higher = metric != "log_loss"
+    for r in rows:
+        r["significant"] = bool(r["p_holm"] < 0.05)
+        r["better"] = (r["difference"] > 0) == better_is_higher if r["significant"] else None
+    return rows
+
+
+# ----------------------------------------------------------------------------- the worker
+def execute(folder: str, home: str) -> None:
+    os.environ["AUTOML_STUDIO_HOME"] = home
+    folder = Path(folder)
+    spec = storage.read_json(folder / "spec.json")
+    st = dict(storage.read_json(folder / "status.json", {}) or {}, state="running", started=time.time(), pid=os.getpid())
+    storage.write_json(folder / "status.json", st)
+    try:
+        from sklearn.model_selection import train_test_split
+        from sklearn.preprocessing import LabelEncoder
+        from automl_v2 import AutoMLClassifier
+
+        seed = int(spec.get("seed", 0))
+        target = spec["target"]
+        df, log = apply_fixes(storage.load_dataset(spec["dataset_id"]), target, spec.get("fixes", []))
+        y = df[target].astype(str)
+        X = df.drop(columns=[target])
+        counts = y.value_counts()
+        if len(counts) < 2:
+            raise ValueError("the target needs at least two different values")
+        stratify = y if counts.min() >= 2 else None
+        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=float(spec.get("test_size", 0.2)), stratify=stratify,
+                                              random_state=seed)
+        Xtr, Xte = Xtr.reset_index(drop=True), Xte.reset_index(drop=True)
+        enc = LabelEncoder().fit(y)
+        yte_enc = enc.transform(yte)
+        _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1],
+              classes=[str(c) for c in enc.classes_])
+        n_jobs = int(spec.get("n_jobs") or max(1, (os.cpu_count() or 2) - 1))
+        rng = np.random.default_rng(seed)
+        arms_out = []
+        for i, plan in enumerate(spec["arms"]):
+            _emit(folder, "arm_start", arm=i, title=plan.get("title"), time_budget=plan["time_budget"])
+            t0 = time.time()
+
+            def on_trial(rec, i=i, t0=t0):
+                _emit(folder, "trial", arm=i, number=rec.number, model=rec.model, score=_display(plan["metric"], rec.score),
+                      fit_seconds=round(rec.fit_seconds, 3), feasible=bool(rec.feasible), source=rec.source,
+                      elapsed=round(time.time() - t0, 2))
+            clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=plan["metric"], models=plan.get("models"),
+                                   imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
+                                   max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
+                                   n_jobs=n_jobs, random_state=seed, callback=on_trial)
+            clf.fit(Xtr, ytr)
+            proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
+            model_path = folder / f"model_{i}.joblib"
+            clf.save(model_path)
+            lb = clf.leaderboard_.head(25)
+            lb = lb.assign(score=lb.score.map(lambda v: _display(plan["metric"], v)))
+            arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
+                       confusion=cm, classes=[str(c) for c in enc.classes_],
+                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed),
+                       leaderboard=json.loads(lb.drop(columns=["params"]).assign(
+                           params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
+                       ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
+                       size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
+                       cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
+                       fit_seconds=round(time.time() - t0, 1), threshold=clf.threshold_,
+                       model_file=model_path.name, _proba=proba, _thr=clf.threshold_)
+            arms_out.append(arm)
+            _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),
+                  n_trials=arm["n_trials"])
+        comparisons = _compare(arms_out, yte_enc, spec["arms"][0]["metric"], rng) if len(arms_out) > 1 else []
+        for a in arms_out:
+            a.pop("_proba"), a.pop("_thr")
+        best = max(range(len(arms_out)), key=lambda k: arms_out[k]["metrics"][arms_out[k]["metric"]]
+                   * (-1 if arms_out[k]["metric"] == "log_loss" else 1))
+        result = dict(arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
+                      features=[str(c) for c in X.columns], best_arm=best,
+                      best_summary=dict(metric=arms_out[best]["metric"],
+                                        score=arms_out[best]["metrics"][arms_out[best]["metric"]]))
+        storage.write_json(folder / "result.json", result)
+        storage.write_json(folder / "status.json", dict(st, state="done", finished=time.time()))
+        _emit(folder, "done")
+    except Exception as e:  # noqa: BLE001 - every failure is shown in the UI
+        storage.write_json(folder / "status.json", dict(st, state="failed", finished=time.time(),
+                                                        error=f"{type(e).__name__}: {e}"[:1000]))
+        _emit(folder, "failed", error=f"{type(e).__name__}: {e}"[:1000], traceback=traceback.format_exc()[-3000:])
+
+
+def predict_script(run_id: str, arm: int = 0) -> str:
+    spec = storage.read_json(run_dir(run_id) / "spec.json")
+    return f'''"""Predict with the model from AutoML Studio run {run_id}.
+
+Needs: pip install joblib pandas scikit-learn imbalanced-learn optuna lightgbm (and catboost/xgboost if used),
+plus the automl_v2 package from the AutoML repository on the Python path.
+"""
+import json
+
+import joblib
+import pandas as pd
+
+FIXES = json.loads({json.dumps(json.dumps(spec.get("fixes", [])))})  # column fixes applied before training
+
+
+def transform(df):
+    for fx in FIXES:
+        col = fx.get("column")
+        if col not in df.columns:
+            continue
+        if fx["action"] == "drop_column":
+            df = df.drop(columns=[col])
+        elif fx["action"] == "convert_datetime":
+            d = pd.to_datetime(df[col], errors="coerce", format="mixed")
+            for part in ("year", "month", "day", "dayofweek", "hour"):
+                df[f"{{col}}_{{part}}"] = getattr(d.dt, part)
+            df = df.drop(columns=[col])
+    return df
+
+
+model = joblib.load("model_{arm}.joblib")
+rows = transform(pd.read_csv("new_rows.csv"))  # same columns as the training table, without "{spec["target"]}"
+rows["{spec["target"]}_prediction"] = model.predict(rows)
+proba = model.predict_proba(rows)           # one column per class, in this order: list(model.classes_)
+rows.to_csv("predictions.csv", index=False)
+'''

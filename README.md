@@ -40,6 +40,15 @@ The new functionality is not present in the GUI.
 You need to specify key word arguments of the class _ModelSelection_.
 Examples can be found [here](https://github.com/MainTechAI/AutoML/tree/master/auto_ml/examples).
 ___
+### AutoML Studio (web app, no code)
+
+```bash
+pip install -r requirements-v2.txt -r requirements-studio.txt
+python -m automl_studio
+```
+
+A browser app for the whole flow: upload a table, automatic data checks with one-click fixes, presets or an AI-proposed plan, a live search, and honest test results with confidence intervals and paired comparisons. Optional AI features (Anthropic, OpenAI, Gemini, Ollama) review the problem, propose plans and summarise the literature. See [automl_studio/README.md](automl_studio/README.md).
+
 ### automl_v2 (new core, Python API)
 [`automl_v2/`](automl_v2/README.md) is a compact rewrite of the search core: leak-free pipelines fitted
 inside stratified folds, a zero-shot portfolio followed by Optuna TPE, model size / latency limits as real

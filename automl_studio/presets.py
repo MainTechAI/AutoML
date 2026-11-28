@@ -1,0 +1,126 @@
+"""Ready-made search plans, and validation of any plan (preset, edited, or proposed by an LLM)."""
+from __future__ import annotations
+
+import json
+
+from automl_v2.search import LABEL_METRICS, PROBA_METRICS
+from automl_v2.spaces import Context, default_registry
+
+METRICS = sorted(LABEL_METRICS | PROBA_METRICS)
+IMBALANCE = [None, "class_weight", "threshold", "oversample", "undersample", "smote"]
+MODEL_INFO = {
+    "lightgbm": "LightGBM gradient boosting",
+    "catboost": "CatBoost gradient boosting",
+    "xgboost": "XGBoost gradient boosting",
+    "hist_gb": "scikit-learn histogram boosting",
+    "random_forest": "Random forest",
+    "extra_trees": "Extremely randomised trees",
+    "logreg": "Logistic regression",
+    "svm": "Support vector machine",
+    "knn": "k-nearest neighbours",
+    "mlp": "Neural network (MLP)",
+}
+FAST_MODELS = ["lightgbm", "hist_gb", "logreg", "random_forest"]
+COMPACT_MODELS = ["lightgbm", "hist_gb", "logreg"]
+
+
+def available_models() -> list[dict]:
+    return [dict(name=k, title=MODEL_INFO.get(k, k)) for k in default_registry()]
+
+
+def default_metric(prof: dict) -> str:
+    tgt = prof.get("target") or {}
+    if tgt.get("task") == "binary":
+        return "roc_auc"
+    return "balanced_accuracy" if tgt.get("minority_share", 1) < 0.05 else "log_loss"
+
+
+def presets(prof: dict) -> list[dict]:
+    metric = default_metric(prof)
+    tgt = prof.get("target") or {}
+    imbalance = "class_weight" if tgt.get("minority_share", 1) < 0.1 else None
+    have = {m["name"] for m in available_models()}
+    n = prof.get("n_rows", 0)
+    plans = [
+        dict(id="quick", title="Quick look", time_budget=60, models=[m for m in FAST_MODELS if m in have],
+             summary="One minute with fast, reliable models. Good for a first answer."),
+        dict(id="balanced", title="Balanced", time_budget=300, models=None,
+             summary="Five minutes across every model family, then an ensemble of the best."),
+        dict(id="thorough", title="Best quality", time_budget=1800, models=None,
+             summary="Half an hour of search. Use when the extra accuracy matters."),
+        dict(id="compact", title="Small and fast model", time_budget=300,
+             models=[m for m in COMPACT_MODELS if m in have], max_model_bytes=2_000_000, max_predict_ms=5.0,
+             summary="Keeps the saved model under 2 MB and one prediction under 5 ms, for apps and devices."),
+    ]
+    recommended = "quick" if n > 200_000 else "balanced"
+    for p in plans:
+        p.update(metric=metric, imbalance=imbalance, recommended=p["id"] == recommended, warm_start=[])
+        p.setdefault("max_model_bytes", None)
+        p.setdefault("max_predict_ms", None)
+    return plans
+
+
+def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
+    """Return a clean plan and the list of things that were changed or dropped. Never executes plan text."""
+    notes: list[str] = []
+    reg = default_registry()
+    out = dict(title=str(plan.get("title") or "Custom plan")[:80])
+    try:
+        budget = int(plan.get("time_budget", 300))
+    except (TypeError, ValueError):
+        budget, _ = 300, notes.append("time budget was not a number; using 300 s")
+    out["time_budget"] = min(max(budget, 10), 24 * 3600)
+    if out["time_budget"] != budget:
+        notes.append(f"time budget clipped to {out['time_budget']} s")
+    metric = plan.get("metric")
+    if metric not in METRICS or (n_classes > 2 and metric == "f1"):
+        notes.append(f"metric {metric!r} is not available; using roc_auc")
+        metric = "roc_auc"
+    out["metric"] = metric
+    models = plan.get("models")
+    if models:
+        unknown = [m for m in models if m not in reg]
+        if unknown:
+            notes.append(f"unknown or uninstalled models dropped: {', '.join(map(str, unknown))}")
+        models = [m for m in dict.fromkeys(models) if m in reg] or None
+    out["models"] = models
+    imb = plan.get("imbalance")
+    if imb not in IMBALANCE:
+        notes.append(f"imbalance strategy {imb!r} is not available; using none")
+        imb = None
+    out["imbalance"] = imb
+    for key, lo in (("max_model_bytes", 10_000), ("max_predict_ms", 0.1)):
+        v = plan.get(key)
+        if v in (None, "", 0):
+            out[key] = None
+            continue
+        try:
+            out[key] = max(float(v), lo) if key == "max_predict_ms" else int(max(float(v), lo))
+        except (TypeError, ValueError):
+            out[key] = None
+            notes.append(f"{key} was not a number; removed")
+    ctx = Context(n_rows=1000, n_features=10, n_classes=max(2, n_classes), cat_mask=[False] * 10)
+    warm = []
+    for cfg in plan.get("warm_start") or []:
+        name = cfg.get("model")
+        params = cfg.get("params")
+        if params is None and isinstance(cfg.get("params_json"), str):
+            try:
+                params = json.loads(cfg["params_json"])
+            except ValueError:
+                params = None
+        if name not in reg or not isinstance(params, dict):
+            notes.append(f"warm-start config for {name!r} dropped (unknown model or unreadable parameters)")
+            continue
+        params = {str(k): v for k, v in params.items() if isinstance(v, (int, float, str, bool)) or v is None}
+        try:
+            reg[name].build(params, ctx)  # constructing the estimator validates names and types
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"warm-start config for {name} dropped: {type(e).__name__}: {str(e)[:120]}")
+            continue
+        if models and name not in models:
+            notes.append(f"warm-start config for {name} dropped: {name} is not in the selected models")
+            continue
+        warm.append(dict(model=name, params=params))
+    out["warm_start"] = warm[:10]
+    return out, notes

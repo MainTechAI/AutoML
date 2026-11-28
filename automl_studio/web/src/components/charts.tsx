@@ -1,0 +1,203 @@
+import { useMemo, useRef, useState } from "react";
+import type { TrialEvent } from "../types";
+import { fmtMetric, METRIC_NAMES } from "./ui";
+
+// One series hue (--series), thin marks, recessive grid, hover tooltips on every mark. Text uses text tokens.
+
+interface Tip {
+  x: number;
+  y: number;
+  text: string;
+}
+
+function useTip() {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const node = tip ? (
+    <div className="tip" style={{ left: tip.x, top: tip.y }} role="status">
+      {tip.text}
+    </div>
+  ) : null;
+  return { tip: node, setTip };
+}
+
+function ticks(lo: number, hi: number, n = 4): number[] {
+  if (!(hi > lo)) return [lo];
+  const step = Math.pow(10, Math.floor(Math.log10((hi - lo) / n)));
+  const nice = [1, 2, 2.5, 5, 10].map((m) => m * step).find((s) => (hi - lo) / s <= n) ?? step * 10;
+  const out = [];
+  for (let v = Math.ceil(lo / nice) * nice; v <= hi + 1e-9; v += nice) out.push(+v.toFixed(10));
+  return out;
+}
+
+/** Score of every trial over time, with the best-so-far line. */
+export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; metric: string; budget: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { tip, setTip } = useTip();
+  const W = 720, H = 260, L = 52, R = 16, T = 14, B = 34;
+  const lower = metric === "log_loss";
+  const data = trials.filter((t) => Number.isFinite(t.score));
+  const { x, y, best, yt, xt } = useMemo(() => {
+    const scores = data.map((d) => d.score);
+    let lo = scores.length ? Math.min(...scores) : 0;
+    let hi = scores.length ? Math.max(...scores) : 1;
+    if (!lower && hi <= 1 && lo > 0.4) lo = Math.max(0.4, lo - 0.02);
+    const pad = (hi - lo) * 0.08 || 0.01;
+    lo -= pad;
+    hi += pad;
+    const xmax = Math.max(budget, ...data.map((d) => d.elapsed), 1);
+    const x = (v: number) => L + (v / xmax) * (W - L - R);
+    const y = (v: number) => T + (lower ? (v - lo) / (hi - lo) : (hi - v) / (hi - lo)) * (H - T - B);
+    let run: number | null = null;
+    const best: [number, number][] = [];
+    for (const d of [...data].sort((a, b) => a.elapsed - b.elapsed)) {
+      if (d.feasible && (run === null || (lower ? d.score < run : d.score > run))) {
+        if (run !== null) best.push([d.elapsed, run]);
+        run = d.score;
+        best.push([d.elapsed, run]);
+      }
+    }
+    if (run !== null) best.push([Math.max(...data.map((d) => d.elapsed)), run]);
+    return { x, y, best, yt: ticks(lo, hi), xt: ticks(0, xmax) };
+  }, [data, budget, lower]);
+
+  const place = (e: React.MouseEvent, text: string) => {
+    const box = ref.current!.getBoundingClientRect();
+    setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text });
+  };
+
+  return (
+    <div className="chart" ref={ref} onMouseLeave={() => setTip(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${METRIC_NAMES[metric] ?? metric} of each trial over time`}>
+        <g className="grid">
+          {yt.map((v) => <line key={v} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />)}
+        </g>
+        <g className="axis">
+          {yt.map((v) => <text key={v} x={L - 8} y={y(v) + 4} textAnchor="end">{v.toFixed(3)}</text>)}
+          {xt.map((v) => <text key={v} x={x(v)} y={H - 10} textAnchor="middle">{Math.round(v)} s</text>)}
+        </g>
+        {best.length > 1 && (
+          <path d={best.map(([a, b], i) => `${i ? "L" : "M"}${x(a)},${y(b)}`).join("")} fill="none"
+            stroke="var(--series)" strokeWidth={2} strokeLinejoin="round" />
+        )}
+        {data.map((d) => (
+          <g key={`${d.arm}-${d.number}`}>
+            <circle cx={x(d.elapsed)} cy={y(d.score)} r={4.5} fill={d.feasible ? "var(--series)" : "none"}
+              stroke={d.feasible ? "var(--chart-surface)" : "var(--ink-3)"} strokeWidth={d.feasible ? 2 : 1.5}
+              opacity={d.feasible ? 0.9 : 0.8} />
+            <circle cx={x(d.elapsed)} cy={y(d.score)} r={11} fill="transparent"
+              onMouseMove={(e) => place(e, `#${d.number} ${d.model}: ${fmtMetric(metric, d.score)}${d.feasible ? "" : " (breaks a limit)"}`)} />
+          </g>
+        ))}
+      </svg>
+      <div className="legend">
+        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="var(--series)" /></svg>Trial</span>
+        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--ink-3)" strokeWidth="1.5" /></svg>Breaks a size or speed limit</span>
+        <span><svg width="18" height="12" aria-hidden="true"><path d="M1 6h16" stroke="var(--series)" strokeWidth="2" /></svg>Best so far</span>
+      </div>
+      {tip}
+    </div>
+  );
+}
+
+/** Horizontal bars with direct value labels (HTML, so text stays readable on phones). */
+export function BarList({ items, format, label }: { items: { name: string; value: number; note?: string }[];
+  format: (v: number) => string; label: string }) {
+  const max = Math.max(...items.map((i) => Math.max(i.value, 0)), 1e-12);
+  return (
+    <div className="bars" role="list" aria-label={label}>
+      {items.map((it) => {
+        const text = `${it.name}: ${format(it.value)}${it.note ? ` ${it.note}` : ""}`;
+        return (
+          <div key={it.name} role="listitem" title={text} style={{ display: "contents" }}>
+            <span className="name">{it.name}</span>
+            <span className="track">
+              <span className="bar" style={{ width: `calc(${(100 * Math.max(it.value, 0)) / max}% - 64px)` }} />
+              <span className="v">{format(it.value)}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Confusion matrix: one hue from light to dark, counts printed in every cell. */
+export function Confusion({ matrix, classes }: { matrix: number[][]; classes: string[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { tip, setTip } = useTip();
+  const n = classes.length;
+  if (n > 12) return <p className="muted small">The confusion matrix is shown for up to 12 classes.</p>;
+  const cell = Math.min(64, Math.floor(420 / n)), L = 120, T = 30;
+  const max = Math.max(...matrix.flat(), 1);
+  const W = L + n * cell + 4, H = T + n * cell + 34;
+  return (
+    <div className="chart" ref={ref} onMouseLeave={() => setTip(null)} style={{ maxWidth: W + 40 }}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Confusion matrix: rows are true outcomes, columns are predictions">
+        <text className="lbl" x={L + (n * cell) / 2} y={14} textAnchor="middle">Predicted</text>
+        {classes.map((c, j) => (
+          <text key={`c${c}`} className="lbl" x={L + j * cell + cell / 2} y={T - 4} textAnchor="middle">{c.slice(0, 8)}</text>
+        ))}
+        {matrix.map((row, i) => (
+          <g key={i}>
+            <text className="lbl" x={L - 8} y={T + i * cell + cell / 2 + 4} textAnchor="end">{classes[i].slice(0, 14)}</text>
+            {row.map((v, j) => {
+              const t = v / max;
+              return (
+                <g key={j}>
+                  <rect x={L + j * cell + 1} y={T + i * cell + 1} width={cell - 2} height={cell - 2} rx={4}
+                    fill="var(--series)" fillOpacity={0.08 + 0.85 * t} />
+                  <text x={L + j * cell + cell / 2} y={T + i * cell + cell / 2 + 4} textAnchor="middle"
+                    className="val" style={{ fill: t > 0.55 ? "var(--chart-surface)" : "var(--ink)" }}>{v}</text>
+                  <rect x={L + j * cell} y={T + i * cell} width={cell} height={cell} fill="transparent"
+                    onMouseMove={(e) => {
+                      const box = ref.current!.getBoundingClientRect();
+                      setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text: `True ${classes[i]}, predicted ${classes[j]}: ${v}` });
+                    }} />
+                </g>
+              );
+            })}
+          </g>
+        ))}
+        <text className="lbl" x={L - 8} y={H - 8} textAnchor="end">True outcome ↓</text>
+      </svg>
+      {tip}
+    </div>
+  );
+}
+
+/** Test score of each plan with its 95% interval, on one shared axis. */
+export function ArmCompare({ arms, metric }: { arms: { title: string; value: number; ci: [number, number] }[]; metric: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { tip, setTip } = useTip();
+  const vals = arms.flatMap((a) => [a.ci[0], a.ci[1], a.value]).filter(Number.isFinite);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.1 || 0.01;
+  lo -= pad; hi += pad;
+  const W = 640, L = 170, R = 20, rowH = 40, H = arms.length * rowH + 30;
+  const x = (v: number) => L + ((v - lo) / (hi - lo)) * (W - L - R);
+  return (
+    <div className="chart" ref={ref} onMouseLeave={() => setTip(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Test ${METRIC_NAMES[metric] ?? metric} of each plan with 95% intervals`}>
+        <g className="grid">{ticks(lo, hi).map((v) => <line key={v} x1={x(v)} x2={x(v)} y1={4} y2={H - 26} />)}</g>
+        <g className="axis">{ticks(lo, hi).map((v) => <text key={v} x={x(v)} y={H - 8} textAnchor="middle">{v.toFixed(3)}</text>)}</g>
+        {arms.map((a, i) => {
+          const y = i * rowH + 22;
+          return (
+            <g key={i}>
+              <text className="lbl" x={L - 12} y={y + 4} textAnchor="end">{a.title.slice(0, 24)}</text>
+              <line x1={x(a.ci[0])} x2={x(a.ci[1])} y1={y} y2={y} stroke="var(--series)" strokeWidth={2} strokeLinecap="round" />
+              <circle cx={x(a.value)} cy={y} r={6} fill="var(--series)" stroke="var(--chart-surface)" strokeWidth={2} />
+              <rect x={L} y={y - 14} width={W - L} height={28} fill="transparent"
+                onMouseMove={(e) => {
+                  const box = ref.current!.getBoundingClientRect();
+                  setTip({ x: e.clientX - box.left, y: e.clientY - box.top,
+                    text: `${a.title}: ${fmtMetric(metric, a.value)} (95% CI ${fmtMetric(metric, a.ci[0])}–${fmtMetric(metric, a.ci[1])})` });
+                }} />
+            </g>
+          );
+        })}
+      </svg>
+      {tip}
+    </div>
+  );
+}
