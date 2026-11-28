@@ -1,0 +1,21 @@
+# Benchmark environment (tested: Python 3.12, scikit-learn 1.9.1, AutoGluon 1.6.3, FLAML 2.8.0, Optuna 5.1.0,
+# NumPy 2.5.5, torch 2.13 CPU). On CSC: module load tykky; conda-containerize new -r this-file --prefix DIR env.yml
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+numpy
+pandas
+scipy
+scikit-learn>=1.6
+lightgbm
+xgboost
+catboost
+optuna>=5.1
+hyperopt
+imbalanced-learn
+joblib
+openpyxl
+pytest
+openml
+pymfe
+autogluon.tabular[all]
+flaml[automl]
