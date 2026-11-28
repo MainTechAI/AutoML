@@ -1,0 +1,6 @@
+h2o==3.46.0.12
+lightgbm
+openml
+pandas
+scikit-learn
+psutil
