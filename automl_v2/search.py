@@ -123,6 +123,16 @@ class TrialTooSlow(RuntimeError):
     pass
 
 
+def release_memory() -> None:
+    """Return freed heap memory to the OS (glibc). Threads each get a malloc arena, and without this a
+    search that repeatedly allocates and frees large models grows its resident size until it is killed."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def _internal_names(n: int) -> list[str]:
     return [f"f{i}" for i in range(n)]
 
@@ -356,9 +366,13 @@ class AutoMLClassifier:
                 keep.append(r)
                 used += r.size_bytes
         keep_ids = {id(r) for r in keep}
+        dropped = False
         for r in self.records_:
-            if id(r) not in keep_ids:
+            if id(r) not in keep_ids and r.bagged is not None:
                 r.oof, r.bagged = None, None
+                dropped = True
+        if dropped:
+            release_memory()
 
     # ------------------------------------------------------------------ public API
     def fit(self, X, y, cat_features=None):
@@ -511,8 +525,16 @@ class AutoMLClassifier:
         Each becomes a candidate with its own OOF predictions; ensemble selection decides if it is used.
         """
         from sklearn.linear_model import LogisticRegression
-        bases = sorted((r for r in self.records_ if r.feasible and r.oof is not None),
-                       key=lambda r: -r.score)[:max_bases]
+        # Diverse inputs: the best trial of each model family first, then the next best, within a size cap
+        # (near-identical configurations add size, not information).
+        ranked = sorted((r for r in self.records_ if r.feasible and r.oof is not None), key=lambda r: -r.score)
+        cap = min(self.memory_budget_ / 2, self.max_model_bytes or float("inf"))
+        firsts = [r for i, r in enumerate(ranked) if r.model not in {q.model for q in ranked[:i]}]
+        bases, used = [], 0
+        for r in firsts + [r for r in ranked if r not in firsts]:
+            if len(bases) < max_bases and used + r.size_bytes <= cap:
+                bases.append(r)
+                used += r.size_bytes
         if len(bases) < 2 or time.perf_counter() > self.hard_deadline_:
             return
         Z = stack_features([r.oof for r in bases])
