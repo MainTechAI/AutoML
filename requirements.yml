@@ -2,20 +2,23 @@ name: my_auto_ml
 channels:
   - conda-forge
 dependencies:
-  # Cross-platform, unpinned to versions that no longer resolve. Windows-only runtime packages
-  # (vc, vs2015_runtime, icc_rt, wincertstore, ...) are pulled in by conda automatically when needed.
-  - python>=3.10
-  - numpy
-  - pandas
-  - scipy
-  - scikit-learn>=1.4
-  - hyperopt>=0.2.7
-  - py-xgboost>=1.7
-  - imbalanced-learn>=0.12
-  - joblib
-  - openpyxl
-  - pyqt>=5.15
+  # Cross-platform. Lower bounds are versions the test suite has been run with.
+  - python>=3.11
+  - numpy>=2.0
+  - pandas>=2.2
+  - scipy>=1.13
+  - scikit-learn>=1.6
+  - hyperopt>=0.3.0          # 0.2.7 crashes with NumPy >= 2.5 after 20 TPE trials
+  - py-xgboost>=2.1
+  - lightgbm>=4.5
+  - catboost>=1.2.7
+  - optuna>=5.1              # automl_v2
+  - imbalanced-learn>=0.13
+  - joblib>=1.4
+  - threadpoolctl>=3.5
+  - openpyxl>=3.1
+  - pyqt>=5.15               # desktop GUI
   - pip
   - pip:
     # only needed for meta-learning (metalearning=True)
-    - pymfe>=0.4.2
+    - pymfe>=0.4.4
