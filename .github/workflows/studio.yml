@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    paths: ["automl_studio/**", "automl_v2/**", "tests/test_studio.py", "requirements-studio.txt", ".github/workflows/studio.yml"]
+    paths: ["automl_studio/**", "automl_v2/**", "tests/test_studio*.py", "requirements-studio.txt", ".github/workflows/studio.yml"]
 
 jobs:
   backend:
@@ -20,7 +20,7 @@ jobs:
             requirements-v2.txt
             requirements-studio.txt
       - run: python -m pip install -r requirements-v2.txt -r requirements-studio.txt
-      - run: python -m pytest -q tests/test_studio.py
+      - run: python -m pytest -q tests/test_studio.py tests/test_studio_connectors.py
 
   web:
     runs-on: ubuntu-latest
