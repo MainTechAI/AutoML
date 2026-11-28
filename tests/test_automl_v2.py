@@ -1,4 +1,6 @@
 """Regression tests for the bugs found in the review (run: pytest -q tests)."""
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -79,3 +81,57 @@ def test_caruana_weights_and_monotone_oof_score():
     assert np.isclose(w.sum(), 1.0) and (w >= 0).all()
     ens = sum(wi * c for wi, c in zip(w, cands))
     assert fn(y, ens) >= max(fn(y, c) for c in cands) - 1e-12
+
+
+def test_save_writes_a_predictor_that_reloads_in_a_fresh_process(tmp_path):
+    import json
+    import subprocess
+    import sys
+    X, y = load_breast_cancer(return_X_y=True, as_frame=True)
+    clf = AutoMLClassifier(**FAST).fit(X.iloc[:400], np.where(y[:400] == 1, "benign", "malignant"))
+    path = tmp_path / "model.joblib"
+    clf.save(path)
+    assert path.exists() and not list(tmp_path.glob("*.tmp*"))
+    X.iloc[400:].to_csv(tmp_path / "x.csv", index=False)
+    code = ("import sys, json, joblib, pandas as pd; m = joblib.load(sys.argv[1]); "
+            "print(json.dumps(m.predict(pd.read_csv(sys.argv[2])).tolist()))")
+    out = subprocess.run([sys.executable, "-c", code, str(path), str(tmp_path / "x.csv")],
+                         capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == clf.predict(X.iloc[400:]).tolist()
+
+
+def test_saved_predictor_respects_the_size_limit(tmp_path):
+    X, y = load_breast_cancer(return_X_y=True)
+    y = np.where(np.random.RandomState(0).rand(len(y)) < 0.2, 1 - y, y)  # noise -> multi-model ensembles
+    free = AutoMLClassifier(**FAST).fit(X, y)
+    limit = max(r.size_bytes for _, r in free.ensemble_) + 1  # every member fits alone
+    assert free.final_size_bytes_ > limit  # ...but the ensemble the old selection kept does not
+    clf = AutoMLClassifier(max_model_bytes=limit, **FAST).fit(X, y)
+    path = clf.save(tmp_path / "model.joblib")
+    assert os.path.getsize(path) == clf.final_size_bytes_ <= limit
+    for _, r in clf.ensemble_:  # trial sizes are measured the way the saved file is
+        assert r.size_bytes <= limit
+
+
+def test_reordered_dataframe_columns_give_identical_predictions():
+    X, y = make_classification(400, 3, n_informative=3, n_redundant=0, random_state=0)
+    df = pd.DataFrame(X, columns=[0, 1, 2])  # integer labels: the case that was matched by position
+    clf = AutoMLClassifier(**FAST).fit(df.iloc[:300], y[:300])
+    test = df.iloc[300:]
+    assert (clf.predict(test[[2, 0, 1]]) == clf.predict(test)).all()
+    with pytest.raises(ValueError, match="missing"):
+        clf.predict(test[[0, 1]])
+    with pytest.raises(ValueError, match="duplicate"):
+        clf.predict(pd.concat([test, test[[0]]], axis=1))
+
+
+def test_memory_limit_stops_oversized_trials_and_bounds_kept_models():
+    X, y = load_breast_cancer(return_X_y=True)
+    limit = 300_000  # a 3-fold logistic regression is ~10 kB, a 300-tree forest several MB
+    clf = AutoMLClassifier(time_budget=15, n_folds=3, models=["logreg", "random_forest"], random_state=0,
+                           memory_limit_bytes=limit).fit(X, y)
+    assert {r.model for r in clf.records_} == {"logreg"}  # forest trials were stopped, not kept
+    kept = [r for r in clf.records_ if r.bagged is not None]
+    assert sum(r.size_bytes for r in kept) <= limit
+    errors = [t.user_attrs.get("error", "") for t in clf.study_.trials]
+    assert any("TrialTooLarge" in e for e in errors)

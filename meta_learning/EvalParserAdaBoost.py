@@ -35,6 +35,8 @@ def get_parameters_by_did_adaboost(did, n=1, p_type='automl'):
     #         when there is no such results, returns False
 
     res_path = evaluations_dir(did)
+    if not os.path.isdir(res_path):  # no OpenML runs of these flows on this dataset
+        return pd.DataFrame()
 
     pkls = [f for f in listdir(res_path) if isfile(join(res_path, f))]
     tids = [int(f.replace('.pkl','')) for f in pkls]

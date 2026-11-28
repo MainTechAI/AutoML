@@ -20,7 +20,7 @@ What changed vs. ``auto_ml/auto.py`` and why:
 from __future__ import annotations
 
 import io
-import pickle
+import os
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -34,6 +34,7 @@ from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, 
                              roc_auc_score)
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import LabelEncoder
+from threadpoolctl import threadpool_limits
 
 from .ensemble import caruana_selection
 from .preprocessing import make_preprocessor, make_sampler, native_categorical_mask, split_columns
@@ -84,6 +85,122 @@ class BaggedModel:
         return np.mean([_proba(m, X, self.n_classes) for m in self.models], axis=0)
 
 
+def _internal_names(n: int) -> list[str]:
+    return [f"f{i}" for i in range(n)]
+
+
+class FittedPredictor:
+    """Everything prediction needs and nothing else: this is the object ``save()`` writes.
+
+    It holds no Optuna study, search registry or OOF matrices, so it pickles, and it is
+    also the object whose size and single-row latency are checked against the limits.
+    Columns are matched by name when the model was trained on a DataFrame.
+    """
+
+    def __init__(self, feature_names, num, cat, members, label_encoder, threshold):
+        self.feature_names_in_ = feature_names          # original DataFrame labels, or None for arrays
+        self.n_features_in_ = len(num) + len(cat)
+        self.num_, self.cat_ = num, cat                  # internal names f0..f{n-1}
+        self.members = members                           # [(weight, BaggedModel)]
+        self.label_encoder_ = label_encoder
+        self.threshold_ = threshold
+
+    @property
+    def classes_(self):
+        return self.label_encoder_.classes_
+
+    def _align(self, X) -> pd.DataFrame:
+        if isinstance(X, pd.DataFrame) and self.feature_names_in_ is not None:
+            dup = X.columns[X.columns.duplicated()].unique().tolist()
+            if dup:
+                raise ValueError(f"duplicate columns in X: {dup}")
+            missing = [c for c in self.feature_names_in_ if c not in X.columns]
+            if missing:
+                raise ValueError(f"X is missing columns the model was trained on: {missing}")
+            X = X.loc[:, self.feature_names_in_]         # by label, so column order does not matter
+        values = X.to_numpy(dtype=object) if isinstance(X, pd.DataFrame) else np.asarray(X, dtype=object)
+        if values.ndim != 2 or values.shape[1] != self.n_features_in_:
+            raise ValueError(f"X has {values.shape[-1]} columns, the model expects {self.n_features_in_}")
+        X = pd.DataFrame(values, columns=_internal_names(self.n_features_in_))
+        for c in self.num_:
+            X[c] = pd.to_numeric(X[c], errors="coerce")
+        for c in self.cat_:
+            X[c] = X[c].astype("object").where(X[c].notna(), None)
+        return X
+
+    def predict_proba(self, X):
+        X = self._align(X)
+        return sum(w * b.predict_proba(X) for w, b in self.members)
+
+    def predict(self, X):
+        p = self.predict_proba(X)
+        idx = (p[:, 1] >= self.threshold_).astype(int) if self.threshold_ is not None else p.argmax(1)
+        return self.label_encoder_.inverse_transform(idx)
+
+
+class _ByteCounter(io.RawIOBase):
+    """Write-only sink that only counts bytes, so measuring a model's size needs no second copy of it."""
+
+    def __init__(self):
+        self.n = 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.n += len(b)
+        return len(b)
+
+    def tell(self):  # joblib pads arrays to aligned offsets, so it must see the position a file would have
+        return self.n
+
+
+def serialized_bytes(obj) -> int:
+    sink = _ByteCounter()
+    joblib.dump(obj, sink)
+    return sink.n
+
+
+def available_memory_bytes() -> int:
+    """Memory this process may use: cgroup limit, then the Slurm allocation, then free system memory.
+
+    Inside containers and Slurm job steps psutil reports the whole node (e.g. 800 GB for a 16 GB step).
+    """
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = open(path).read().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                return int(v)
+        except OSError:
+            pass
+    if os.environ.get("SLURM_MEM_PER_NODE"):
+        return int(os.environ["SLURM_MEM_PER_NODE"]) * 1024 ** 2
+    if os.environ.get("SLURM_MEM_PER_CPU"):
+        cpus = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.environ.get("SLURM_CPUS_ON_NODE") or 1)
+        return int(os.environ["SLURM_MEM_PER_CPU"]) * cpus * 1024 ** 2
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except ImportError:
+        return 8 * 1024 ** 3
+
+
+class TrialTooLarge(RuntimeError):
+    pass
+
+
+def measure_artifact(obj, X_row, repeats: int = 5) -> tuple[int, float]:
+    """(bytes as written by joblib.dump, median end-to-end single-row predict_proba ms)."""
+    size = serialized_bytes(obj)
+    obj.predict_proba(X_row)  # warm-up
+    times = []
+    for _ in range(repeats):
+        t0 = time.perf_counter()
+        obj.predict_proba(X_row)
+        times.append((time.perf_counter() - t0) * 1000)
+    return size, float(np.median(times))
+
+
 @dataclass
 class TrialRecord:
     number: int
@@ -105,21 +222,39 @@ class AutoMLClassifier:
                  max_model_bytes: int | None = None, max_predict_ms: float | None = None,
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
+                 memory_limit_bytes: int | None = None,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
+        """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
+        available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
+        and only the best models that fit in it together are kept as ensemble candidates."""
         self.time_budget, self.metric, self.n_folds = time_budget, metric, n_folds
         self.models, self.imbalance = models, imbalance
         self.max_model_bytes, self.max_predict_ms, self.min_score = max_model_bytes, max_predict_ms, min_score
         self.warm_start = warm_start or []
         self.ensemble_size, self.top_k, self.tune_threshold = ensemble_size, top_k, tune_threshold
         self.random_state, self.n_jobs, self.verbose = random_state, n_jobs, verbose
+        self.memory_limit_bytes = memory_limit_bytes
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
-    def _to_frame(X, cat_features) -> pd.DataFrame:
-        if not isinstance(X, pd.DataFrame):
-            X = pd.DataFrame(np.asarray(X), columns=[f"f{i}" for i in range(np.asarray(X).shape[1])])
-        X = X.copy()
-        cat_names = {X.columns[c] if isinstance(c, (int, np.integer)) else c for c in (cat_features or [])}
+    def _to_frame(X, cat_features) -> tuple[pd.DataFrame, list | None, list[int]]:
+        """Copy X with internal column names f0..f{n-1}.
+
+        Returns (frame, original DataFrame labels or None, categorical positions).
+        ``cat_features`` entries that are ints are positions; others are column labels.
+        """
+        feature_names = None
+        if isinstance(X, pd.DataFrame):
+            if X.columns.duplicated().any():
+                raise ValueError(f"duplicate columns in X: {X.columns[X.columns.duplicated()].unique().tolist()}")
+            feature_names = list(X.columns)
+            X = X.copy()
+        else:
+            X = pd.DataFrame(np.asarray(X))
+        cat_pos = sorted({int(c) if isinstance(c, (int, np.integer)) else feature_names.index(c)
+                          for c in (cat_features or [])})
+        X.columns = _internal_names(X.shape[1])
+        cat_names = {X.columns[i] for i in cat_pos}
         for c in X.columns:  # object columns that are really numeric (e.g. numpy object arrays)
             if c not in cat_names and pd.api.types.is_object_dtype(X[c]):
                 conv = pd.to_numeric(X[c], errors="coerce")
@@ -127,7 +262,7 @@ class AutoMLClassifier:
                     X[c] = conv
         for c in cat_names:
             X[c] = X[c].astype("object").where(X[c].notna(), None)
-        return X
+        return X, feature_names, cat_pos
 
     def _pipeline(self, spec, params):
         from imblearn.pipeline import Pipeline
@@ -138,15 +273,11 @@ class AutoMLClassifier:
         steps.append(("model", spec.build(params, self.ctx_)))
         return Pipeline(steps)
 
-    def _measure(self, bagged: BaggedModel, X_row) -> tuple[int, float]:
-        buf = io.BytesIO()
-        pickle.dump(bagged, buf, protocol=pickle.HIGHEST_PROTOCOL)
-        times = []
-        for _ in range(5):
-            t0 = time.perf_counter()
-            bagged.predict_proba(X_row)
-            times.append((time.perf_counter() - t0) * 1000)
-        return buf.getbuffer().nbytes, float(np.median(times))
+    def _measure(self, bagged: BaggedModel) -> tuple[int, float]:
+        """Size and latency of this trial saved on its own, measured like the final predictor."""
+        alone = FittedPredictor(self.feature_names_in_, self.num_, self.cat_, [(1.0, bagged)],
+                                self.label_encoder_, None)
+        return measure_artifact(alone, self.raw_row_)
 
     def _evaluate(self, name, params, X, y, folds, number, source) -> TrialRecord:
         spec = self.registry_[name]
@@ -154,13 +285,17 @@ class AutoMLClassifier:
         oof = np.zeros((len(y), self.n_classes_))
         fold_models = []
         t0 = time.perf_counter()
+        held = 0
         for tr, va in folds:
             m = clone(pipe).fit(X.iloc[tr], y[tr])
             oof[va] = _proba(m, X.iloc[va], self.n_classes_)
             fold_models.append(m)
+            held += serialized_bytes(m)
+            if held > self.memory_budget_:  # e.g. a fully grown forest on 100k rows, times 5 folds
+                raise TrialTooLarge(f"{name} fold models need more than {self.memory_budget_ / 1e9:.2f} GB")
         fit_s = time.perf_counter() - t0
         bagged = BaggedModel(fold_models, self.n_classes_)
-        size, latency = self._measure(bagged, X.iloc[:1])
+        size, latency = self._measure(bagged)
         score = score_proba(self.metric, y, oof)
         feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
                     and (self.max_predict_ms is None or latency <= self.max_predict_ms)
@@ -168,8 +303,11 @@ class AutoMLClassifier:
         return TrialRecord(number, name, params, score, fit_s, size, latency, feasible, source, oof, bagged)
 
     def _prune_memory(self):
-        keep = sorted((r for r in self.records_ if r.feasible and r.bagged is not None),
-                      key=lambda r: -r.score)[: self.top_k]
+        keep, used = [], 0
+        for r in sorted((r for r in self.records_ if r.feasible and r.bagged is not None), key=lambda r: -r.score):
+            if len(keep) < self.top_k and (not keep or used + r.size_bytes <= self.memory_budget_):
+                keep.append(r)
+                used += r.size_bytes
         keep_ids = {id(r) for r in keep}
         for r in self.records_:
             if id(r) not in keep_ids:
@@ -178,7 +316,10 @@ class AutoMLClassifier:
     # ------------------------------------------------------------------ public API
     def fit(self, X, y, cat_features=None):
         t_start = time.perf_counter()
-        X = self._to_frame(X, cat_features)
+        self.memory_budget_ = self.memory_limit_bytes or available_memory_bytes() // 4
+        self.raw_row_ = X.iloc[:1] if isinstance(X, pd.DataFrame) else np.asarray(X)[:1]
+        X, self.feature_names_in_, cat_features = self._to_frame(X, cat_features)
+        self.n_features_in_ = X.shape[1]
         self.label_encoder_ = LabelEncoder().fit(y)
         y = self.label_encoder_.transform(y)
         self.classes_ = self.label_encoder_.classes_
@@ -220,8 +361,7 @@ class AutoMLClassifier:
                 trial.set_constraint("latency", (rec.latency_ms - self.max_predict_ms) / self.max_predict_ms)
             if self.min_score is not None:
                 trial.set_constraint("score", self.min_score - rec.score)
-            if len(self.records_) % 10 == 0:
-                self._prune_memory()
+            self._prune_memory()
             if self.verbose:
                 print(f"[{trial.number:3d}] {source:9s} {name:14s} {self.metric}={rec.score:.4f} "
                       f"fit={rec.fit_seconds:.1f}s feasible={rec.feasible}")
@@ -239,7 +379,9 @@ class AutoMLClassifier:
                 self.study_.enqueue_trial({"model": cfg["model"]},
                                           user_attrs={"fixed_params": cfg.get("params", {}), "source": "warmstart"})
         reserve = 0.1 * self.time_budget  # keep time for ensembling
-        with warnings.catch_warnings():
+        # BLAS/OpenMP pools default to every core of the machine, not the cores this process may use;
+        # on a 384-core node with 8 allotted that oversubscription made one trial take ~50x longer.
+        with warnings.catch_warnings(), threadpool_limits(limits=self.n_jobs if self.n_jobs > 0 else None):
             warnings.simplefilter("ignore")
             self.study_.optimize(objective, timeout=max(1.0, self.time_budget - reserve), catch=(Exception,),
                                  n_jobs=1)
@@ -250,8 +392,30 @@ class AutoMLClassifier:
             raise RuntimeError("no feasible model found; relax max_model_bytes / max_predict_ms / min_score")
         cands.sort(key=lambda r: -r.score)
         fn = lambda yy, pp: score_proba(self.metric, yy, pp)  # noqa: E731
-        w = caruana_selection([r.oof for r in cands], y, fn, n_iter=self.ensemble_size)
-        self.ensemble_ = [(wi, r) for wi, r in zip(w, cands) if wi > 0]
+        limits = [(lim, attr) for lim, attr in [(self.max_model_bytes, "size_bytes"),
+                                                (self.max_predict_ms, "latency_ms")] if lim is not None]
+        cost = np.array([[getattr(r, a) for _, a in limits] for r in cands]) if limits else None
+        budget = np.array([lim for lim, _ in limits]) if limits else None
+        w = caruana_selection([r.oof for r in cands], y, fn, n_iter=self.ensemble_size, cost=cost, budget=budget)
+        # The members' summed cost is only an estimate: check the object that is actually saved and
+        # fall back to the best single model that passes when the ensemble does not.
+        options = [[(wi, r) for wi, r in zip(w, cands) if wi > 0]] + [[(1.0, r)] for r in cands]
+        for members in options:
+            self.ensemble_ = members
+            self._set_predictor(y)
+            size, latency = measure_artifact(self.predictor_, self.raw_row_)
+            if ((self.max_model_bytes is None or size <= self.max_model_bytes)
+                    and (self.max_predict_ms is None or latency <= self.max_predict_ms)):
+                break
+        else:
+            raise RuntimeError(f"no saved predictor fits the limits (smallest tried: {size} bytes, {latency:.2f} ms); "
+                               "relax max_model_bytes / max_predict_ms")
+        self.final_size_bytes_, self.final_latency_ms_ = size, latency
+        self.best_single_score_ = cands[0].score
+        self.fit_seconds_ = time.perf_counter() - t_start
+        return self
+
+    def _set_predictor(self, y):
         ens_oof = sum(wi * r.oof for wi, r in self.ensemble_)
         self.threshold_ = None
         tune = self.tune_threshold
@@ -260,29 +424,16 @@ class AutoMLClassifier:
         if tune and self.n_classes_ == 2 and self.metric in LABEL_METRICS:
             grid = np.unique(np.quantile(ens_oof[:, 1], np.linspace(0.01, 0.99, 99)))
             self.threshold_ = float(max(grid, key=lambda t: score_proba(self.metric, y, ens_oof, t)))
-        self.best_single_score_ = cands[0].score
         self.ensemble_oof_score_ = score_proba(self.metric, y, ens_oof, self.threshold_)
-        self.fit_seconds_ = time.perf_counter() - t_start
-        return self
+        self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.cat_,
+                                          [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,
+                                          self.threshold_)
 
     def predict_proba(self, X):
-        X = self._align(X)
-        return sum(w * r.bagged.predict_proba(X) for w, r in self.ensemble_)
-
-    def _align(self, X):
-        if not isinstance(X, pd.DataFrame):
-            X = pd.DataFrame(np.asarray(X), columns=[f"f{i}" for i in range(np.asarray(X).shape[1])])
-        X = X.copy()
-        for c in self.num_:
-            X[c] = pd.to_numeric(X[c], errors="coerce")
-        for c in self.cat_:
-            X[c] = X[c].astype("object").where(X[c].notna(), None)
-        return X
+        return self.predictor_.predict_proba(X)
 
     def predict(self, X):
-        p = self.predict_proba(X)
-        idx = (p[:, 1] >= self.threshold_).astype(int) if self.threshold_ is not None else p.argmax(1)
-        return self.label_encoder_.inverse_transform(idx)
+        return self.predictor_.predict(X)
 
     @property
     def leaderboard_(self) -> pd.DataFrame:
@@ -293,7 +444,16 @@ class AutoMLClassifier:
         return pd.DataFrame(rows).sort_values("score", ascending=False, ignore_index=True)
 
     def save(self, path):
-        for r in self.records_:
-            if id(r) not in {id(x) for _, x in self.ensemble_}:
-                r.oof, r.bagged = None, None
-        joblib.dump(self, path)
+        """Write the fitted predictor (see ``FittedPredictor``); load it with ``joblib.load(path)``.
+
+        The file is written to a temporary name first, so a failure never leaves a partial model.
+        """
+        path = os.fspath(path)
+        tmp = f"{path}.tmp{os.getpid()}"
+        try:
+            joblib.dump(self.predictor_, tmp)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return path

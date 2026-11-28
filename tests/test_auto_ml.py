@@ -6,7 +6,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
-from hyperopt.pyll import stochastic
+from hyperopt import fmin, rand
 from sklearn.base import BaseEstimator
 from sklearn.datasets import load_breast_cancer, make_classification
 
@@ -132,8 +132,10 @@ def test_bagging_svc_name_is_ascii_and_selectable():
 
 
 def test_xgboost_space_tunes_more_than_learning_rate():
-    space = XGBoost().search_space["param"]
-    draws = [stochastic.sample(space, rng=np.random.default_rng(i)) for i in range(20)]
+    # Sampled through fmin, as the search does (hyperopt's stochastic.sample breaks on NumPy >= 2.5)
+    draws = []
+    fmin(lambda p: draws.append(p) or 0.0, XGBoost().search_space["param"], algo=rand.suggest, max_evals=20,
+         rstate=np.random.default_rng(0), show_progressbar=False)
     for key in ["n_estimators", "max_depth", "subsample", "reg_alpha"]:
         assert len({d[key] for d in draws}) > 5, key
 
@@ -158,3 +160,44 @@ def test_parse_hyperparameter_is_safe():
     assert parse_hyperparameter("null") is None
     with pytest.raises(ValueError):
         parse_hyperparameter("__import__('os').system('echo hacked')")
+
+
+def test_refitted_models_are_checked_against_the_limits(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    X, y = load_breast_cancer(return_X_y=True)
+    knn = selection(["KNeighbors"], iterations=3).fit(X, y)
+    fold_size = int(knn.results_excel.model_memory.max())  # k-NN fold models store 4/5 of the rows
+    limit = fold_size + 1
+    ms = selection(["KNeighbors", "LogisticRegression"], iterations=8, max_model_memory=limit).fit(X, y)
+    ms.save_results(n_best="All", save_config=False)
+    files = [f for f in os.listdir(tmp_path / "exp") if f.endswith(".joblib")]
+    assert files and all(os.path.getsize(tmp_path / "exp" / f) <= limit for f in files)
+    assert not any("KNeighbors" in f for f in files)  # feasible in CV, too large once refitted on every row
+    assert all(r[3] <= limit for r in ms.optimal_results)
+
+
+def test_metalearning_features_use_training_rows_only(monkeypatch):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+    from meta_learning.util import utils as meta_utils
+    seen = []
+    monkeypatch.setattr(meta_utils, "extract_meta_features", lambda x, y, cat: seen.append(len(y)) or pd.Series())
+    monkeypatch.setattr(meta_utils, "get_nearest_dids", lambda mf: [])
+    X, y = make_classification(200, 5, random_state=0)
+    selection(["DecisionTree"], validation="holdout", iterations=2, metalearning=True).fit(X, y)
+    assert seen == [160]  # the 40 holdout rows never reach the meta-feature extractor
+
+
+def test_tpe_runs_past_the_random_startup_trials():
+    # TPE replaces the 20 random start-up trials; on NumPy >= 2.5 hyperopt 0.2.7 crashed right there
+    X, y = make_classification(150, 4, random_state=0)
+    ms = selection(["DecisionTree", "GaussianNB"], validation="holdout", iterations=30).fit(X, y)
+    assert ms.status == "OK" and len(ms.trials.trials) == 30
+
+
+def test_old_openml_parameters_are_translated():
+    from sklearn.ensemble import AdaBoostClassifier, RandomForestClassifier
+    from auto import _modernize
+    rf = _modernize(RandomForestClassifier, {"max_features": "auto", "bootstrap": True, "presort": False})
+    assert rf == {"max_features": "sqrt", "bootstrap": True}  # 'auto' was removed in scikit-learn 1.3
+    RandomForestClassifier(**rf)
+    assert "estimator" in _modernize(AdaBoostClassifier, {"base_estimator": None, "learning_rate": 1.0})

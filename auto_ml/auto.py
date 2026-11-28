@@ -1,4 +1,5 @@
 import ast
+import io
 import os
 import re
 import warnings
@@ -22,6 +23,7 @@ from sklearn.preprocessing import StandardScaler, OrdinalEncoder, FunctionTransf
 from sklearn.tree import DecisionTreeClassifier, ExtraTreeClassifier
 
 from models import ModelHolder
+from utility import hyperopt_compat  # noqa: F401  (NumPy >= 2.5 fix, must precede fmin)
 from utility.util import split_val_score, cross_val_score, LabelDecodingClassifier, to_float, to_str
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
@@ -58,6 +60,65 @@ def parse_hyperparameter(text):
     if text in _NAMED_VALUES:
         return _NAMED_VALUES[text]
     return _literal(ast.parse(text, mode='eval').body)
+
+
+def _add_repo_root_to_path():
+    import sys
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.append(repo_root)
+
+
+def meta_learned_configs(closest_dids, used_algorithms, n=1, verbose=True):
+    """[name, estimator class, params] of the best OpenML configurations on the given datasets.
+
+    closest_dids    - OpenML dataset ids, most similar first (see meta_learning.util.utils.get_nearest_dids)
+    used_algorithms - {'AdaBoost': bool, 'MLP': bool, 'RandomForest': bool, 'SVM': bool, ...}
+    n               - configurations per algorithm
+    """
+    _add_repo_root_to_path()
+    from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
+    parsers = [
+        ('AdaBoost', ensemble.AdaBoostClassifier, EvalParserAdaBoost.get_optimal_hyperparameters_adaboost),
+        ('MLP', neural_network.MLPClassifier, EvalParserMLP.get_optimal_hyperparameters_mlp),
+        ('RandomForest', ensemble.RandomForestClassifier,
+         EvalParserRandomForest.get_optimal_hyperparameters_randomforest),
+        ('SVM', svm.SVC, EvalParserSVM.get_optimal_hyperparameters_svm),
+    ]
+    configs = []
+    for name, model_class, get_hps in parsers:
+        if not used_algorithms.get(name):
+            continue
+        if verbose:
+            print('\n%s: meta-learning started' % name)
+        df_hps = get_hps(closest_dids, n, 'automl', False)
+        if df_hps.empty:
+            continue
+        df_hps = df_hps.drop(columns=['function', 'value'])
+        if verbose:
+            print(df_hps.to_string())
+        for params in df_hps.to_dict('records'):
+            for key in params.keys():
+                value = params[key]
+                if isinstance(value, str):  # options removed from scikit-learn
+                    value = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', value)
+                    value = re.sub(r'presort=(False|True|deprecated),', '', value, flags=re.IGNORECASE)
+                params[key] = parse_hyperparameter(value)
+            configs.append([name, model_class, _modernize(model_class, params)])
+    return configs
+
+
+def _modernize(model_class, params):
+    """Translate parameters of the old scikit-learn versions recorded on OpenML to current ones."""
+    params = dict(params)
+    if params.get('max_features') == 'auto':  # removed in 1.3; meant sqrt for classifiers
+        params['max_features'] = 'sqrt'
+    if params.get('gamma') == 'auto_deprecated':  # 0.20-0.21 placeholder that behaved as 'auto'
+        params['gamma'] = 'auto'
+    if 'base_estimator' in params:  # renamed in 1.2, removed in 1.4
+        params['estimator'] = params.pop('base_estimator')
+    valid = model_class().get_params()
+    return {k: v for k, v in params.items() if k in valid}
 
 
 class ModelSelection:
@@ -410,51 +471,28 @@ class ModelSelection:
 
         # The search only evaluated clones; refit the best model on all the data so that
         # optimal_results[0][1] and the saved models can predict.
-        self.get_model(0)
+        try:
+            self.get_model(0)
+        except IndexError:
+            print('No model satisfies the requirements after refitting on all the data')
+            self.status = 'no_solution'
         return self
 
     def _metalearning_space(self):
         # Imported lazily: needs pymfe and the OpenML evaluation results
-        import sys
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if repo_root not in sys.path:
-            sys.path.append(repo_root)
-        from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
+        _add_repo_root_to_path()
         from meta_learning.util.utils import get_nearest_dids, extract_meta_features
 
-        x_encoded = self._make_preprocessor().fit_transform(self.x)
+        # With a holdout, the validation rows must not influence which configurations are tried.
+        # (In CV mode every row is used both to pick the warm start and to score it; judge the
+        # warm start on data kept out of fit() altogether.)
+        x_meta, y_meta = (self.x_train, self.y_train) if self.valtype == 'H' else (self.x, self.y)
+        x_encoded = self._make_preprocessor().fit_transform(x_meta)
         n_num = len(self.num_features)
         cat_after_prep = list(range(n_num, n_num + len(self.cat_features)))
-        metafeatures = extract_meta_features(x_encoded, self.y, cat_after_prep)
+        metafeatures = extract_meta_features(x_encoded, y_meta, cat_after_prep)
         closest_dids = get_nearest_dids(metafeatures)
-
-        parsers = [
-            ('AdaBoost', ensemble.AdaBoostClassifier,
-             lambda: EvalParserAdaBoost.get_optimal_hyperparameters_adaboost(closest_dids, self.mlr_n, 'automl', False)),
-            ('MLP', neural_network.MLPClassifier,
-             lambda: EvalParserMLP.get_optimal_hyperparameters_mlp(closest_dids, self.mlr_n, 'automl', False)),
-            ('RandomForest', ensemble.RandomForestClassifier,
-             lambda: EvalParserRandomForest.get_optimal_hyperparameters_randomforest(closest_dids, self.mlr_n,
-                                                                                     'automl', False)),
-            ('SVM', svm.SVC,
-             lambda: EvalParserSVM.get_optimal_hyperparameters_svm(closest_dids, self.mlr_n, 'automl', False)),
-        ]
-        search_space_meta = []
-        for name, model_class, get_hps in parsers:
-            if not self.used_algorithms.get(name):
-                continue
-            print('\n%s: meta-learning started' % name)
-            df_hps = get_hps().drop(columns=['function', 'value'])
-            print(df_hps.to_string())
-            for params in df_hps.to_dict('records'):
-                for key in params.keys():
-                    value = params[key]
-                    if isinstance(value, str):  # options removed from scikit-learn
-                        value = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', value)
-                        value = re.sub(r'presort=(False|True|deprecated),', '', value, flags=re.IGNORECASE)
-                    params[key] = parse_hyperparameter(value)
-                search_space_meta.append([name, model_class, params])
-        return search_space_meta
+        return meta_learned_configs(closest_dids, self.used_algorithms, self.mlr_n)
 
     def _add_ensembles(self):
         # [( '1_SVM', pipeline ), ( '2_RandomForest', pipeline ), ..., etc]
@@ -491,17 +529,44 @@ class ModelSelection:
         self.optimal_results.sort(key=lambda val: val[0], reverse=True)
         self._fitted = {}
 
+    def _deployed_cost(self, fitted):
+        """(bytes written by joblib.dump, median single-row predict ms) of the model that is saved."""
+        buf = io.BytesIO()
+        joblib.dump(fitted, buf)
+        row = self.x.iloc[:1] if hasattr(self.x, 'iloc') else self.x[:1]
+        fitted.predict(row)  # warm-up
+        times = []
+        for _ in range(5):
+            start = perf_counter()
+            fitted.predict(row)
+            times.append(perf_counter() - start)
+        return buf.getbuffer().nbytes, 1000.0 * float(np.median(times))
+
     def get_model(self, i=0):
         """Returns the i-th best model, fitted on all the data passed to fit().
 
         The returned model takes rows with the same columns as ``x`` and predicts the original labels.
         Models are refitted lazily (and cached), because the search only fits clones inside the folds.
+        A refit model can be larger or slower than its fold models (k-NN stores every row), so the
+        refit model is measured again; one that breaks max_model_memory or max_prediction_time is
+        dropped from optimal_results, marked infeasible, and the next one is used.
+        Raises IndexError when no model is left.
         """
-        if i not in self._fitted:
-            accuracy, model, name, *rest = self.optimal_results[i]
+        while i not in self._fitted:
+            if i >= len(self.optimal_results):
+                raise IndexError('no model %d satisfies the requirements' % i)
+            accuracy, model, name, mem, pred_time, train_time = self.optimal_results[i]
             fitted = LabelDecodingClassifier(model).fit(self.x, self.original_y)
-            self._fitted[i] = fitted
-            self.optimal_results[i] = (accuracy, fitted, name, *rest)
+            size, latency = self._deployed_cost(fitted)
+            if size <= self.max_model_memory and latency <= self.max_prediction_time:
+                self._fitted[i] = fitted
+                self.optimal_results[i] = (accuracy, fitted, name, size, latency, train_time)
+                continue
+            print('%s refitted on all rows: %d bytes, %.2f ms, over the limits; dropped' % (name, size, latency))
+            rows = self.results_excel['model'].map(lambda m: m is model)
+            self.results_excel.loc[rows, ['model_memory', 'prediction_time_ms', 'feasible']] = [size, latency, False]
+            del self.optimal_results[i]
+            self._fitted = {k - (k > i): v for k, v in self._fitted.items()}
         return self._fitted[i]
 
     def save_results(self, n_best='All', save_excel=True, save_config=True):
@@ -514,11 +579,16 @@ class ModelSelection:
             named = {"All": len(self.optimal_results), None: 0, "The best": 1, "Top 5": 5, "Top 10": 10,
                      "Top 25": 25, "Top 50": 50}
             model_num = n_best if isinstance(n_best, int) else named[n_best]
-            for i in range(min(model_num, len(self.optimal_results))):
-                model = self.get_model(i)
+            i = 0
+            while i < min(model_num, len(self.optimal_results)):
+                try:
+                    model = self.get_model(i)  # may drop models that break the limits after refitting
+                except IndexError:
+                    break
                 name = str(i + 1) + '_' + str(self.optimal_results[i][2]) + '_' + str(self.optimal_results[i][0])
                 print('Save model: ' + name)
                 joblib.dump(model, os.path.join(path, name + '.joblib'))
+                i += 1
 
         if save_excel == True:
             self.results_excel.sort_values(by='accuracy', ascending=False).to_excel(
