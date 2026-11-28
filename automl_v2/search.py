@@ -34,6 +34,7 @@ from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, 
                              roc_auc_score)
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import LabelEncoder
+from threadpoolctl import threadpool_limits
 
 from .ensemble import caruana_selection
 from .preprocessing import make_preprocessor, make_sampler, native_categorical_mask, split_columns
@@ -137,17 +138,67 @@ class FittedPredictor:
         return self.label_encoder_.inverse_transform(idx)
 
 
+class _ByteCounter(io.RawIOBase):
+    """Write-only sink that only counts bytes, so measuring a model's size needs no second copy of it."""
+
+    def __init__(self):
+        self.n = 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.n += len(b)
+        return len(b)
+
+    def tell(self):  # joblib pads arrays to aligned offsets, so it must see the position a file would have
+        return self.n
+
+
+def serialized_bytes(obj) -> int:
+    sink = _ByteCounter()
+    joblib.dump(obj, sink)
+    return sink.n
+
+
+def available_memory_bytes() -> int:
+    """Memory this process may use: cgroup limit, then the Slurm allocation, then free system memory.
+
+    Inside containers and Slurm job steps psutil reports the whole node (e.g. 800 GB for a 16 GB step).
+    """
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = open(path).read().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                return int(v)
+        except OSError:
+            pass
+    if os.environ.get("SLURM_MEM_PER_NODE"):
+        return int(os.environ["SLURM_MEM_PER_NODE"]) * 1024 ** 2
+    if os.environ.get("SLURM_MEM_PER_CPU"):
+        cpus = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.environ.get("SLURM_CPUS_ON_NODE") or 1)
+        return int(os.environ["SLURM_MEM_PER_CPU"]) * cpus * 1024 ** 2
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except ImportError:
+        return 8 * 1024 ** 3
+
+
+class TrialTooLarge(RuntimeError):
+    pass
+
+
 def measure_artifact(obj, X_row, repeats: int = 5) -> tuple[int, float]:
     """(bytes as written by joblib.dump, median end-to-end single-row predict_proba ms)."""
-    buf = io.BytesIO()
-    joblib.dump(obj, buf)
+    size = serialized_bytes(obj)
     obj.predict_proba(X_row)  # warm-up
     times = []
     for _ in range(repeats):
         t0 = time.perf_counter()
         obj.predict_proba(X_row)
         times.append((time.perf_counter() - t0) * 1000)
-    return buf.getbuffer().nbytes, float(np.median(times))
+    return size, float(np.median(times))
 
 
 @dataclass
@@ -171,13 +222,18 @@ class AutoMLClassifier:
                  max_model_bytes: int | None = None, max_predict_ms: float | None = None,
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
+                 memory_limit_bytes: int | None = None,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
+        """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
+        available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
+        and only the best models that fit in it together are kept as ensemble candidates."""
         self.time_budget, self.metric, self.n_folds = time_budget, metric, n_folds
         self.models, self.imbalance = models, imbalance
         self.max_model_bytes, self.max_predict_ms, self.min_score = max_model_bytes, max_predict_ms, min_score
         self.warm_start = warm_start or []
         self.ensemble_size, self.top_k, self.tune_threshold = ensemble_size, top_k, tune_threshold
         self.random_state, self.n_jobs, self.verbose = random_state, n_jobs, verbose
+        self.memory_limit_bytes = memory_limit_bytes
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -229,10 +285,14 @@ class AutoMLClassifier:
         oof = np.zeros((len(y), self.n_classes_))
         fold_models = []
         t0 = time.perf_counter()
+        held = 0
         for tr, va in folds:
             m = clone(pipe).fit(X.iloc[tr], y[tr])
             oof[va] = _proba(m, X.iloc[va], self.n_classes_)
             fold_models.append(m)
+            held += serialized_bytes(m)
+            if held > self.memory_budget_:  # e.g. a fully grown forest on 100k rows, times 5 folds
+                raise TrialTooLarge(f"{name} fold models need more than {self.memory_budget_ / 1e9:.2f} GB")
         fit_s = time.perf_counter() - t0
         bagged = BaggedModel(fold_models, self.n_classes_)
         size, latency = self._measure(bagged)
@@ -243,8 +303,11 @@ class AutoMLClassifier:
         return TrialRecord(number, name, params, score, fit_s, size, latency, feasible, source, oof, bagged)
 
     def _prune_memory(self):
-        keep = sorted((r for r in self.records_ if r.feasible and r.bagged is not None),
-                      key=lambda r: -r.score)[: self.top_k]
+        keep, used = [], 0
+        for r in sorted((r for r in self.records_ if r.feasible and r.bagged is not None), key=lambda r: -r.score):
+            if len(keep) < self.top_k and (not keep or used + r.size_bytes <= self.memory_budget_):
+                keep.append(r)
+                used += r.size_bytes
         keep_ids = {id(r) for r in keep}
         for r in self.records_:
             if id(r) not in keep_ids:
@@ -253,6 +316,7 @@ class AutoMLClassifier:
     # ------------------------------------------------------------------ public API
     def fit(self, X, y, cat_features=None):
         t_start = time.perf_counter()
+        self.memory_budget_ = self.memory_limit_bytes or available_memory_bytes() // 4
         self.raw_row_ = X.iloc[:1] if isinstance(X, pd.DataFrame) else np.asarray(X)[:1]
         X, self.feature_names_in_, cat_features = self._to_frame(X, cat_features)
         self.n_features_in_ = X.shape[1]
@@ -297,8 +361,7 @@ class AutoMLClassifier:
                 trial.set_constraint("latency", (rec.latency_ms - self.max_predict_ms) / self.max_predict_ms)
             if self.min_score is not None:
                 trial.set_constraint("score", self.min_score - rec.score)
-            if len(self.records_) % 10 == 0:
-                self._prune_memory()
+            self._prune_memory()
             if self.verbose:
                 print(f"[{trial.number:3d}] {source:9s} {name:14s} {self.metric}={rec.score:.4f} "
                       f"fit={rec.fit_seconds:.1f}s feasible={rec.feasible}")
@@ -316,7 +379,9 @@ class AutoMLClassifier:
                 self.study_.enqueue_trial({"model": cfg["model"]},
                                           user_attrs={"fixed_params": cfg.get("params", {}), "source": "warmstart"})
         reserve = 0.1 * self.time_budget  # keep time for ensembling
-        with warnings.catch_warnings():
+        # BLAS/OpenMP pools default to every core of the machine, not the cores this process may use;
+        # on a 384-core node with 8 allotted that oversubscription made one trial take ~50x longer.
+        with warnings.catch_warnings(), threadpool_limits(limits=self.n_jobs if self.n_jobs > 0 else None):
             warnings.simplefilter("ignore")
             self.study_.optimize(objective, timeout=max(1.0, self.time_budget - reserve), catch=(Exception,),
                                  n_jobs=1)

@@ -23,6 +23,7 @@ from sklearn.preprocessing import StandardScaler, OrdinalEncoder, FunctionTransf
 from sklearn.tree import DecisionTreeClassifier, ExtraTreeClassifier
 
 from models import ModelHolder
+from utility import hyperopt_compat  # noqa: F401  (NumPy >= 2.5 fix, must precede fmin)
 from utility.util import split_val_score, cross_val_score, LabelDecodingClassifier, to_float, to_str
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
@@ -59,6 +60,65 @@ def parse_hyperparameter(text):
     if text in _NAMED_VALUES:
         return _NAMED_VALUES[text]
     return _literal(ast.parse(text, mode='eval').body)
+
+
+def _add_repo_root_to_path():
+    import sys
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.append(repo_root)
+
+
+def meta_learned_configs(closest_dids, used_algorithms, n=1, verbose=True):
+    """[name, estimator class, params] of the best OpenML configurations on the given datasets.
+
+    closest_dids    - OpenML dataset ids, most similar first (see meta_learning.util.utils.get_nearest_dids)
+    used_algorithms - {'AdaBoost': bool, 'MLP': bool, 'RandomForest': bool, 'SVM': bool, ...}
+    n               - configurations per algorithm
+    """
+    _add_repo_root_to_path()
+    from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
+    parsers = [
+        ('AdaBoost', ensemble.AdaBoostClassifier, EvalParserAdaBoost.get_optimal_hyperparameters_adaboost),
+        ('MLP', neural_network.MLPClassifier, EvalParserMLP.get_optimal_hyperparameters_mlp),
+        ('RandomForest', ensemble.RandomForestClassifier,
+         EvalParserRandomForest.get_optimal_hyperparameters_randomforest),
+        ('SVM', svm.SVC, EvalParserSVM.get_optimal_hyperparameters_svm),
+    ]
+    configs = []
+    for name, model_class, get_hps in parsers:
+        if not used_algorithms.get(name):
+            continue
+        if verbose:
+            print('\n%s: meta-learning started' % name)
+        df_hps = get_hps(closest_dids, n, 'automl', False)
+        if df_hps.empty:
+            continue
+        df_hps = df_hps.drop(columns=['function', 'value'])
+        if verbose:
+            print(df_hps.to_string())
+        for params in df_hps.to_dict('records'):
+            for key in params.keys():
+                value = params[key]
+                if isinstance(value, str):  # options removed from scikit-learn
+                    value = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', value)
+                    value = re.sub(r'presort=(False|True|deprecated),', '', value, flags=re.IGNORECASE)
+                params[key] = parse_hyperparameter(value)
+            configs.append([name, model_class, _modernize(model_class, params)])
+    return configs
+
+
+def _modernize(model_class, params):
+    """Translate parameters of the old scikit-learn versions recorded on OpenML to current ones."""
+    params = dict(params)
+    if params.get('max_features') == 'auto':  # removed in 1.3; meant sqrt for classifiers
+        params['max_features'] = 'sqrt'
+    if params.get('gamma') == 'auto_deprecated':  # 0.20-0.21 placeholder that behaved as 'auto'
+        params['gamma'] = 'auto'
+    if 'base_estimator' in params:  # renamed in 1.2, removed in 1.4
+        params['estimator'] = params.pop('base_estimator')
+    valid = model_class().get_params()
+    return {k: v for k, v in params.items() if k in valid}
 
 
 class ModelSelection:
@@ -420,11 +480,7 @@ class ModelSelection:
 
     def _metalearning_space(self):
         # Imported lazily: needs pymfe and the OpenML evaluation results
-        import sys
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if repo_root not in sys.path:
-            sys.path.append(repo_root)
-        from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
+        _add_repo_root_to_path()
         from meta_learning.util.utils import get_nearest_dids, extract_meta_features
 
         # With a holdout, the validation rows must not influence which configurations are tried.
@@ -436,34 +492,7 @@ class ModelSelection:
         cat_after_prep = list(range(n_num, n_num + len(self.cat_features)))
         metafeatures = extract_meta_features(x_encoded, y_meta, cat_after_prep)
         closest_dids = get_nearest_dids(metafeatures)
-
-        parsers = [
-            ('AdaBoost', ensemble.AdaBoostClassifier,
-             lambda: EvalParserAdaBoost.get_optimal_hyperparameters_adaboost(closest_dids, self.mlr_n, 'automl', False)),
-            ('MLP', neural_network.MLPClassifier,
-             lambda: EvalParserMLP.get_optimal_hyperparameters_mlp(closest_dids, self.mlr_n, 'automl', False)),
-            ('RandomForest', ensemble.RandomForestClassifier,
-             lambda: EvalParserRandomForest.get_optimal_hyperparameters_randomforest(closest_dids, self.mlr_n,
-                                                                                     'automl', False)),
-            ('SVM', svm.SVC,
-             lambda: EvalParserSVM.get_optimal_hyperparameters_svm(closest_dids, self.mlr_n, 'automl', False)),
-        ]
-        search_space_meta = []
-        for name, model_class, get_hps in parsers:
-            if not self.used_algorithms.get(name):
-                continue
-            print('\n%s: meta-learning started' % name)
-            df_hps = get_hps().drop(columns=['function', 'value'])
-            print(df_hps.to_string())
-            for params in df_hps.to_dict('records'):
-                for key in params.keys():
-                    value = params[key]
-                    if isinstance(value, str):  # options removed from scikit-learn
-                        value = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', value)
-                        value = re.sub(r'presort=(False|True|deprecated),', '', value, flags=re.IGNORECASE)
-                    params[key] = parse_hyperparameter(value)
-                search_space_meta.append([name, model_class, params])
-        return search_space_meta
+        return meta_learned_configs(closest_dids, self.used_algorithms, self.mlr_n)
 
     def _add_ensembles(self):
         # [( '1_SVM', pipeline ), ( '2_RandomForest', pipeline ), ..., etc]

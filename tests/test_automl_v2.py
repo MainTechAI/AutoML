@@ -123,3 +123,15 @@ def test_reordered_dataframe_columns_give_identical_predictions():
         clf.predict(test[[0, 1]])
     with pytest.raises(ValueError, match="duplicate"):
         clf.predict(pd.concat([test, test[[0]]], axis=1))
+
+
+def test_memory_limit_stops_oversized_trials_and_bounds_kept_models():
+    X, y = load_breast_cancer(return_X_y=True)
+    limit = 300_000  # a 3-fold logistic regression is ~10 kB, a 300-tree forest several MB
+    clf = AutoMLClassifier(time_budget=15, n_folds=3, models=["logreg", "random_forest"], random_state=0,
+                           memory_limit_bytes=limit).fit(X, y)
+    assert {r.model for r in clf.records_} == {"logreg"}  # forest trials were stopped, not kept
+    kept = [r for r in clf.records_ if r.bagged is not None]
+    assert sum(r.size_bytes for r in kept) <= limit
+    errors = [t.user_attrs.get("error", "") for t in clf.study_.trials]
+    assert any("TrialTooLarge" in e for e in errors)

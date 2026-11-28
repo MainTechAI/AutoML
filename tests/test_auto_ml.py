@@ -185,3 +185,19 @@ def test_metalearning_features_use_training_rows_only(monkeypatch):
     X, y = make_classification(200, 5, random_state=0)
     selection(["DecisionTree"], validation="holdout", iterations=2, metalearning=True).fit(X, y)
     assert seen == [160]  # the 40 holdout rows never reach the meta-feature extractor
+
+
+def test_tpe_runs_past_the_random_startup_trials():
+    # TPE replaces the 20 random start-up trials; on NumPy >= 2.5 hyperopt 0.2.7 crashed right there
+    X, y = make_classification(150, 4, random_state=0)
+    ms = selection(["DecisionTree", "GaussianNB"], validation="holdout", iterations=30).fit(X, y)
+    assert ms.status == "OK" and len(ms.trials.trials) == 30
+
+
+def test_old_openml_parameters_are_translated():
+    from sklearn.ensemble import AdaBoostClassifier, RandomForestClassifier
+    from auto import _modernize
+    rf = _modernize(RandomForestClassifier, {"max_features": "auto", "bootstrap": True, "presort": False})
+    assert rf == {"max_features": "sqrt", "bootstrap": True}  # 'auto' was removed in scikit-learn 1.3
+    RandomForestClassifier(**rf)
+    assert "estimator" in _modernize(AdaBoostClassifier, {"base_estimator": None, "learning_rate": 1.0})

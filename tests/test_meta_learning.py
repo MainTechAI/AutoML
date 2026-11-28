@@ -72,3 +72,10 @@ def test_svm_hyperparameters_from_evaluations(monkeypatch, tmp_path):
     monkeypatch.setattr(utils, 'RESULTS_DIR', str(tmp_path))
     hps = EvalParserSVM.get_optimal_hyperparameters_svm([11], n=2, verbose=False)
     assert list(hps.kernel) == ['rbf', 'linear'] and list(hps.value) == [0.9, 0.8]
+
+
+def test_neighbours_without_openml_runs_are_skipped(monkeypatch, tmp_path):
+    # 134 of the 493 training datasets have no runs of these four flows; a neighbour among them crashed
+    (tmp_path / '11').mkdir()
+    monkeypatch.setattr(utils, 'RESULTS_DIR', str(tmp_path))
+    assert EvalParserSVM.get_optimal_hyperparameters_svm([12, 13], n=1, verbose=False).empty
