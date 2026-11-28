@@ -183,7 +183,8 @@ def test_metalearning_features_use_training_rows_only(monkeypatch):
     monkeypatch.setattr(meta_utils, "extract_meta_features", lambda x, y, cat: seen.append(len(y)) or pd.Series())
     monkeypatch.setattr(meta_utils, "get_nearest_dids", lambda mf: [])
     X, y = make_classification(200, 5, random_state=0)
-    selection(["DecisionTree"], validation="holdout", iterations=2, metalearning=True).fit(X, y)
+    with pytest.warns(UserWarning, match="experimental"):
+        selection(["DecisionTree"], validation="holdout", iterations=2, metalearning=True).fit(X, y)
     assert seen == [160]  # the 40 holdout rows never reach the meta-feature extractor
 
 

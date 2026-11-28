@@ -33,6 +33,8 @@ with the most promising hyperparameters.
 * Ensemble learning algorithms, namely bagging and voting.
 * Imbalanced data handling algorithms that perform over-sampling and/or under-sampling.
 
+> **Meta-learning is experimental.** In a controlled evaluation on 52 held-out OpenML datasets (benchmarks/RESULTS.md, #83) its warm start did not beat scikit-learn defaults, configurations from random datasets did as well as those from the most similar ones, and the end-to-end search gained +0.6 accuracy points (p = 0.49). Prefer `automl_v2`, whose default portfolio is evaluated first.
+
 Training data for the meta-learning algorithm consists of 512 datasets obtained
 from [OpenML](https://www.openml.org/) project. Each dataset is described by 85 meta-features. 
 
