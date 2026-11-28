@@ -348,7 +348,7 @@ class AutoMLClassifier:
             share = self.memory_budget_ / self.parallel_
             if held > share:  # e.g. a fully grown forest on 100k rows, times 5 folds
                 raise TrialTooLarge(f"{name} fold models need more than {share / 1e9:.2f} GB")
-            if time.perf_counter() > self.hard_deadline_ and len(fold_models) < len(folds):
+            if self.records_ and time.perf_counter() > self.hard_deadline_ and len(fold_models) < len(folds):
                 raise TrialTooSlow(f"{name} stopped after {len(fold_models)} folds at the time budget")
         fit_s = time.perf_counter() - t0
         bagged = BaggedModel(fold_models, self.n_classes_)
@@ -390,7 +390,10 @@ class AutoMLClassifier:
         self.num_, self.cat_ = split_columns(X, cat_features)
         n_jobs = self.n_jobs if self.n_jobs > 0 else (os.cpu_count() or 1)
         if self.n_parallel == "auto":
-            self.parallel_ = 1 if n_jobs < 4 else min(4, n_jobs // 2)
+            # Parallel trials pay off when single trials are cheap; on big or many-class data one trial with all
+            # cores reaches a first model sooner (Fashion-MNIST, helena never finished a trial in 300 s otherwise).
+            work = len(X) * X.shape[1] * max(1.0, self.n_classes_ / 2)
+            self.parallel_ = 1 if n_jobs < 4 or work > 5e6 else min(4, n_jobs // 2)
         else:
             self.parallel_ = max(1, min(int(self.n_parallel), n_jobs))
         self.ctx_ = Context(n_rows=len(X), n_features=X.shape[1], n_classes=self.n_classes_,
@@ -413,6 +416,7 @@ class AutoMLClassifier:
         reserve = (0.2 if self.stacking else 0.1) * self.time_budget  # time kept for stacking and ensembling
         deadline = t_start + self.time_budget - reserve
         self.hard_deadline_ = t_start + 0.95 * self.time_budget
+        self.end_ = t_start + self.time_budget
 
         def too_slow(name: str) -> bool:
             """Skip a configuration that its family's history says cannot finish before the deadline."""
@@ -535,8 +539,8 @@ class AutoMLClassifier:
             if len(bases) < max_bases and used + r.size_bytes <= cap:
                 bases.append(r)
                 used += r.size_bytes
-        if len(bases) < 2 or time.perf_counter() > self.hard_deadline_:
-            return
+        if len(bases) < 2 or self.n_classes_ > 20 or time.perf_counter() > self.hard_deadline_:
+            return  # with many classes the logit features explode (classes x bases)
         Z = stack_features([r.oof for r in bases])
         configs = [("stack_logreg", False, lambda: LogisticRegression(C=0.5, max_iter=2000))]
         if "lightgbm" in default_registry():
@@ -556,6 +560,8 @@ class AutoMLClassifier:
             oof = np.zeros((len(y), self.n_classes_))
             try:
                 for tr, va in folds:
+                    if time.perf_counter() > self.end_:
+                        raise TrialTooSlow("stacking reached the time budget")
                     part_tr = inp.iloc[tr] if with_features else inp[tr]
                     part_va = inp.iloc[va] if with_features else inp[va]
                     m = make().fit(part_tr, y[tr])
