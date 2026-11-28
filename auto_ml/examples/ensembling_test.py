@@ -23,7 +23,7 @@ used_algo = {
     'NearestCentroid': False,
     'GaussianProcess': False,
     'GaussianNB': True,
-    'Bagging(SVС)': False,
+    'Bagging(SVC)': False,
     'LabelSpreading': False,
     'BernoulliNB': False,
     'DBN': False,

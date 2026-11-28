@@ -4,83 +4,62 @@ from imblearn.combine import SMOTEENN
 from collections import Counter
 
 
-def resample_data(x, y, num_features, cat_features, rtype):
+def make_samplers(rtype, n_rows, n_cols, num_features, cat_features, random_state=42):
     """
+    Returns the list of imblearn samplers for a resampling strategy.
+
      'under'    - Under-sampling
      'over'     - Over-sampling
      'combined' - Over-sampling combined with under-sampling
-     'auto'     - try to automatically find the best resampling strategy
+     'auto'     - not implemented
 
-     returns x and y after resampling
+    The samplers are meant to be used as steps of an imblearn Pipeline, so that they are fitted on
+    the training folds only. Resampling the whole dataset before cross-validation puts synthetic or
+    removed rows into the validation folds and makes the reported score unreliable.
+    ``cat_features`` are column indices in the matrix the samplers will receive.
     """
-
-    rand = 42
     numeric = len(num_features) != 0
     categorical = len(cat_features) != 0
+    if not numeric and not categorical:
+        raise ValueError("There is no categorical or numeric features")
 
-    dist = list(Counter(y).items())
-    print('Class distribution before resampling:', dist)
-
-    n_row, n_col = x.shape
-    if (n_row <= n_col) & (rtype == 'under'):
+    if (n_rows <= n_cols) and (rtype == 'under'):
         rtype = 'over'
         print('samples <= features, resampling strategy replaced to over-sampling')
 
+    def over():
+        if not categorical:
+            return SMOTE(sampling_strategy='not majority', random_state=random_state)
+        if numeric:
+            return SMOTENC(categorical_features=list(cat_features), sampling_strategy='not majority',
+                           random_state=random_state)
+        return SMOTEN(sampling_strategy='not majority', random_state=random_state)
+
     if rtype == 'under':
-        if (numeric is True) & (categorical is False):
-            print('AllKNN is used for resampling')
-            allknn = AllKNN(sampling_strategy='not minority')
-            x, y = allknn.fit_resample(x, y)
-        elif categorical is True:
-            print('RandomUnderSampler is used for resampling')
-            rs = RandomUnderSampler(random_state=rand, sampling_strategy='majority')
-            x, y = rs.fit_resample(x, y)
-        else:
-            raise Exception("There is no categorical or numeric features")
+        if not categorical:
+            return [AllKNN(sampling_strategy='not minority')]
+        return [RandomUnderSampler(random_state=random_state, sampling_strategy='majority')]
+    if rtype == 'over':
+        return [over()]
+    if rtype == 'combined':
+        if not categorical:
+            return [SMOTEENN(random_state=random_state)]
+        return [over(), RandomUnderSampler(random_state=random_state, sampling_strategy='majority')]
+    if rtype == 'auto':
+        raise NotImplementedError("resampling='auto' is not implemented")
+    raise ValueError("Wrong resampling type: %r" % (rtype,))
 
-    elif rtype == 'over':
-        if (numeric is True) & (categorical is False):
-            print('SMOTE is used for resampling')
-            smote = SMOTE(sampling_strategy='not majority', random_state=rand)
-            x, y = smote.fit_resample(x, y)
-        elif (numeric is True) & (categorical is True):
-            print('SMOTENC is used for resampling')
-            smotenc = SMOTENC(categorical_features=cat_features, sampling_strategy='not majority', random_state=rand)
-            x, y = smotenc.fit_resample(x, y)
-        elif (numeric is False) & (categorical is True):
-            print('SMOTEN is used for resampling')
-            smoten = SMOTEN(sampling_strategy='not majority', random_state=rand)
-            x, y = smoten.fit_resample(x, y)
-        else:
-            raise Exception("There is no categorical or numeric features")
 
-    elif rtype == 'combined':
-        if (numeric is True) & (categorical is False):
-            print('SMOTEENN is used for resampling')
-            smote_enn = SMOTEENN(random_state=rand)
-            x, y = smote_enn.fit_resample(x, y)
-        elif (numeric is True) & (categorical is True):
-            print('SMOTENC + RandomUnderSampler are used')
-            smotenc = SMOTENC(categorical_features=cat_features, sampling_strategy='not majority', random_state=rand)
-            rs = RandomUnderSampler(random_state=rand, sampling_strategy='majority')
-            x, y = smotenc.fit_resample(x, y)
-            x, y = rs.fit_resample(x, y)
-        elif (numeric is False) & (categorical is True):
-            print('SMOTEN + RandomUnderSampler are used')
-            smoten = SMOTEN(sampling_strategy='not majority', random_state=rand)
-            rs = RandomUnderSampler(random_state=rand, sampling_strategy='majority')
-            x, y = smoten.fit_resample(x, y)
-            x, y = rs.fit_resample(x, y)
-        else:
-            raise Exception("There is no categorical or numeric features")
+def resample_data(x, y, num_features, cat_features, rtype):
+    """
+    Resamples a dataset once and returns x and y after resampling.
 
-    elif rtype == 'auto':
-        raise Exception("Not implemented")
-
-    else:
-        raise Exception("Wrong resampling type")
-
-    dist = list(Counter(y).items())
-    print('Class distribution after resampling:', dist)
-
+    Do not use this before cross-validation (see ``make_samplers``). ModelSelection does not call it.
+    """
+    print('Class distribution before resampling:', list(Counter(y).items()))
+    n_row, n_col = x.shape
+    for sampler in make_samplers(rtype, n_row, n_col, num_features, cat_features):
+        print(type(sampler).__name__, 'is used for resampling')
+        x, y = sampler.fit_resample(x, y)
+    print('Class distribution after resampling:', list(Counter(y).items()))
     return x, y

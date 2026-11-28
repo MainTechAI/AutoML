@@ -298,7 +298,7 @@ class Ui_Dialog(QDialog):
         self.checkBox_MLP.setText(_translate("Dialog", "MLP"))
         self.checkBox_KNeighbors.setText(_translate("Dialog", "KNeighbors"))
         self.checkBox_xRandTrees.setText(_translate("Dialog", "xRandTrees"))
-        self.checkBox_BaggingSVC.setText(_translate("Dialog", "BaggingSVС"))
+        self.checkBox_BaggingSVC.setText(_translate("Dialog", "BaggingSVC"))
         self.checkBox_LabelSpreading.setText(_translate("Dialog", "LabelSpreading"))
         self.checkBox_LDA.setText(_translate("Dialog", "LDA"))
         self.checkBox_QDA.setText(_translate("Dialog", "QDA"))

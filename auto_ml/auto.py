@@ -1,52 +1,95 @@
+import ast
+import os
 import re
+import warnings
 from time import perf_counter
-from sklearn import neural_network, ensemble, svm
-from sklearn.ensemble import VotingClassifier, StackingClassifier, GradientBoostingClassifier
-from sklearn.tree import DecisionTreeClassifier, ExtraTreeClassifier
-from sklearn.metrics import f1_score, make_scorer
-from AutoML.meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
-from AutoML.meta_learning.util.utils import get_nearest_dids, extract_meta_features
-from models import ModelHolder
+
+import hyperopt
+import joblib
 import numpy as np
 import pandas as pd
-import os
-import joblib
-import hyperopt
-from hyperopt import tpe, hp, fmin, STATUS_OK, Trials
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-from sklearn.pipeline import make_pipeline
-from utility.util import split_val_score, cross_val_score
-import warnings
+from hyperopt import tpe, hp, fmin, STATUS_OK, STATUS_FAIL, Trials
+from sklearn import neural_network, ensemble, svm
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import VotingClassifier, StackingClassifier
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score, make_scorer
+from sklearn.model_selection import train_test_split, StratifiedKFold
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import StandardScaler, OrdinalEncoder, FunctionTransformer, LabelEncoder
+from sklearn.tree import DecisionTreeClassifier, ExtraTreeClassifier
+
+from models import ModelHolder
+from utility.util import split_val_score, cross_val_score, LabelDecodingClassifier, to_float, to_str
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 warnings.simplefilter(action="ignore", category=ConvergenceWarning)
+
+RESULT_COLUMNS = ['accuracy', 'model', 'model_name', 'model_memory', 'prediction_time_ms', 'train_time']
+
+# Names that may appear in hyperparameter strings stored in the OpenML evaluations
+_NAMED_VALUES = {'null': None, 'None': None, 'True': True, 'False': False, 'nan': np.nan,
+                 'DecisionTreeClassifier': DecisionTreeClassifier, 'ExtraTreeClassifier': ExtraTreeClassifier}
+
+
+def _literal(node):
+    if isinstance(node, ast.Name):  # bare identifiers such as rbf, gini, auto
+        return _NAMED_VALUES.get(node.id, node.id)
+    if isinstance(node, (ast.Tuple, ast.List)):
+        values = [_literal(e) for e in node.elts]
+        return tuple(values) if isinstance(node, ast.Tuple) else values
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _NAMED_VALUES:
+        cls = _NAMED_VALUES[node.func.id]
+        return cls(**{kw.arg: _literal(kw.value) for kw in node.keywords})
+    return ast.literal_eval(node)
+
+
+def parse_hyperparameter(text):
+    """Safely turns a hyperparameter string from the OpenML results into a Python value.
+
+    Replaces ``eval``: only literals, bare identifiers (returned as strings) and calls to the
+    tree classes listed in ``_NAMED_VALUES`` are accepted.
+    """
+    if not isinstance(text, str):
+        return text
+    text = text.strip()
+    if text in _NAMED_VALUES:
+        return _NAMED_VALUES[text]
+    return _literal(ast.parse(text, mode='eval').body)
 
 
 class ModelSelection:
     def __init__(self, experiment_name, duration, min_accuracy,
                  max_model_memory, max_prediction_time, max_train_time,
                  used_algorithms, metric, validation, iterations,
-                 resampling=None, metalearning=False, mlr_n=1, ensembling=False, n_estimators='all', max_jobs=1):
+                 resampling=None, metalearning=False, mlr_n=1, ensembling=False, n_estimators='all', max_jobs=1,
+                 random_state=42):
+        """
+        max_model_memory    - bytes (size of the pickled fitted model)
+        max_prediction_time - milliseconds for a single-row predict()
+        max_train_time      - seconds for fitting the model once (the slowest fold)
+        duration            - seconds for the search. Checked between trials, so a slow trial can overrun it.
+        """
         print('Loading started')
         self.resampling = resampling
         self.metalearning = metalearning
         self.mlr_n = mlr_n
         self.ensembling = ensembling
         self.n_estimators = n_estimators
+        self.random_state = random_state
         self.status = ''
+        self.optimal_results = []
+        self.results_excel = pd.DataFrame(columns=RESULT_COLUMNS)
+        self.trials = None
+        self._fitted = {}
 
         self.original_x = None
         self.original_y = None
         self.original_num_cols = None
         self.original_cat_cols = None
-
-        self.row_count = None
-        self.columns_count = None
-        self.target_column = None
-        self.cat_columns = []
-        self.path_to_save = None
+        self.label_encoder = None
 
         self.max_jobs = max_jobs
         self.CV_jobs = self.max_jobs
@@ -63,7 +106,6 @@ class ModelSelection:
         self.validation = validation
 
         # tested: accuracy, roc_auc, balanced_accuracy
-        # currently there are some problems with f1, recall, precision
         self.metric = metric
         self.metric_original = metric
         if self.metric == 'f1_micro':
@@ -73,257 +115,243 @@ class ModelSelection:
 
         self.valtype = ''
         self.cv_splits = None
-
-        # TODO change
-        if self.validation in ["3 fold CV", "5 fold CV", "10 fold CV"]:
-            if self.validation == "3 fold CV":
-                self.cv_splits = 3
-            elif self.validation == "5 fold CV":
-                self.cv_splits = 5
-            elif self.validation == "10 fold CV":
-                self.cv_splits = 10
+        cv_splits = {"3 fold CV": 3, "5 fold CV": 5, "10 fold CV": 10}
+        if self.validation in cv_splits:
+            self.cv_splits = cv_splits[self.validation]
             self.valtype = 'CV'
-            from sklearn import model_selection
-            self.kfold = model_selection.KFold(n_splits=self.cv_splits)
+            # Shuffled and stratified: with plain KFold on a dataset sorted by class, most validation
+            # folds contained a single class.
+            self.kfold = StratifiedKFold(n_splits=self.cv_splits, shuffle=True, random_state=random_state)
         elif self.validation == "holdout":
             self.valtype = 'H'
+        else:
+            raise ValueError('Unknown validation type: %r' % (self.validation,))
 
         self.models = ModelHolder().get_approved_models(self.used_algorithms)
         print('Loading ended')
         print()
 
-    def fit(self, x, y, num_features=[], cat_features=[], txt_features=[]):
+    ##################################################
+    #           Preprocessing / pipelines            #
+    ##################################################
+    def _make_preprocessor(self):
+        """Imputation and categorical encoding, fitted inside each training fold.
+
+        Output columns: numeric features first, then categorical features.
+        """
+        transformers = []
+        if self.num_features:
+            transformers.append(('num', make_pipeline(FunctionTransformer(to_float),
+                                                      SimpleImputer(strategy='median', keep_empty_features=True)),
+                                 self.num_features))
+        if self.cat_features:
+            transformers.append(('cat', make_pipeline(FunctionTransformer(to_str),
+                                                      OrdinalEncoder(handle_unknown='use_encoded_value',
+                                                                     unknown_value=-1)),
+                                 self.cat_features))
+        # A plain ColumnTransformer (not a Pipeline): imblearn does not accept Pipelines as intermediate steps
+        return ColumnTransformer(transformers, remainder='drop', sparse_threshold=0)
+
+    def _make_pipeline(self, clf):
+        steps = [('preprocessing', self._make_preprocessor())]
+        if self.resampling is not None:
+            from imblearn.pipeline import Pipeline as ImbPipeline
+            from resampling import make_samplers
+            n_num = len(self.num_features)
+            cat_after_prep = list(range(n_num, n_num + len(self.cat_features)))
+            samplers = make_samplers(self.resampling, self.x.shape[0], n_num + len(self.cat_features),
+                                     self.num_features, cat_after_prep, random_state=self.random_state)
+            steps += [('resampling_%d' % i, s) for i, s in enumerate(samplers)]
+            return ImbPipeline(steps + [('model', clf)])
+        return Pipeline(steps + [('model', clf)])
+
+    def _evaluate(self, pipeline):
+        """Returns (score, memory bytes, single-row predict ms, max fit seconds)."""
+        if self.valtype == 'CV':
+            res = cross_val_score(pipeline, self.x, self.y, cv=self.kfold, scoring=self.metric, n_jobs=self.CV_jobs)
+            return res['test_score'].mean(), res['memory_fited'].max(), res['inference_time'].max(), \
+                res['fit_time'].max()
+        res = split_val_score(pipeline, self.x_train, self.x_test, self.y_train, self.y_test, scoring=self.metric)
+        return res['test_score'], res['memory_fited'], res['inference_time'], res['fit_time']
+
+    def _is_feasible(self, accuracy, mem, pred_time, fit_time):
+        return (accuracy >= self.min_accuracy and mem <= self.max_model_memory and
+                pred_time <= self.max_prediction_time and fit_time <= self.max_train_time)
+
+    ##################################################
+    #                    Search                      #
+    ##################################################
+    def fit(self, x, y, num_features=None, cat_features=None, txt_features=None):
+        """
+        x            - features only (do not include the label column)
+        num_features - indices of numeric columns of x
+        cat_features - indices of categorical columns of x
+        If neither is given, all columns are treated as numeric. Text columns are not supported.
+        """
+        num_features = list(num_features or [])
+        cat_features = list(cat_features or [])
+        if txt_features:
+            print('Text features are not supported yet and will be ignored:', list(txt_features))
+        if not num_features and not cat_features:
+            num_features = list(range(x.shape[1]))
         self.original_x = x.copy()
-        self.original_y = y.copy()
+        self.original_y = np.asarray(y).copy()
         self.original_num_cols = num_features.copy()
         self.original_cat_cols = cat_features.copy()
-        print('Original x shape', self.original_x.shape, 'y shape', self.original_y.shape)
-        self.x = x.copy()
-        self.y = y.copy()
+        self.num_features = num_features
+        self.cat_features = cat_features
+        print('Original x shape', x.shape, 'y shape', self.original_y.shape)
 
-        # If a numeric feature treated as a categorical, category_encoders will throw an error
-        # AttributeError: 'numpy.ndarray' object has no attribute 'columns'
-        if len(cat_features) != 0:
-            from category_encoders import OrdinalEncoder
-            enc = OrdinalEncoder(cols=cat_features, return_df=False).fit(x.copy())
-            self.x = enc.transform(self.x.copy())
-            print('Data preprocessing ended')
-            print('Preprocessed x shape', self.x.shape, 'y shape', self.y.shape)
+        # Search on integer labels (XGBoost needs 0..K-1); returned models decode them again.
+        self.x = x
+        self.label_encoder = LabelEncoder().fit(self.original_y)
+        self.y = self.label_encoder.transform(self.original_y)
 
-        if self.resampling != None:
-            from resampling import resample_data
-            print('RESAMPLING started')
-            self.x, self.y = resample_data(self.x.copy(), self.y.copy(),
-                                           self.original_num_cols, cat_features,
-                                           self.resampling)
-            print('RESAMPLING ended')
-            print()
-
-        # TODO change
         if self.valtype == 'H':
+            counts = np.bincount(self.y)
+            stratify = self.y if counts.min() >= 2 else None
             self.x_train, self.x_test, self.y_train, self.y_test = \
-                train_test_split(self.x, self.y, test_size=0.2)
-            if self.used_algorithms['ELM'] == True:
-                self.x_train_ELM, self.x_test_ELM, self.y_train_ELM, \
-                self.y_test_ELM = train_test_split(self.x.astype(np.float64),
-                                                   self.y_ELM, test_size=0.2)
+                train_test_split(self.x, self.y, test_size=0.2, stratify=stratify, random_state=self.random_state)
 
-        def objective_func(args):
-            print(args['name'], args['param'])
+        def build_model(args):
             model_name = args['name']
+            params = args.get('param')
 
             if args['name'] == 'SVM':
                 clf = args['model'](
-                    kernel=args['param']['kernel'],
-                    gamma=args['param']['gamma'],
-                    C=args['param']['C'],
-                    degree=args['param']['degree']
+                    kernel=params['kernel'],
+                    gamma=params['gamma'],
+                    C=params['C'],
+                    degree=params['degree']
                 )
                 if args['scale'] == True:
                     clf = make_pipeline(StandardScaler(), clf)
 
             elif args['name'] == 'XGBoost':
-                import warnings
-                warnings.filterwarnings('ignore', message='.*Pass option use_label_encoder=False when')
-                clf = args['model']()
-                clf.set_params(
-                    learning_rate=args['param']['learning_rate'],
-                    eval_metric=args['param']['eval_metric']
-                )
+                params = dict(params)
+                for key in ('n_estimators', 'max_depth'):
+                    params[key] = int(params[key])
+                clf = args['model'](random_state=self.random_state, **params)
 
             elif args['name'] == 'RandomForest':
                 clf = args['model'](
-                    max_features=args['param']['max_features'],
-                    min_samples_leaf=args['param']['min_samples_leaf'],
-                    bootstrap=args['param']['bootstrap'])
+                    max_features=params['max_features'],
+                    min_samples_leaf=params['min_samples_leaf'],
+                    bootstrap=params['bootstrap'])
 
             elif args['name'] == 'KNeighbors':
                 clf = args['model'](
-                    n_neighbors=int(args['param']['n_neighbors'])
+                    n_neighbors=int(params['n_neighbors'])
                 )
 
-            elif args['name'] == 'AdaBoost':
-                base = args['param']['base_estimator']['model']()
-                base.set_params(**args['param']['base_estimator']['param'])
-                args['param']['base_estimator'] = base
+            elif args['name'] in ('AdaBoost', 'Bagging(SVC)'):
+                params = dict(params)
+                base = params['estimator']['model']()
+                base.set_params(**params['estimator']['param'])
+                params['estimator'] = base
                 clf = args['model']()
-                clf.set_params(**args['param'])
+                clf.set_params(**params)
+                if args.get('scale') == True:
+                    clf = make_pipeline(StandardScaler(), clf)
 
             elif args['name'] == 'LinearSVC':
                 clf = args['model'](
-                    C=args['param']['C'],
-                    tol=args['param']['tol'],
-                    dual=args['param']['dual'],
-                    max_iter=args['param']['max_iter'])
+                    C=params['C'],
+                    tol=params['tol'],
+                    dual=params['dual'],
+                    max_iter=params['max_iter'])
                 if args['scale'] == True:
                     clf = make_pipeline(StandardScaler(), clf)
 
             elif args['name'] == 'HistGB':
                 clf = args['model'](
-                    learning_rate=args['param']['learning_rate'],
-                    max_iter=args['param']['max_iter'],
-                    max_depth=args['param']['max_depth'],
-                    min_samples_leaf=args['param']['min_samples_leaf'],
-                    l2_regularization=args['param']['l2_regularization'],
+                    learning_rate=params['learning_rate'],
+                    max_iter=params['max_iter'],
+                    max_depth=params['max_depth'],
+                    min_samples_leaf=params['min_samples_leaf'],
+                    l2_regularization=params['l2_regularization'],
                 )
 
             elif args['name'] == 'MLP':
                 clf = args['model'](
-                    hidden_layer_sizes=args['param']['hidden_layer_sizes'],
-                    activation=args['param']['activation'],
-                    solver=args['param']['solver'],
-                    learning_rate=args['param']['learning_rate'],
-                    learning_rate_init=args['param']['learning_rate_init'],
-                    max_iter=args['param']['max_iter'],
+                    hidden_layer_sizes=params['hidden_layer_sizes'],
+                    activation=params['activation'],
+                    solver=params['solver'],
+                    learning_rate=params['learning_rate'],
+                    learning_rate_init=params['learning_rate_init'],
+                    max_iter=params['max_iter'],
                 )
                 if args['scale'] is True:
                     clf = make_pipeline(StandardScaler(), clf)
 
             elif args['name'] == 'LabelSpreading':
                 clf = args['model'](
-                    kernel=args['param']['kernel'],
-                    gamma=args['param']['gamma'],
-                    n_neighbors=args['param']['n_neighbors'],
-                    alpha=args['param']['alpha'],
-                    max_iter=args['param']['max_iter'],
-                    tol=args['param']['tol'],
+                    kernel=params['kernel'],
+                    gamma=params['gamma'],
+                    n_neighbors=params['n_neighbors'],
+                    alpha=params['alpha'],
+                    max_iter=params['max_iter'],
+                    tol=params['tol'],
                 )
 
             elif args['name'] == 'LDA':
                 clf = args['model'](
-                    solver=args['param']['solver'],
-                    shrinkage=args['param']['shrinkage'],
-                    tol=args['param']['tol'],
-                    # priors, n_components, store_covariance are not necessary
+                    solver=params['solver'],
+                    shrinkage=params['shrinkage'],
+                    tol=params['tol'],
                 )
 
             elif args['name'] == 'QDA':
                 clf = args['model'](
-                    reg_param=args['param']['reg_param'],
+                    reg_param=params['reg_param'],
                 )
-            elif args['name'] == 'DecisionTree':
-                clf = args['model']()
-                clf.set_params(**args['param'])
 
-            elif args['name'] == 'Perceptron':
+            elif args['name'] in ('DecisionTree', 'xRandTrees'):
                 clf = args['model']()
-                #clf.set_params(**args['param'])
-
-            elif args['name'] == 'GaussianNB':
-                clf = args['model']()
-                #clf.set_params(**args['param'])
-
-            elif args['name'] == 'Bagging(SVС)':  # rbf
-                base = args['param']['base_estimator']['model']()
-                base.set_params(**args['param']['base_estimator']['param'])
-                args['param']['base_estimator'] = base
-                clf = args['model']()
-                clf.set_params(**args['param'])
-                if args['scale'] == True:
-                   clf = make_pipeline(StandardScaler(), clf)
-
-            elif args['name'] == 'xRandTrees':
-                clf = args['model']()
-                clf.set_params(**args['param'])
+                clf.set_params(**params)
 
             elif args['name'] == 'MetaLearning':
-                clf = args['param'][1]()
-                clf.set_params(**args['param'][2])
-                model_name = model_name + args['param'][0]
+                clf = params[1]()
+                meta_params = dict(params[2])
+                if 'base_estimator' in meta_params:  # renamed in scikit-learn 1.2
+                    meta_params['estimator'] = meta_params.pop('base_estimator')
+                valid = clf.get_params()
+                clf.set_params(**{k: v for k, v in meta_params.items() if k in valid})
+                model_name = model_name + params[0]
 
             else:
                 clf = args['model']()
-                # TODO: raise exception
-                #raise ValueError('Something wrong with this estimator')
-                #clf.set_params(**args['param'])
 
-            if self.valtype == 'CV':
+            return clf, model_name
+
+        def objective_func(args):
+            print(args['name'], args.get('param'))
+            try:
+                clf, model_name = build_model(args)
+                pipeline = self._make_pipeline(clf)
                 start_timer = perf_counter()
-                if args['name'] == 'ELM':
-                    try:
-                        cv_results = cross_val_score(clf, self.x_ELM, self.y_ELM, cv=self.kfold,
-                                                     scoring=self.metric, n_jobs=self.CV_jobs)
-                    except:
-                        print("Oops! Error...")
-                        cv_results = {}
-                        cv_results['memory_fited'] = np.array([9999999999, 9999999999]) # TODO: change to math.inf
-                        cv_results['inference_time'] = np.array([9999999999, 9999999999])
-                        cv_results['test_score'] = np.array([-9999999999, -9999999999])
-                else:
-                    cv_results = cross_val_score(clf, self.x, self.y, cv=self.kfold, scoring=self.metric,
-                                                 n_jobs=self.CV_jobs)
-
-                mem = cv_results['memory_fited'].max()
-                pred_time = cv_results['inference_time'].max()
-                accuracy = cv_results['test_score'].mean()
+                accuracy, mem, pred_time, fit_time = self._evaluate(pipeline)
                 time_all = perf_counter() - start_timer
-            # %%
-            elif self.valtype == 'H':
-                start_timer = perf_counter()
+            except Exception as e:  # a broken configuration must not stop the whole search
+                print('Trial failed:', repr(e)[:300])
+                print('')
+                return {'status': STATUS_FAIL, 'feasible': False, 'model_name': args['name'], 'error': repr(e)}
 
-                if args['name'] == 'ELM':
-                    # TODO: add ValueError
-                    try:
-                        results = split_val_score(clf, self.x_train_ELM, self.x_test_ELM, self.y_train_ELM,
-                                                  self.y_test_ELM, scoring=self.metric)
-                    except:  # ValueError
-                        print("Oops! Error...")
-                        results = {}
-                        results['memory_fited'] = 9999999999  # TODO: change to math.inf
-                        results['inference_time'] = 9999999999
-                        results['test_score'] = -9999999999
-                else:
-                    results = split_val_score(clf, self.x_train, self.x_test, self.y_train, self.y_test,
-                                              scoring=self.metric)
-
-                pred_time = results['inference_time']
-                mem = results['memory_fited']
-                accuracy = results['test_score']
-                time_all = perf_counter() - start_timer
-
-            loss = (-accuracy)
-            # DEBUG
             print(accuracy)
             print('')
-
-            # Model requirements check
-            if (accuracy < self.min_accuracy or mem > self.max_model_memory or
-                    pred_time > self.max_prediction_time or time_all > self.max_train_time):
-                loss = 999
-                # TODO: better to change status
-                # status = STATUS_FAIL
-
-            status = STATUS_OK
-
+            # Infeasible trials are reported as failed, so TPE does not learn from a fake loss
+            # and they can never be selected as a result.
+            feasible = bool(np.isfinite(accuracy)) and self._is_feasible(accuracy, mem, pred_time, fit_time)
             return {
-                'loss': loss,
-                'status': status,
+                'loss': -accuracy,
+                'status': STATUS_OK if feasible else STATUS_FAIL,
+                'feasible': feasible,
                 'accuracy': accuracy,
                 'model_memory': mem,
                 'prediction_time': pred_time,
                 'train_time': time_all,
                 'model_name': model_name,
-                'model': clf
+                'model': pipeline,  # unfitted; see get_model()
             }
 
         # Preparing to search
@@ -336,84 +364,20 @@ class ModelSelection:
         #              Meta-learning                     #
         ##################################################
         if self.metalearning == True:
-            metafeatures = extract_meta_features(self.x, self.y, self.original_cat_cols)
-            closest_dids = get_nearest_dids(metafeatures)
+            meta_space = self._metalearning_space()
+            if meta_space:
+                hyper_space_list.append({'name': 'MetaLearning', 'param': hp.choice('Algorithm_Params', meta_space)})
 
-            search_space_meta = []
-            exceptions = {
-                "null": None, 'auto': 'auto', 'scale':'scale',
-                'rbf': 'rbf', 'sigmoid': 'sigmoid', 'poly': 'poly', 'linear': 'linear', 'precomputed': 'precomputed',
-                'identity': 'identity', 'logistic': 'logistic', 'tanh': 'tanh', 'relu': 'relu',
-                'lbfgs': 'lbfgs', 'sgd': 'sgd', 'adam': 'adam',
-                'constant': 'constant', 'invscaling': 'invscaling', 'adaptive': 'adaptive',
-                'sqrt': 'sqrt',
-                'DecisionTreeClassifier':DecisionTreeClassifier,'gini':'gini','entropy':'entropy','log_loss':'log_loss',
-                'best':'best','random':'random', 'log2':'log2','balanced':'balanced',
-                'ExtraTreeClassifier':ExtraTreeClassifier
-            }
-
-            if self.used_algorithms['AdaBoost']:
-                print('\nAdaBoost: meta-learning started')
-                df_hps = EvalParserAdaBoost.get_optimal_hyperparameters_adaboost(closest_dids, self.mlr_n, 'automl', False)
-                df_hps = df_hps.drop(columns=['function', 'value'])
-                print(df_hps.to_string())
-                for params in df_hps.to_dict('records'):
-                    for key in params.keys():
-                        params[key] = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', params[key])
-                        params[key] = re.sub(r'presort=False,', '', params[key],flags=re.IGNORECASE)
-                        params[key] = re.sub(r'presort=True,', '', params[key],flags=re.IGNORECASE)
-                        # TODO: change it to ast.literal_eval
-                        params[key] = eval(params[key], exceptions)
-                    search_space_meta.append(['AdaBoost', ensemble.AdaBoostClassifier, params])
-
-            if self.used_algorithms['MLP']:
-                print('\nMLP: meta-learning started')
-                df_hps = EvalParserMLP.get_optimal_hyperparameters_mlp(closest_dids, self.mlr_n, 'automl', False)
-                df_hps = df_hps.drop(columns=['function', 'value'])
-                print(df_hps.to_string())
-                for params in df_hps.to_dict('records'):
-                    for key in params.keys():
-                        # TODO: change it to ast.literal_eval
-                        params[key] = eval(params[key], exceptions)
-                    search_space_meta.append(['MLP', neural_network.MLPClassifier, params])
-
-            if self.used_algorithms['RandomForest']:
-                print('\nRandomForest: meta-learning started')
-                df_hps = EvalParserRandomForest.get_optimal_hyperparameters_randomforest(closest_dids, self.mlr_n,
-                                                                                         'automl', False)
-                df_hps = df_hps.drop(columns=['function', 'value'])
-                print(df_hps.to_string())
-                for params in df_hps.to_dict('records'):
-                    for key in params.keys():
-                        # TODO: change it to ast.literal_eval
-                        params[key] = eval(params[key], exceptions)
-                    search_space_meta.append(['RandomForest', ensemble.RandomForestClassifier, params])
-
-            if self.used_algorithms['SVM']:
-                print('\nSVM: meta-learning started')
-                df_hps = EvalParserSVM.get_optimal_hyperparameters_svm(closest_dids, self.mlr_n, 'automl', False)
-                df_hps = df_hps.drop(columns=['function', 'value'])
-                print(df_hps.to_string())
-                for params in df_hps.to_dict('records'):
-                    for key in params.keys():
-                        # TODO: change it to ast.literal_eval
-                        params[key] = eval(params[key], exceptions)
-                    search_space_meta.append(['SVM', svm.SVC, params])
-
-            # TODO: add hp.choice or/and new fmin + Trials that will be reused
-            dict_meta = {
-                'name': 'MetaLearning',
-                'param': hp.choice('Algorithm_Params', search_space_meta)
-            }
-            hyper_space_list.append(dict_meta)
+        if not hyper_space_list:
+            raise ValueError('No algorithms selected')
 
         # create hyperparameter space
         space = hp.choice('classifier', hyper_space_list)
 
         # Start search
         try:
-            fmin(objective_func, space, algo=tpe.suggest,
-                 max_evals=self.iterations, trials=trials, timeout=self.duration)
+            fmin(objective_func, space, algo=tpe.suggest, max_evals=self.iterations, trials=trials,
+                 timeout=self.duration, rstate=np.random.default_rng(self.random_state))
             self.status = 'OK'
         except hyperopt.exceptions.AllTrialsFailed:
             print('No solutions found. Try a different algorithm or change the requirements')
@@ -421,162 +385,149 @@ class ModelSelection:
         except KeyboardInterrupt:
             print('Execution stopped manually')
             self.status = 'exit'
+        self.trials = trials
 
-        if self.status == 'OK':
-            # SAVE to EXCEL
-            excel_results = []
-            for res in trials.results:
-                excel_results.append((res['accuracy'], res['model'], res['model_name'], res['model_memory'],
-                                      res['prediction_time'], res['train_time']))
+        evaluated = [r for r in trials.results if 'accuracy' in r]
+        self.results_excel = pd.DataFrame(
+            [(r['accuracy'], r['model'], r['model_name'], r['model_memory'], r['prediction_time'], r['train_time'])
+             for r in evaluated], columns=RESULT_COLUMNS)
+        self.results_excel['feasible'] = [r['feasible'] for r in evaluated]
 
-            self.results_excel = pd.DataFrame(excel_results,
-                                              columns=['accuracy', 'model', 'model_name', 'model_memory',
-                                                       'prediction_time', 'train_time'])
-            # TODO: add some duplicate filtering
-            #self.results_excel.drop_duplicates(subset=['accuracy','model'], inplace=True)
+        self.optimal_results = [
+            (r['accuracy'], r['model'], r['model_name'], r['model_memory'], r['prediction_time'], r['train_time'])
+            for r in evaluated if r['feasible']]
+        self.optimal_results.sort(key=lambda val: val[0], reverse=True)
+        self._fitted = {}
+        if not self.optimal_results:
+            self.status = 'no_solution'
+            return self
 
-            # save to results trials with only ok status
-            results = []
-            for res in trials.results:
-                if (res['status'] == 'ok') & (res['loss'] < 0):
-                    results.append((res['accuracy'], res['model'], res['model_name'], res['model_memory'],
-                                    res['prediction_time'], res['train_time']))
+        ##################################################
+        #               Ensembling                       #
+        ##################################################
+        if self.ensembling is True:
+            self._add_ensembles()
 
-            self.optimal_results = results
-            self.trials = trials
+        # The search only evaluated clones; refit the best model on all the data so that
+        # optimal_results[0][1] and the saved models can predict.
+        self.get_model(0)
+        return self
 
-            # func for sort self.optimal_results
-            def sortSecond(val):
-                return val[0]
+    def _metalearning_space(self):
+        # Imported lazily: needs pymfe and the OpenML evaluation results
+        import sys
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo_root not in sys.path:
+            sys.path.append(repo_root)
+        from meta_learning import EvalParserSVM, EvalParserAdaBoost, EvalParserMLP, EvalParserRandomForest
+        from meta_learning.util.utils import get_nearest_dids, extract_meta_features
 
-            # sort self.optimal_results by accuracy
-            self.optimal_results.sort(key=sortSecond, reverse=True)
+        x_encoded = self._make_preprocessor().fit_transform(self.x)
+        n_num = len(self.num_features)
+        cat_after_prep = list(range(n_num, n_num + len(self.cat_features)))
+        metafeatures = extract_meta_features(x_encoded, self.y, cat_after_prep)
+        closest_dids = get_nearest_dids(metafeatures)
 
-            ##################################################
-            #               Ensembling                       #
-            ##################################################
-            if self.ensembling is True:
-                estimators = []
-                # [( '1_SVM', SVM(p1=..) ), ( '2_RandomForest', RandomForest(p1=..) ), ..., etc]
-                for i in range(len(self.optimal_results)):
-                    result = self.optimal_results[i]
-                    r_name = str(i + 1) + '_' + str(result[2])
-                    estimators.append((r_name, result[1]))
+        parsers = [
+            ('AdaBoost', ensemble.AdaBoostClassifier,
+             lambda: EvalParserAdaBoost.get_optimal_hyperparameters_adaboost(closest_dids, self.mlr_n, 'automl', False)),
+            ('MLP', neural_network.MLPClassifier,
+             lambda: EvalParserMLP.get_optimal_hyperparameters_mlp(closest_dids, self.mlr_n, 'automl', False)),
+            ('RandomForest', ensemble.RandomForestClassifier,
+             lambda: EvalParserRandomForest.get_optimal_hyperparameters_randomforest(closest_dids, self.mlr_n,
+                                                                                     'automl', False)),
+            ('SVM', svm.SVC,
+             lambda: EvalParserSVM.get_optimal_hyperparameters_svm(closest_dids, self.mlr_n, 'automl', False)),
+        ]
+        search_space_meta = []
+        for name, model_class, get_hps in parsers:
+            if not self.used_algorithms.get(name):
+                continue
+            print('\n%s: meta-learning started' % name)
+            df_hps = get_hps().drop(columns=['function', 'value'])
+            print(df_hps.to_string())
+            for params in df_hps.to_dict('records'):
+                for key in params.keys():
+                    value = params[key]
+                    if isinstance(value, str):  # options removed from scikit-learn
+                        value = re.sub(r'min_impurity_split=[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?,', '', value)
+                        value = re.sub(r'presort=(False|True|deprecated),', '', value, flags=re.IGNORECASE)
+                    params[key] = parse_hyperparameter(value)
+                search_space_meta.append([name, model_class, params])
+        return search_space_meta
 
-                # only use n_estimators from estimators
-                if self.n_estimators == 'all':
-                    pass
-                elif (type(self.n_estimators) == int) & (self.n_estimators > 1):
-                    estimators = estimators[:self.n_estimators]
-                else:
-                    raise Exception("n_estimators - wrong parameter value")
+    def _add_ensembles(self):
+        # [( '1_SVM', pipeline ), ( '2_RandomForest', pipeline ), ..., etc]
+        estimators = [(str(i + 1) + '_' + str(r[2]), r[1]) for i, r in enumerate(self.optimal_results)]
+        if self.n_estimators == 'all':
+            pass
+        elif isinstance(self.n_estimators, int) and self.n_estimators > 1:
+            estimators = estimators[:self.n_estimators]
+        else:
+            raise ValueError("n_estimators - wrong parameter value")
+        if len(estimators) < 2:
+            print('Ensembling skipped: fewer than 2 feasible models')
+            return
 
-                # create, fit, evaluate VotingClassifier
-                clf = VotingClassifier(estimators, voting="hard")
-                start_timer = perf_counter()
-                if self.valtype == 'CV':
-                    cv_results = cross_val_score(clf, self.x, self.y, cv=self.kfold, scoring=self.metric,
-                                                 n_jobs=self.CV_jobs)
-                    mem = cv_results['memory_fited'].max()
-                    pred_time = cv_results['inference_time'].max()
-                    accuracy = cv_results['test_score'].mean()
-                    time_all = perf_counter() - start_timer
-                elif self.valtype == 'H':
-                    results = split_val_score(clf, self.x_train, self.x_test, self.y_train, self.y_test,
-                                              scoring=self.metric)
-                    pred_time = results['inference_time']
-                    mem = results['memory_fited']
-                    accuracy = results['test_score']
-                    time_all = perf_counter() - start_timer
-                else:
-                    raise Exception("self.valtype - wrong parameter value")
-                print('EnsemblingVotingClassifier', accuracy)
-                voting_results = (accuracy, clf, 'EnsemblingVotingClassifier', mem, pred_time, time_all)
+        voting = 'soft' if all(hasattr(est, 'predict_proba') for _, est in estimators) else 'hard'
+        candidates = [
+            ('EnsemblingVotingClassifier', VotingClassifier(estimators, voting=voting)),
+            ('EnsemblingStackingClassifier',
+             StackingClassifier(estimators=estimators, final_estimator=LogisticRegression(max_iter=1000))),
+        ]
+        for name, clf in candidates:
+            start_timer = perf_counter()
+            try:
+                accuracy, mem, pred_time, fit_time = self._evaluate(clf)
+            except Exception as e:
+                print(name, 'failed:', repr(e)[:300])
+                continue
+            row = (accuracy, clf, name, mem, pred_time, perf_counter() - start_timer)
+            feasible = self._is_feasible(accuracy, mem, pred_time, fit_time)
+            print(name, accuracy, '' if feasible else '(violates the model requirements)')
+            self.results_excel.loc[len(self.results_excel)] = list(row) + [feasible]
+            if feasible:
+                self.optimal_results.append(row)
+        self.optimal_results.sort(key=lambda val: val[0], reverse=True)
+        self._fitted = {}
 
-                # create, fit, evaluate StackingClassifier
-                clf = StackingClassifier(estimators=estimators, final_estimator=GradientBoostingClassifier()) # , passthrough=True
-                start_timer = perf_counter()
-                if self.valtype == 'CV':
-                    cv_results = cross_val_score(clf, self.x, self.y, cv=self.kfold, scoring=self.metric,
-                                                 n_jobs=self.CV_jobs)
-                    mem = cv_results['memory_fited'].max()
-                    pred_time = cv_results['inference_time'].max()
-                    accuracy = cv_results['test_score'].mean()
-                    time_all = perf_counter() - start_timer
-                elif self.valtype == 'H':
-                    results = split_val_score(clf, self.x_train, self.x_test, self.y_train, self.y_test,
-                                              scoring=self.metric)
-                    pred_time = results['inference_time']
-                    mem = results['memory_fited']
-                    accuracy = results['test_score']
-                    time_all = perf_counter() - start_timer
-                else:
-                    raise Exception("self.valtype - wrong parameter value")
-                print('EnsemblingStackingClassifier', accuracy)
-                stacking_results = (accuracy, clf, 'EnsemblingStackingClassifier', mem, pred_time, time_all)
+    def get_model(self, i=0):
+        """Returns the i-th best model, fitted on all the data passed to fit().
 
-                self.optimal_results.extend([voting_results, stacking_results])
-                self.optimal_results.sort(key=sortSecond, reverse=True)
-
-                excel_results.extend([voting_results, stacking_results])
-                self.results_excel = pd.DataFrame(excel_results,
-                                                  columns=['accuracy', 'model', 'model_name', 'model_memory',
-                                                           'prediction_time', 'train_time'])
+        The returned model takes rows with the same columns as ``x`` and predicts the original labels.
+        Models are refitted lazily (and cached), because the search only fits clones inside the folds.
+        """
+        if i not in self._fitted:
+            accuracy, model, name, *rest = self.optimal_results[i]
+            fitted = LabelDecodingClassifier(model).fit(self.x, self.original_y)
+            self._fitted[i] = fitted
+            self.optimal_results[i] = (accuracy, fitted, name, *rest)
+        return self._fitted[i]
 
     def save_results(self, n_best='All', save_excel=True, save_config=True):
-        def save_model(to_persist, name):
-            dir_name = self.experiment_name
-            work_path = os.getcwd()
-            path = os.path.join(work_path, dir_name)
-            print('Save model: ' + name)
-            if os.path.exists(path) == False:
-                os.mkdir(path)
-            savedir = path
-            filename = os.path.join(savedir, name + '.joblib')
-            joblib.dump(to_persist, filename)
+        path = os.path.join(os.getcwd(), self.experiment_name)
+        os.makedirs(path, exist_ok=True)
 
-        # Create folder
-        work_path = os.getcwd()
-        path = os.path.join(work_path, self.experiment_name)
-        if os.path.exists(path) == False:
-            os.mkdir(path)
-
-        if n_best == "All":
-            for i in range(len(self.optimal_results)):
-                model = self.optimal_results[i][1]
-                name = str(i + 1) + '_' + str(self.optimal_results[i][2]) + '_' + str(self.optimal_results[i][0])
-                save_model(model, name)
+        if not self.optimal_results:
+            print('No model satisfies the requirements, nothing to save')
         else:
-            if isinstance(n_best, int):
-                model_num = n_best
-            elif n_best == None:
-                model_num = None
-            elif n_best == "The best":
-                model_num = 1
-            elif n_best == "Top 5":
-                model_num = 5
-            elif n_best == "Top 10":
-                model_num = 10
-            elif n_best == "Top 25":
-                model_num = 25
-            elif n_best == "Top 50":
-                model_num = 50
-
-            if model_num != None:
-                if len(self.optimal_results) < model_num:
-                    model_num = len(self.optimal_results)
-                for i in range(model_num):
-                    model = self.optimal_results[i][1]
-                    name = str(i + 1) + '_' + str(self.optimal_results[i][2]) + '_' + str(self.optimal_results[i][0])
-                    save_model(model, name)
+            named = {"All": len(self.optimal_results), None: 0, "The best": 1, "Top 5": 5, "Top 10": 10,
+                     "Top 25": 25, "Top 50": 50}
+            model_num = n_best if isinstance(n_best, int) else named[n_best]
+            for i in range(min(model_num, len(self.optimal_results))):
+                model = self.get_model(i)
+                name = str(i + 1) + '_' + str(self.optimal_results[i][2]) + '_' + str(self.optimal_results[i][0])
+                print('Save model: ' + name)
+                joblib.dump(model, os.path.join(path, name + '.joblib'))
 
         if save_excel == True:
-            self.results_excel.sort_values(by='accuracy', ascending=False, inplace=True)
-            self.results_excel.to_excel(self.experiment_name + "\\" + self.experiment_name + "_results.xlsx")
+            self.results_excel.sort_values(by='accuracy', ascending=False).to_excel(
+                os.path.join(path, self.experiment_name + "_results.xlsx"))
 
         if save_config == True:
             import config
-            cfg = config.default_config.copy()
+            import copy
+            cfg = copy.deepcopy(config.default_config)
 
             # need because when use api you don't have default config.json
             cfg['task'] = 'classification'
@@ -593,5 +544,6 @@ class ModelSelection:
             cfg['search_options']['saved_top_models_amount'] = n_best
             cfg['paths']['DS_abs_path'] = None
             cfg['paths']['CD_abs_path'] = None
-            config.save_config(cfg, self.experiment_name + '\\config.json')
-            joblib.dump(self.trials, self.experiment_name + '\\hyperopt_trials.pkl')
+            config.save_config(cfg, os.path.join(path, 'config.json'))
+            if self.trials is not None:
+                joblib.dump(self.trials, os.path.join(path, 'hyperopt_trials.pkl'))

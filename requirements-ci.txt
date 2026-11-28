@@ -1,0 +1,14 @@
+# Everything the test suite needs (no GUI, no meta-feature extraction).
+catboost
+hyperopt
+imbalanced-learn
+joblib
+lightgbm
+numpy
+openpyxl
+optuna>=5.1
+pandas
+pytest
+scikit-learn>=1.6
+scipy
+xgboost
