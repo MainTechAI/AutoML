@@ -6,6 +6,11 @@ Protocol for every run:
 * each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
   first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons.
+
+Experiments (``protocol: {"scheme": "repeated_cv", "repeats": R, "folds": K}``) replace the single test split by
+R x K stratified cross-validation: every arm is searched and scored on each split, and arms are compared with the
+first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows,
+so the plain paired t-test is overconfident; the correction inflates the variance by n_test / n_train.
 """
 from __future__ import annotations
 
@@ -197,6 +202,97 @@ def _compare(arms_out, yte_enc, metric, rng):
     return rows
 
 
+def corrected_ttest(diffs, n_train: int, n_test: int) -> tuple[float, float, tuple[float, float]]:
+    """Corrected resampled t-test (Nadeau & Bengio 2003) for paired per-split differences.
+
+    Returns (mean difference, two-sided p-value, 95% interval of the mean difference).
+    """
+    from scipy import stats
+    d = np.asarray(diffs, dtype=float)
+    n = len(d)
+    mean = float(d.mean())
+    var = float(d.var(ddof=1)) if n > 1 else 0.0
+    se = np.sqrt((1 / n + n_test / n_train) * var)
+    if se == 0:
+        return mean, (1.0 if mean == 0 else 0.0), (mean, mean)
+    t = mean / se
+    p = float(2 * stats.t.sf(abs(t), df=n - 1))
+    half = float(stats.t.ppf(0.975, df=n - 1) * se)
+    return mean, p, (mean - half, mean + half)
+
+
+def _holm(rows):
+    order = sorted(range(len(rows)), key=lambda i: rows[i]["p_value"])
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, rows[i]["p_value"] * (len(rows) - rank)))
+        rows[i]["p_holm"] = running
+
+
+def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st: dict) -> None:
+    from sklearn.model_selection import StratifiedKFold
+    from sklearn.preprocessing import LabelEncoder
+    from automl_v2 import AutoMLClassifier
+    from automl_v2.search import score_proba
+    proto = spec["protocol"]
+    repeats, k = int(proto.get("repeats", 3)), int(proto.get("folds", 5))
+    enc = LabelEncoder().fit(y)
+    yy = enc.transform(y)
+    splits = [(r, tr, te) for r in range(repeats)
+              for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
+    _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
+          classes=[str(c) for c in enc.classes_], experiment=True)
+    metric = spec["arms"][0]["metric"]
+    scores = [[] for _ in spec["arms"]]
+    for s_i, (r, tr, te) in enumerate(splits):
+        Xtr, Xte = X.iloc[tr].reset_index(drop=True), X.iloc[te].reset_index(drop=True)
+        for a_i, plan in enumerate(spec["arms"]):
+            _emit(folder, "arm_start", arm=a_i, split=s_i, n_splits=len(splits), title=plan.get("title"),
+                  time_budget=plan["time_budget"])
+            t0 = time.time()
+
+            def on_trial(rec, a_i=a_i, s_i=s_i, t0=t0, plan=plan):
+                _emit(folder, "trial", arm=a_i, split=s_i, number=rec.number, model=rec.model,
+                      score=_display(plan["metric"], rec.score), fit_seconds=round(rec.fit_seconds, 3),
+                      feasible=bool(rec.feasible), source=rec.source, elapsed=round(time.time() - t0, 2))
+            clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=metric, models=plan.get("models"),
+                                   imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
+                                   max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
+                                   n_jobs=n_jobs, random_state=seed + s_i, callback=on_trial)
+            clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
+            thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
+            value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
+            scores[a_i].append(value)
+            _emit(folder, "arm_done", arm=a_i, split=s_i, metric=metric, score=value, n_trials=len(clf.records_))
+    n_test = len(X) / k
+    n_train = len(X) - n_test
+    arms = []
+    for a_i, plan in enumerate(spec["arms"]):
+        v = np.asarray(scores[a_i])
+        mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
+        arms.append(dict(title=plan.get("title"), plan=plan, metric=metric, mean=mean, ci=list(ci),
+                         std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=v.tolist()))
+    comparisons = []
+    for a_i in range(1, len(arms)):
+        d = np.asarray(scores[a_i]) - np.asarray(scores[0])
+        mean, p, ci = corrected_ttest(d, n_train, n_test)
+        comparisons.append(dict(arm=a_i, versus=0, difference=mean, ci=list(ci), p_value=p,
+                                wins=int((d > 0).sum()), losses=int((d < 0).sum())))
+    _holm(comparisons)
+    higher = metric != "log_loss"
+    for c in comparisons:
+        c["significant"] = bool(c["p_holm"] < 0.05)
+        c["better"] = ((c["difference"] > 0) == higher) if c["significant"] else None
+    best = max(range(len(arms)), key=lambda i: arms[i]["mean"] * (1 if higher else -1))
+    result = dict(kind="experiment", arms=arms, comparisons=comparisons, prep_log=log, n_rows=len(X),
+                  protocol=dict(scheme="repeated_cv", repeats=repeats, folds=k, n_splits=len(splits),
+                                test="corrected resampled t-test (Nadeau & Bengio 2003), Holm-corrected"),
+                  best_arm=best, best_summary=dict(metric=metric, score=arms[best]["mean"]))
+    storage.write_json(folder / "result.json", result)
+    storage.write_json(folder / "status.json", dict(st, state="done", finished=time.time()))
+    _emit(folder, "done")
+
+
 # ----------------------------------------------------------------------------- the worker
 def execute(folder: str, home: str) -> None:
     os.environ["AUTOML_STUDIO_HOME"] = home
@@ -217,6 +313,10 @@ def execute(folder: str, home: str) -> None:
         counts = y.value_counts()
         if len(counts) < 2:
             raise ValueError("the target needs at least two different values")
+        n_jobs = int(spec.get("n_jobs") or max(1, (os.cpu_count() or 2) - 1))
+        if (spec.get("protocol") or {}).get("scheme") == "repeated_cv":
+            _experiment(folder, spec, X, y, log, seed, n_jobs, st)
+            return
         stratify = y if counts.min() >= 2 else None
         Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=float(spec.get("test_size", 0.2)), stratify=stratify,
                                               random_state=seed)
@@ -225,7 +325,6 @@ def execute(folder: str, home: str) -> None:
         yte_enc = enc.transform(yte)
         _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1],
               classes=[str(c) for c in enc.classes_])
-        n_jobs = int(spec.get("n_jobs") or max(1, (os.cpu_count() or 2) - 1))
         rng = np.random.default_rng(seed)
         arms_out = []
         for i, plan in enumerate(spec["arms"]):

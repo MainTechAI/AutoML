@@ -1,0 +1,71 @@
+import { ArmCompare } from "../components/charts";
+import { Button, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
+import type { ExperimentResult, Plan } from "../types";
+
+function verdict(res: ExperimentResult): string {
+  const c = res.comparisons[0];
+  if (!c) return "";
+  const a = res.arms[c.arm].title, b = res.arms[c.versus].title;
+  const m = METRIC_NAMES[res.arms[0].metric] ?? res.arms[0].metric;
+  const d = Math.abs(c.difference).toFixed(3);
+  if (!c.significant)
+    return `No reliable difference: “${a}” and “${b}” differ by ${d} ${m} on average (p = ${c.p_holm.toFixed(2)}, ${c.wins} splits won, ${c.losses} lost). Pick either, or the cheaper one.`;
+  return `“${c.better ? a : b}” is reliably better, by ${d} ${m} on average across ${res.protocol.n_splits} splits (p = ${c.p_holm.toFixed(3)} after correction).`;
+}
+
+export default function ExperimentView({ res, trainWinner }: { res: ExperimentResult; trainWinner: (p: Plan) => void }) {
+  const m = res.arms[0].metric;
+  const best = res.arms[res.best_arm];
+  return (
+    <>
+      <Head title="Experiment result">
+        {res.arms.length} plans, each searched and tested on {res.protocol.repeats} × {res.protocol.folds} cross-validation splits of{" "}
+        {res.n_rows.toLocaleString()} rows. Intervals and p-values use the corrected resampled t-test, which accounts for the
+        splits sharing training rows{LOWER_IS_BETTER.has(m) ? "; lower is better" : ""}.
+      </Head>
+
+      <section className="panel stack">
+        <h2>Mean test {METRIC_NAMES[m] ?? m} with 95% intervals</h2>
+        <ArmCompare metric={m} arms={res.arms.map((a) => ({ title: a.title, value: a.mean, ci: a.ci }))} />
+        <p>{verdict(res)}</p>
+      </section>
+
+      <section className="panel stack">
+        <h2>Score on every split</h2>
+        <div className="tablewrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th scope="col">Plan</th>
+                {res.arms[0].scores.map((_, i) => <th key={i} scope="col" className="n">{i + 1}</th>)}
+                <th scope="col" className="n">Mean</th><th scope="col" className="n">SD</th>
+              </tr>
+            </thead>
+            <tbody>
+              {res.arms.map((a, ai) => (
+                <tr key={ai}>
+                  <td>{a.title}</td>
+                  {a.scores.map((s, i) => <td key={i} className="n">{fmtMetric(m, s)}</td>)}
+                  <td className="n"><strong>{fmtMetric(m, a.mean)}</strong></td>
+                  <td className="n">{a.std.toFixed(3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {res.comparisons.map((c, i) => (
+          <p key={i} className="small muted">
+            {res.arms[c.arm].title} minus {res.arms[c.versus].title}: {c.difference >= 0 ? "+" : ""}{c.difference.toFixed(4)}
+            {c.ci ? ` (95% CI ${c.ci[0].toFixed(4)} to ${c.ci[1].toFixed(4)})` : ""}, p = {c.p_value.toFixed(3)}, Holm-corrected {c.p_holm.toFixed(3)}.
+          </p>
+        ))}
+        <p className="small muted">Test: {res.protocol.test}.</p>
+      </section>
+
+      {res.prep_log.length > 0 && <p className="small muted">Before training: {res.prep_log.join("; ")}.</p>}
+      <div className="row">
+        <Button kind="primary" onClick={() => trainWinner(best.plan)}>Train “{best.title}” on all the data</Button>
+      </div>
+    </>
+  );
+}

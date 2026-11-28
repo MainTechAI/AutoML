@@ -2,9 +2,10 @@ import { Fragment, useEffect, useState } from "react";
 import { api, withToken } from "../api";
 import { ArmCompare, BarList, Confusion } from "../components/charts";
 import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
-import type { ArmResult, RunInfo } from "../types";
+import type { ArmResult, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
+import ExperimentView from "./ExperimentView";
 
-function verdict(r: RunInfo["result"] & object, metric: string): string {
+function verdict(r: RunResult, metric: string): string {
   const c = r.comparisons[0];
   if (!c) return "";
   const a = r.arms[c.arm].title, b = r.arms[c.versus].title;
@@ -24,7 +25,7 @@ function ensembleText(a: ArmResult): string {
     .map(([model, { w, n }]) => `${model} ${(100 * w).toFixed(0)}%${n > 1 ? ` (${n} settings)` : ""}`).join(", ");
 }
 
-export default function ResultsView({ runId, again }: { runId: string; again: () => void }) {
+export default function ResultsView({ runId, again, trainWinner }: { runId: string; again: () => void; trainWinner: (p: Plan) => void }) {
   const [info, setInfo] = useState<RunInfo | null>(null);
   const [arm, setArm] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,9 @@ export default function ResultsView({ runId, again }: { runId: string; again: ()
   if (error) return <ErrorNote message={error} />;
   if (!info) return <p className="muted">Loading results…</p>;
   if (!info.result) return <><Head title="No results yet" /><p className="muted">The run is {info.status.state}.</p><ErrorNote message={info.status.error ?? null} /></>;
-  const res = info.result;
+  if ((info.result as ExperimentResult).kind === "experiment")
+    return <ExperimentView res={info.result as ExperimentResult} trainWinner={trainWinner} />;
+  const res = info.result as RunResult;
   const a: ArmResult = res.arms[arm];
   const m = a.metric;
   const plan = a.plan;
