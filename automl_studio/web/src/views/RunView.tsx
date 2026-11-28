@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from "react";
+import { api, events } from "../api";
+import { TrialChart } from "../components/charts";
+import { Button, ErrorNote, fmtMetric, fmtSeconds, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
+import type { RunInfo, TrialEvent } from "../types";
+
+export default function RunView({ runId, onTrials, finished }: { runId: string; onTrials: (t: TrialEvent[]) => void; finished: () => void }) {
+  const [info, setInfo] = useState<RunInfo | null>(null);
+  const [trials, setTrials] = useState<TrialEvent[]>([]);
+  const [arm, setArm] = useState(0);
+  const [log, setLog] = useState<string[]>([]);
+  const [state, setState] = useState<string>("queued");
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now() / 1000);
+  const armStart = useRef<number>(Date.now() / 1000);
+  const cb = useRef({ onTrials, finished });
+  cb.current = { onTrials, finished };
+
+  useEffect(() => {
+    api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setState(r.status.state); }).catch((e) => setError(e.message));
+    const all: TrialEvent[] = [];
+    const stop = events(runId, (e) => {
+      if (e.type === "trial") {
+        all.push(e);
+        setTrials([...all]);
+        cb.current.onTrials([...all]);
+      } else if (e.type === "prepared") {
+        setState("running");
+        setLog((l) => [...l, ...e.log, `Training on ${e.n_train.toLocaleString()} rows, testing on ${e.n_test.toLocaleString()} rows kept aside.`]);
+      } else if (e.type === "arm_start") {
+        setArm(e.arm);
+        armStart.current = e.t;
+        setLog((l) => [...l, `Searching: ${e.title}`]);
+      } else if (e.type === "arm_done") {
+        setLog((l) => [...l, `Finished after ${e.n_trials} trials. Test ${METRIC_NAMES[e.metric] ?? e.metric}: ${fmtMetric(e.metric, e.score)}`]);
+      } else if (e.type === "failed") {
+        setError(e.error);
+      }
+    }, (status) => {
+      setState(status.state);
+      if (status.state === "done") cb.current.finished();
+      if (status.state === "failed") setError(status.error ?? "The run failed.");
+    });
+    const tick = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => { stop(); clearInterval(tick); };
+  }, [runId]);
+
+  const plan = info?.spec.arms[arm];
+  const metric = plan?.metric ?? "roc_auc";
+  const armTrials = trials.filter((t) => t.arm === arm);
+  const feasible = armTrials.filter((t) => t.feasible);
+  const best = feasible.length ? (LOWER_IS_BETTER.has(metric) ? Math.min : Math.max)(...feasible.map((t) => t.score)) : null;
+  const elapsed = Math.max(0, now - armStart.current);
+  const budget = plan?.time_budget ?? 60;
+
+  return (
+    <>
+      <Head title={state === "cancelled" ? "Search stopped" : state === "failed" ? "The search failed" : "Searching"}>
+        {info && info.spec.arms.length > 1 ? `Plan ${arm + 1} of ${info.spec.arms.length}: ${plan?.title}. ` : ""}
+        Every point is one model tried on data it did not train on.
+      </Head>
+
+      <section className="panel">
+        <div className="spread" style={{ alignItems: "flex-end" }}>
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="muted small">Best {METRIC_NAMES[metric] ?? metric} so far</span>
+            <span className="big">{best === null ? "—" : fmtMetric(metric, best)}</span>
+          </div>
+          <dl className="kv">
+            <dt>Models tried</dt><dd>{armTrials.length}</dd>
+            <dt>Time</dt><dd>{fmtSeconds(Math.min(elapsed, budget))} of {fmtSeconds(budget)}</dd>
+          </dl>
+        </div>
+        <div className="meter" style={{ marginTop: 16 }} role="progressbar" aria-valuemin={0} aria-valuemax={budget} aria-valuenow={Math.round(Math.min(elapsed, budget))} aria-label="Search time used">
+          <div style={{ width: `${Math.min(100, (100 * elapsed) / budget)}%` }} />
+        </div>
+      </section>
+
+      {armTrials.length > 0 && (
+        <section className="panel stack">
+          <h2>Every trial</h2>
+          <TrialChart trials={armTrials} metric={metric} budget={budget} />
+        </section>
+      )}
+
+      <section className="stack">
+        <h3>What happened</h3>
+        <ul className="log" aria-live="polite">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      </section>
+
+      <ErrorNote message={error} />
+      <div className="row">
+        {(state === "running" || state === "queued") && (
+          <Button onClick={() => api.post(`/api/runs/${runId}/cancel`).then(() => setState("cancelled"))}>Stop the search</Button>
+        )}
+        {state === "done" && <Button kind="primary" onClick={finished}>See the results</Button>}
+      </div>
+    </>
+  );
+}

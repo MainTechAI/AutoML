@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from "react";
+import type { Flow } from "../App";
+import { api, memory } from "../api";
+import { Button, ErrorNote, Head } from "../components/ui";
+import type { DatasetMeta } from "../types";
+
+export default function DataView({ flow, update, next }: { flow: Flow; update: (p: Partial<Flow>) => void; next: () => void }) {
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<DatasetMeta[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const ds = flow.dataset;
+
+  useEffect(() => {
+    api.get<DatasetMeta[]>("/api/datasets").then(setRecent).catch(() => undefined);
+  }, [ds?.id]);
+
+  async function upload(file: File) {
+    setBusy(true);
+    setError(null);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const meta = await api.post<DatasetMeta>("/api/datasets", form);
+      await open(meta.id);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function open(id: string) {
+    setError(null);
+    try {
+      const meta = await api.get<DatasetMeta>(`/api/datasets/${id}`);
+      memory.set("dataset", id);
+      memory.set("target", null);
+      update({ dataset: meta, target: null, profile: null, fixes: [], arms: [] });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function chooseTarget(t: string) {
+    memory.set("target", t);
+    update({ target: t, profile: null, fixes: [], arms: [] });
+  }
+
+  return (
+    <>
+      <Head title="What do you want to predict?">
+        Bring a table where each row is one case and one column holds the outcome you want to predict.
+      </Head>
+
+      <button className="drop" data-over={over} onClick={() => input.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) upload(f); }}>
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M20 26V8m0 0-7 7m7-7 7 7" fill="none" stroke="var(--lagoon)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M8 26v4a3 3 0 0 0 3 3h18a3 3 0 0 0 3-3v-4" fill="none" stroke="var(--lagoon)" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+        <strong>{busy ? "Reading your file…" : "Drop a file here, or choose one"}</strong>
+        <span className="muted small">CSV, Excel, Parquet or JSON, up to 500 MB. It stays on this computer.</span>
+      </button>
+      <input ref={input} type="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.parquet,.json"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+      <ErrorNote message={error} />
+
+      {!ds && recent.length > 0 && (
+        <section className="stack">
+          <h2>Recent tables</h2>
+          <div className="chips">
+            {recent.slice(0, 8).map((r) => (
+              <button key={r.id} className="chip" onClick={() => open(r.id)}>
+                {r.name} ({r.n_rows.toLocaleString()} rows)
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {ds && (
+        <section className="stack">
+          <div className="spread">
+            <div>
+              <h2>{ds.name}</h2>
+              <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns</p>
+            </div>
+            <label className="field" style={{ minWidth: 260 }}>
+              Column to predict
+              <select className="input" value={flow.target ?? ""} onChange={(e) => chooseTarget(e.target.value)}>
+                <option value="" disabled>Choose a column</option>
+                {ds.columns.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="tablewrap" tabIndex={0} aria-label="First rows of the table">
+            <table className="data">
+              <thead>
+                <tr>{ds.columns.map((c) => <th key={c} className={c === flow.target ? "target" : ""} scope="col">{c}</th>)}</tr>
+              </thead>
+              <tbody>
+                {(ds.preview ?? []).slice(0, 30).map((row, i) => (
+                  <tr key={i}>
+                    {ds.columns.map((c) => {
+                      const v = row[c];
+                      return <td key={c} className={`${typeof v === "number" ? "n" : ""} ${c === flow.target ? "target" : ""}`}>
+                        {v === null || v === undefined ? <span className="muted">empty</span> : String(v)}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <label className="field">
+            In a sentence, what is the prediction for? (optional, helps the AI assistant)
+            <input className="input" value={flow.goal} placeholder="e.g. Find customers likely to cancel next month so the team can call them"
+              onChange={(e) => update({ goal: e.target.value })} />
+          </label>
+          <div className="row">
+            <Button kind="primary" disabled={!flow.target} onClick={next}>Check the data</Button>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

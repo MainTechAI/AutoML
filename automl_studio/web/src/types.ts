@@ -1,0 +1,178 @@
+export type Severity = "info" | "warning" | "critical";
+
+export interface Fix {
+  action: "drop_column" | "convert_datetime" | "drop_rare_classes";
+  column: string;
+  min_count?: number;
+}
+
+export interface Check {
+  id: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  column: string | null;
+  fix: Fix | null;
+}
+
+export interface ColumnInfo {
+  name: string;
+  kind: string;
+  missing: number;
+  unique: number;
+  unique_ratio: number;
+  top?: { value: string; count: number }[];
+}
+
+export interface Profile {
+  n_rows: number;
+  n_cols: number;
+  columns: ColumnInfo[];
+  target: null | {
+    name: string;
+    task: "binary" | "multiclass" | "regression";
+    classes: { value: string; count: number }[];
+    n_classes: number;
+    minority_share?: number;
+    missing: number;
+  };
+  checks: Check[];
+}
+
+export interface DatasetMeta {
+  id: string;
+  name: string;
+  n_rows: number;
+  n_cols: number;
+  columns: string[];
+  created: number;
+  preview?: Record<string, unknown>[];
+}
+
+export interface Plan {
+  id?: string;
+  title: string;
+  summary?: string;
+  time_budget: number;
+  metric: string;
+  models: string[] | null;
+  imbalance: string | null;
+  max_model_bytes: number | null;
+  max_predict_ms: number | null;
+  warm_start: { model: string; params: Record<string, unknown> }[];
+  recommended?: boolean;
+}
+
+export interface Risk {
+  title: string;
+  severity: Severity;
+  explanation: string;
+  evidence: string;
+  fix: { action: string; column: string | null };
+}
+
+export interface Review {
+  summary: string;
+  risks: Risk[];
+  metric: string;
+  metric_reason: string;
+  questions: string[];
+}
+
+export interface TrialEvent {
+  type: "trial";
+  arm: number;
+  number: number;
+  model: string;
+  score: number;
+  fit_seconds: number;
+  feasible: boolean;
+  source: string;
+  elapsed: number;
+}
+
+export interface ArmResult {
+  title: string;
+  plan: Plan;
+  metric: string;
+  metrics: Record<string, number | null>;
+  ci: [number, number];
+  confusion: number[][];
+  classes: string[];
+  importance: { feature: string; importance: number; std: number }[] | null;
+  leaderboard: { trial: number; model: string; score: number; fit_s: number; size_kb: number; latency_ms: number; feasible: boolean; ensemble_weight: number; source: string }[];
+  ensemble: { model: string; weight: number }[];
+  size_bytes: number;
+  latency_ms: number;
+  cv_score: number;
+  n_trials: number;
+  fit_seconds: number;
+}
+
+export interface Comparison {
+  arm: number;
+  versus: number;
+  difference: number;
+  ci: [number, number] | null;
+  p_value: number;
+  p_holm: number;
+  significant: boolean;
+  better: boolean | null;
+}
+
+export interface RunResult {
+  arms: ArmResult[];
+  comparisons: Comparison[];
+  prep_log: string[];
+  n_train: number;
+  n_test: number;
+  features: string[];
+  best_arm: number;
+}
+
+export interface RunInfo {
+  spec: { id: string; dataset_name: string; target: string; arms: Plan[]; fixes: Fix[]; test_size: number };
+  status: { state: "queued" | "running" | "done" | "failed" | "cancelled"; error?: string; started?: number };
+  result: RunResult | null;
+}
+
+export interface Paper {
+  id: string;
+  title: string;
+  year: number | null;
+  venue: string | null;
+  citations: number | null;
+  url: string;
+  authors: string[];
+}
+
+export interface Research {
+  report: {
+    question: string;
+    findings: { claim: string; papers: string[]; strength: "strong" | "moderate" | "weak" }[];
+    methods: { name: string; why: string; papers: string[]; available_here: boolean; how_to_test: string }[];
+    protocol: {
+      hypotheses: string[];
+      baselines: string[];
+      validation: string;
+      primary_metric: string;
+      statistical_test: string;
+      minimum_effect: string;
+      threats_to_validity: string[];
+    };
+    gaps: string[];
+  };
+  papers: Paper[];
+  sources_failed: string[];
+  citations_removed: number;
+}
+
+export interface Settings {
+  provider: string;
+  models: Record<string, string>;
+  ollama_url: string;
+  share_samples: boolean;
+  keys: Record<string, string | null>;
+  keychain: boolean;
+  providers: { name: string; title: string; default_model: string; needs_key: boolean }[];
+}

@@ -1,0 +1,253 @@
+"""One small interface over several LLM vendors: Anthropic, OpenAI, Google Gemini and local Ollama.
+
+Every feature needs the same thing from a model: a JSON object that matches a schema. Each provider uses its
+vendor's native structured-output mode; the result is then validated with pydantic, and a failed validation is
+sent back once with the error so the model can correct itself.
+
+Vendor SDKs are optional imports: install only the ones you use (`anthropic`, `openai`, `google-genai`).
+Ollama is called over its local HTTP API with httpx.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Type
+
+from pydantic import BaseModel, ValidationError
+
+from . import storage
+
+
+class LLMError(RuntimeError):
+    """A provider is missing, misconfigured, refused, or returned something unusable."""
+
+
+# ----------------------------------------------------------------------------- JSON schema helpers
+def strict_schema(model: Type[BaseModel]) -> dict:
+    """Pydantic schema made acceptable to every vendor's strict mode: $refs inlined, every object closed
+    (additionalProperties: false) with all properties required. Optional fields are expressed as nullable."""
+    schema = model.model_json_schema()
+    defs = schema.pop("$defs", {})
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return walk(copy.deepcopy(defs[node["$ref"].split("/")[-1]]))
+            node = {k: walk(v) for k, v in node.items() if k not in ("title", "default")}
+            if node.get("type") == "object" and "properties" in node:
+                node["additionalProperties"] = False
+                node["required"] = list(node["properties"])
+            return node
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+    return walk(schema)
+
+
+# ----------------------------------------------------------------------------- providers
+@dataclass
+class ProviderConfig:
+    provider: str
+    model: str = ""
+    api_key: str | None = None
+    base_url: str | None = None
+    extra: dict = field(default_factory=dict)
+
+
+class Provider:
+    name = ""
+    title = ""
+    default_model = ""
+    env_key: str | None = None
+    needs_key = True
+
+    def __init__(self, cfg: ProviderConfig):
+        self.cfg = cfg
+        self.model = cfg.model or self.default_model
+
+    def complete_json(self, system: str, prompt: str, schema: dict, max_tokens: int, effort: str) -> str:
+        raise NotImplementedError
+
+    def list_models(self) -> list[str]:
+        raise NotImplementedError
+
+
+class AnthropicProvider(Provider):
+    name, title, default_model, env_key = "anthropic", "Anthropic Claude", "claude-opus-5-5", "ANTHROPIC_API_KEY"
+    # models that accept server-side refusal fallbacks (fallbacks="default")
+    FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-sonnet-5-5"}
+
+    def _client(self):
+        try:
+            import anthropic
+        except ImportError as e:
+            raise LLMError("Install the Anthropic SDK: pip install anthropic") from e
+        # With no key given, the SDK resolves ANTHROPIC_API_KEY or an `ant auth login` profile itself.
+        return anthropic, anthropic.Anthropic(api_key=self.cfg.api_key) if self.cfg.api_key else anthropic.Anthropic()
+
+    def complete_json(self, system, prompt, schema, max_tokens, effort):
+        anthropic, client = self._client()
+        kwargs = dict(model=self.model, max_tokens=max_tokens, system=system,
+                      messages=[{"role": "user", "content": prompt}],
+                      output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}})
+        if self.model in self.FALLBACK_MODELS:
+            kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        try:
+            resp = client.beta.messages.create(**kwargs) if "betas" in kwargs else client.messages.create(**kwargs)
+        except anthropic.AuthenticationError as e:
+            raise LLMError("Anthropic rejected the API key.") from e
+        except anthropic.NotFoundError as e:
+            raise LLMError(f"Anthropic does not know the model {self.model!r}.") from e
+        except anthropic.RateLimitError as e:
+            raise LLMError("Anthropic rate limit reached; try again in a minute.") from e
+        except anthropic.APIStatusError as e:
+            raise LLMError(f"Anthropic API error {e.status_code}: {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise LLMError("Could not reach the Anthropic API.") from e
+        if resp.stop_reason == "refusal":
+            detail = getattr(getattr(resp, "stop_details", None), "explanation", None)
+            raise LLMError(f"Claude declined this request{': ' + detail if detail else ''}.")
+        if resp.stop_reason == "max_tokens":
+            raise LLMError("The answer was cut off (max_tokens).")
+        return next(b.text for b in resp.content if b.type == "text")
+
+    def list_models(self):
+        _, client = self._client()
+        return [m.id for m in client.models.list()]
+
+
+class OpenAIProvider(Provider):
+    name, title, default_model, env_key = "openai", "OpenAI", "gpt-5", "OPENAI_API_KEY"
+
+    def _client(self):
+        try:
+            import openai
+        except ImportError as e:
+            raise LLMError("Install the OpenAI SDK: pip install openai") from e
+        return openai, openai.OpenAI(api_key=self.cfg.api_key or os.environ.get(self.env_key))
+
+    def complete_json(self, system, prompt, schema, max_tokens, effort):
+        openai, client = self._client()
+        try:
+            resp = client.chat.completions.create(
+                model=self.model, max_completion_tokens=max_tokens,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                response_format={"type": "json_schema",
+                                 "json_schema": {"name": "result", "schema": schema, "strict": True}})
+        except openai.AuthenticationError as e:
+            raise LLMError("OpenAI rejected the API key.") from e
+        except openai.APIStatusError as e:
+            raise LLMError(f"OpenAI API error {e.status_code}: {e.message}") from e
+        except openai.APIConnectionError as e:
+            raise LLMError("Could not reach the OpenAI API.") from e
+        choice = resp.choices[0]
+        if getattr(choice.message, "refusal", None):
+            raise LLMError(f"The model declined: {choice.message.refusal}")
+        if choice.finish_reason == "length":
+            raise LLMError("The answer was cut off (max tokens).")
+        return choice.message.content
+
+    def list_models(self):
+        _, client = self._client()
+        return sorted(m.id for m in client.models.list().data)
+
+
+class GeminiProvider(Provider):
+    name, title, default_model, env_key = "gemini", "Google Gemini", "gemini-2.5-pro", "GEMINI_API_KEY"
+
+    def _client(self):
+        try:
+            from google import genai
+            from google.genai import types
+        except ImportError as e:
+            raise LLMError("Install the Google Gen AI SDK: pip install google-genai") from e
+        key = self.cfg.api_key or os.environ.get(self.env_key) or os.environ.get("GOOGLE_API_KEY")
+        return genai.Client(api_key=key), types
+
+    def complete_json(self, system, prompt, schema, max_tokens, effort):
+        client, types = self._client()
+        try:
+            resp = client.models.generate_content(
+                model=self.model, contents=prompt,
+                config=types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens,
+                                                   response_mime_type="application/json",
+                                                   response_json_schema=schema))
+        except Exception as e:  # the SDK raises google.genai.errors.APIError subclasses
+            raise LLMError(f"Gemini API error: {str(e)[:300]}") from e
+        if not resp.text:
+            raise LLMError("Gemini returned no text (blocked or cut off).")
+        return resp.text
+
+    def list_models(self):
+        client, _ = self._client()
+        return sorted(m.name.removeprefix("models/") for m in client.models.list())
+
+
+class OllamaProvider(Provider):
+    name, title, default_model, needs_key = "ollama", "Ollama (local)", "", False
+
+    @property
+    def base(self):
+        return (self.cfg.base_url or os.environ.get("OLLAMA_HOST") or "http://localhost:11434").rstrip("/")
+
+    def complete_json(self, system, prompt, schema, max_tokens, effort):
+        import httpx
+        if not self.model:
+            raise LLMError("Choose an Ollama model first (Settings).")
+        try:
+            r = httpx.post(f"{self.base}/api/chat", timeout=600, json=dict(
+                model=self.model, stream=False, format=schema, options={"num_predict": max_tokens},
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"Could not get an answer from Ollama at {self.base}: {e}") from e
+        return r.json()["message"]["content"]
+
+    def list_models(self):
+        import httpx
+        try:
+            r = httpx.get(f"{self.base}/api/tags", timeout=10)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"Ollama is not reachable at {self.base}. Is it running?") from e
+        return sorted(m["name"] for m in r.json().get("models", []))
+
+
+PROVIDERS: dict[str, type[Provider]] = {p.name: p for p in (AnthropicProvider, OpenAIProvider, GeminiProvider,
+                                                            OllamaProvider)}
+
+
+def make_provider(cfg: ProviderConfig) -> Provider:
+    if cfg.provider not in PROVIDERS:
+        raise LLMError(f"Unknown provider {cfg.provider!r}")
+    return PROVIDERS[cfg.provider](cfg)
+
+
+# ----------------------------------------------------------------------------- the one call every feature uses
+def ask(provider: Provider, system: str, prompt: str, output: Type[BaseModel], *, max_tokens: int = 16000,
+        effort: str = "medium", log_name: str = "call") -> BaseModel:
+    """Ask for a JSON object matching ``output``; validate; retry once with the validation error."""
+    schema = strict_schema(output)
+    attempt_prompt = prompt
+    last_error = None
+    for attempt in range(2):
+        t0 = time.time()
+        text = provider.complete_json(system, attempt_prompt, schema, max_tokens, effort)
+        _log(log_name, provider, system, attempt_prompt, text, time.time() - t0)
+        try:
+            return output.model_validate(json.loads(text))
+        except (ValueError, ValidationError) as e:
+            last_error = e
+            attempt_prompt = (f"{prompt}\n\nYour previous answer did not match the required JSON schema:\n"
+                              f"{str(e)[:2000]}\nReturn only a corrected JSON object.")
+    raise LLMError(f"The model's answer did not match the expected format: {str(last_error)[:300]}")
+
+
+def _log(name, provider, system, prompt, text, seconds):
+    """Every LLM call is kept with its prompt and answer, so results can be audited and reproduced."""
+    path = storage.home() / "llm_log" / f"{storage.new_id(name)}.json"
+    storage.write_json(path, dict(provider=provider.name, model=provider.model, seconds=round(seconds, 2),
+                                  system=system, prompt=prompt, response=text))

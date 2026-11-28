@@ -1,0 +1,309 @@
+"""FastAPI backend for AutoML Studio. Serves the built web UI from ``static/`` and a JSON API under ``/api``.
+
+Security for a local app that holds API keys: the server binds to 127.0.0.1, rejects requests whose Host header
+is not localhost (DNS rebinding), and every API call must carry a per-process token that is only embedded in the
+page the server itself serves (other websites cannot read it).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import tempfile
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import __version__, assistant, presets, profiling, runner, settings, storage
+from .llm import LLMError, make_provider
+
+STATIC = Path(__file__).parent / "static"
+TOKEN = secrets.token_urlsafe(24)
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+MAX_UPLOAD = 500 * 1024 * 1024
+
+app = FastAPI(title="AutoML Studio", version=__version__, docs_url=None, redoc_url=None)
+_profile_cache: dict[tuple[str, str | None], dict] = {}
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
+    if host not in ALLOWED_HOSTS:
+        return PlainTextResponse("forbidden host", status_code=403)
+    token = request.headers.get("x-studio-token") or (
+        request.query_params.get("token") if request.method == "GET" else None)  # EventSource/links send no headers
+    if request.url.path.startswith("/api/") and not secrets.compare_digest(token or "", TOKEN):
+        return JSONResponse({"detail": "missing or wrong studio token; reload the page"}, status_code=401)
+    return await call_next(request)
+
+
+def _err(e: Exception, status: int = 400):
+    raise HTTPException(status, str(e))
+
+
+def _profile(ds_id: str, target: str | None) -> dict:
+    key = (ds_id, target)
+    if key not in _profile_cache:
+        df = storage.load_dataset(ds_id)
+        if target is not None and target not in df.columns:
+            raise HTTPException(404, f"no column named {target!r}")
+        _profile_cache[key] = profiling.profile(df, target)
+    return _profile_cache[key]
+
+
+def _provider(name: str | None = None):
+    try:
+        return make_provider(settings.provider_config(name))
+    except LLMError as e:
+        _err(e)
+
+
+# ----------------------------------------------------------------------------- datasets
+@app.get("/api/health")
+def health():
+    return dict(ok=True, version=__version__, models=presets.available_models())
+
+
+@app.post("/api/datasets")
+async def upload(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "data.csv").suffix.lower()
+    if suffix not in (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".xls", ".parquet", ".json"):
+        raise HTTPException(400, "Use a CSV, Excel, Parquet or JSON file.")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        size = 0
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                raise HTTPException(413, "Files over 500 MB are not supported yet.")
+            tmp.write(chunk)
+    try:
+        df = storage.read_table(Path(tmp.name), file.filename or "data.csv")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Could not read the file: {e}") from e
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+    if df.empty or df.shape[1] < 2:
+        raise HTTPException(400, "The table needs at least two columns and one row.")
+    return storage.save_dataset(df, file.filename or "data")
+
+
+@app.get("/api/datasets")
+def datasets():
+    return storage.list_datasets()
+
+
+@app.get("/api/datasets/{ds_id}")
+def dataset(ds_id: str, rows: int = 50):
+    try:
+        meta = storage.dataset_meta(ds_id)
+        df = storage.load_dataset(ds_id)
+    except (KeyError, ValueError, OSError) as e:
+        raise HTTPException(404, "dataset not found") from e
+    preview = df.head(min(rows, 200)).astype(object).where(df.head(min(rows, 200)).notna(), None)
+    return dict(meta, preview=json.loads(preview.to_json(orient="records", date_format="iso", default_handler=str)))
+
+
+@app.get("/api/datasets/{ds_id}/profile")
+def dataset_profile(ds_id: str, target: str | None = None):
+    return _profile(ds_id, target)
+
+
+@app.get("/api/presets")
+def get_presets(dataset_id: str, target: str):
+    return presets.presets(_profile(dataset_id, target))
+
+
+# ----------------------------------------------------------------------------- settings
+class SettingsIn(BaseModel):
+    provider: str | None = None
+    models: dict | None = None
+    ollama_url: str | None = None
+    share_samples: bool | None = None
+
+
+class KeyIn(BaseModel):
+    provider: str
+    key: str | None = None
+
+
+@app.get("/api/settings")
+def get_settings():
+    return settings.public()
+
+
+@app.put("/api/settings")
+def put_settings(body: SettingsIn):
+    try:
+        return settings.public(settings.save({k: v for k, v in body.model_dump().items() if v is not None}))
+    except ValueError as e:
+        _err(e)
+
+
+@app.put("/api/settings/key")
+def put_key(body: KeyIn):
+    try:
+        settings.set_key(body.provider, (body.key or "").strip() or None)
+    except ValueError as e:
+        _err(e)
+    return settings.public()
+
+
+@app.get("/api/llm/models")
+def llm_models(provider: str):
+    try:
+        return dict(models=_provider(provider).list_models())
+    except LLMError as e:
+        _err(e)
+    except Exception as e:  # noqa: BLE001 - vendor SDK errors
+        _err(LLMError(f"{type(e).__name__}: {str(e)[:300]}"))
+
+
+# ----------------------------------------------------------------------------- assistant
+class AskIn(BaseModel):
+    dataset_id: str
+    target: str
+    goal: str = ""
+    constraints: dict | None = None
+
+
+class ResearchIn(BaseModel):
+    question: str
+    dataset_id: str | None = None
+    target: str | None = None
+
+
+def _share():
+    return bool(settings.load().get("share_samples"))
+
+
+@app.post("/api/assistant/review")
+async def ai_review(body: AskIn):
+    df = storage.load_dataset(body.dataset_id)
+    try:
+        return await asyncio.to_thread(assistant.review, _provider(), df, body.target, body.goal, _share())
+    except LLMError as e:
+        _err(e, 502)
+
+
+@app.post("/api/assistant/plan")
+async def ai_plan(body: AskIn):
+    df = storage.load_dataset(body.dataset_id)
+    try:
+        return await asyncio.to_thread(assistant.propose_plan, _provider(), df, body.target, body.goal, _share(),
+                                       body.constraints)
+    except LLMError as e:
+        _err(e, 502)
+
+
+@app.post("/api/research")
+async def ai_research(body: ResearchIn):
+    prof = _profile(body.dataset_id, body.target) if body.dataset_id else None
+    try:
+        return await asyncio.to_thread(assistant.research, _provider(), body.question, prof)
+    except LLMError as e:
+        _err(e, 502)
+
+
+# ----------------------------------------------------------------------------- runs
+class RunIn(BaseModel):
+    dataset_id: str
+    target: str
+    arms: list[dict]
+    fixes: list[dict] = []
+    test_size: float = 0.2
+    seed: int = 0
+
+
+@app.post("/api/runs")
+def create_run(body: RunIn):
+    meta = storage.dataset_meta(body.dataset_id)
+    if body.target not in meta["columns"]:
+        raise HTTPException(400, f"no column named {body.target!r}")
+    if not 1 <= len(body.arms) <= 4:
+        raise HTTPException(400, "a run compares 1 to 4 plans")
+    prof = _profile(body.dataset_id, body.target)
+    if (prof.get("target") or {}).get("task") == "regression":
+        raise HTTPException(400, "The target is a continuous number; choose a column with categories.")
+    n_classes = (prof.get("target") or {}).get("n_classes", 2)
+    arms, notes = [], []
+    for a in body.arms:
+        plan, n = presets.validate_plan(a, n_classes)
+        arms.append(plan)
+        notes += n
+    for fx in body.fixes:
+        if fx.get("action") not in profiling.FIX_ACTIONS:
+            raise HTTPException(400, f"unknown fix {fx.get('action')!r}")
+    run_id = runner.start(dict(dataset_id=body.dataset_id, dataset_name=meta["name"], target=body.target, arms=arms,
+                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed))
+    return dict(id=run_id, notes=notes)
+
+
+@app.get("/api/runs")
+def runs():
+    return runner.list_runs()
+
+
+@app.get("/api/runs/{run_id}")
+def run(run_id: str):
+    folder = runner.run_dir(run_id)
+    spec = storage.read_json(folder / "spec.json")
+    if spec is None:
+        raise HTTPException(404, "run not found")
+    return dict(spec=spec, status=runner.status(run_id), result=storage.read_json(folder / "result.json"))
+
+
+@app.get("/api/runs/{run_id}/events")
+async def run_events(run_id: str, offset: int = 0):
+    """Server-sent events: every progress line, then the final state."""
+    runner.run_dir(run_id)
+
+    async def stream():
+        pos = offset
+        while True:
+            events, pos = runner.read_events(run_id, pos)
+            for e in events:
+                yield f"id: {pos}\ndata: {json.dumps(e)}\n\n"
+            if runner.status(run_id).get("state") in ("done", "failed", "cancelled") and not events:
+                yield f"event: end\ndata: {json.dumps(runner.status(run_id))}\n\n"
+                return
+            await asyncio.sleep(0.5)
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/runs/{run_id}/cancel")
+def cancel_run(run_id: str):
+    runner.cancel(run_id)
+    return runner.status(run_id)
+
+
+@app.get("/api/runs/{run_id}/model/{arm}")
+def download_model(run_id: str, arm: int):
+    path = runner.run_dir(run_id) / f"model_{int(arm)}.joblib"
+    if not path.exists():
+        raise HTTPException(404, "model not found")
+    return FileResponse(path, filename=f"{run_id}_model_{arm}.joblib")
+
+
+@app.get("/api/runs/{run_id}/script/{arm}", response_class=PlainTextResponse)
+def script(run_id: str, arm: int):
+    return runner.predict_script(run_id, int(arm))
+
+
+# ----------------------------------------------------------------------------- web UI
+if (STATIC / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
+
+
+@app.get("/{path:path}", response_class=HTMLResponse)
+def spa(path: str):
+    if path and (STATIC / path).is_file() and ".." not in path:
+        return FileResponse(STATIC / path)
+    index = STATIC / "index.html"
+    if not index.exists():
+        return HTMLResponse("<p>The web UI is not built. Run <code>npm run build</code> in automl_studio/web.</p>")
+    html = index.read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("</head>", f'<meta name="studio-token" content="{TOKEN}"></head>', 1))

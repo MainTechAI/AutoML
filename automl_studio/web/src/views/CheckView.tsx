@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import type { Flow } from "../App";
+import { api } from "../api";
+import { BarList } from "../components/charts";
+import { Button, ErrorNote, Head, METRIC_NAMES, SeverityBadge } from "../components/ui";
+import type { Check, Fix, Profile, Review, Settings } from "../types";
+
+const FIX_LABEL: Record<string, string> = {
+  drop_column: "Leave this column out",
+  convert_datetime: "Split into date parts",
+  drop_rare_classes: "Remove rows of rare outcomes",
+};
+
+const sameFix = (a: Fix, b: Fix) => a.action === b.action && a.column === b.column;
+
+export default function CheckView({ flow, update, settings, goSettings, next }: {
+  flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void; next: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const prof = flow.profile;
+
+  useEffect(() => {
+    if (prof || !flow.dataset || !flow.target) return;
+    api.get<Profile>(`/api/datasets/${flow.dataset.id}/profile?target=${encodeURIComponent(flow.target)}`)
+      .then((p) => {
+        // critical issues are fixed by default; everything else is the user's call
+        const fixes = p.checks.filter((c) => c.fix && c.severity === "critical").map((c) => c.fix!) as Fix[];
+        update({ profile: p, fixes });
+      })
+      .catch((e) => setError((e as Error).message));
+  }, [flow.dataset, flow.target, prof, update]);
+
+  const toggle = (fix: Fix) => {
+    const on = flow.fixes.some((f) => sameFix(f, fix));
+    update({ fixes: on ? flow.fixes.filter((f) => !sameFix(f, fix)) : [...flow.fixes, fix], arms: [] });
+  };
+
+  async function askReview() {
+    setReviewing(true);
+    setError(null);
+    try {
+      const r = await api.post<{ review: Review }>("/api/assistant/review",
+        { dataset_id: flow.dataset!.id, target: flow.target, goal: flow.goal });
+      setReview(r.review);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  if (!prof) return <><Head title="Checking your data" /><ErrorNote message={error} />{!error && <p className="muted">Looking for problems that would make a model look better than it is…</p>}</>;
+  const tgt = prof.target!;
+  const blocking = prof.checks.some((c) => c.severity === "critical" && !c.fix);
+  const hasKey = settings && (settings.keys[settings.provider] || settings.provider === "ollama");
+  const counts = { critical: 0, warning: 0, info: 0 };
+  prof.checks.forEach((c) => counts[c.severity]++);
+
+  return (
+    <>
+      <Head title={`Predicting “${tgt.name}”`}>
+        {tgt.task === "binary" ? "Two possible outcomes." : tgt.task === "multiclass" ? `${tgt.n_classes} possible outcomes.` : "A continuous number."}{" "}
+        {counts.critical ? `${counts.critical} issue${counts.critical > 1 ? "s" : ""} to fix first, ` : "Nothing blocking, "}
+        {counts.warning} to check and {counts.info} note{counts.info === 1 ? "" : "s"}.
+      </Head>
+
+      {tgt.task !== "regression" && (
+        <section className="panel stack">
+          <h2>How often each outcome occurs</h2>
+          <BarList label="Rows per outcome" format={(v) => v.toLocaleString()}
+            items={tgt.classes.slice(0, 12).map((c) => ({ name: c.value, value: c.count, note: `(${((100 * c.count) / prof.n_rows).toFixed(1)}%)` }))} />
+        </section>
+      )}
+
+      <section className="stack">
+        <h2>What we found</h2>
+        {prof.checks.length === 0 && <p className="muted">No problems found in {prof.n_rows.toLocaleString()} rows.</p>}
+        <ul className="checks">
+          {prof.checks.map((c: Check, i) => (
+            <li key={i} className="check">
+              <SeverityBadge severity={c.severity} />
+              <div className="stack" style={{ gap: 4 }}>
+                <h3>{c.title}</h3>
+                <p>{c.detail}</p>
+              </div>
+              {c.fix ? (
+                <label className="toggle">
+                  <input type="checkbox" checked={flow.fixes.some((f) => sameFix(f, c.fix!))} onChange={() => toggle(c.fix!)} />
+                  <span className="small">{FIX_LABEL[c.fix.action]}</span>
+                </label>
+              ) : <span />}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="panel stack">
+        <div className="spread">
+          <div>
+            <h2>Second opinion</h2>
+            <p className="muted">An AI model reads the column statistics above (no rows, unless you allow it in Settings) and points out risks the checks can't see, like columns recorded after the outcome.</p>
+          </div>
+          {hasKey ? <Button onClick={askReview} busy={reviewing}>{review ? "Ask again" : "Review my problem"}</Button>
+            : <Button onClick={goSettings}>Connect an AI model</Button>}
+        </div>
+        {review && (
+          <div className="stack">
+            <p>{review.summary}</p>
+            <p className="small"><strong>Suggested metric: {METRIC_NAMES[review.metric] ?? review.metric}.</strong> {review.metric_reason}</p>
+            <ul className="checks">
+              {review.risks.map((r, i) => {
+                const fix = r.fix.action !== "none" && r.fix.column ? ({ action: r.fix.action, column: r.fix.column } as Fix) : null;
+                return (
+                  <li key={i} className="check">
+                    <SeverityBadge severity={r.severity} />
+                    <div className="stack" style={{ gap: 4 }}>
+                      <h3>{r.title}</h3>
+                      <p>{r.explanation}</p>
+                      <p className="small muted">Evidence: {r.evidence}</p>
+                    </div>
+                    {fix ? (
+                      <label className="toggle">
+                        <input type="checkbox" checked={flow.fixes.some((f) => sameFix(f, fix))} onChange={() => toggle(fix)} />
+                        <span className="small">{FIX_LABEL[fix.action]}</span>
+                      </label>
+                    ) : <span />}
+                  </li>
+                );
+              })}
+            </ul>
+            {review.questions.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                <h3>Worth answering before you trust the model</h3>
+                <ul>{review.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <ErrorNote message={error} />
+      <div className="row">
+        <Button kind="primary" onClick={next} disabled={blocking || tgt.task === "regression"}>Choose a plan</Button>
+        {flow.fixes.length > 0 && <span className="muted small">{flow.fixes.length} fix{flow.fixes.length > 1 ? "es" : ""} will be applied before training.</span>}
+      </div>
+    </>
+  );
+}

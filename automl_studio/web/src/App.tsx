@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, memory } from "./api";
+import Backdrop from "./components/Backdrop";
+import type { DatasetMeta, Fix, Plan, Profile, Settings, TrialEvent } from "./types";
+import DataView from "./views/DataView";
+import CheckView from "./views/CheckView";
+import PlanView from "./views/PlanView";
+import RunView from "./views/RunView";
+import ResultsView from "./views/ResultsView";
+import ResearchView from "./views/ResearchView";
+import SettingsView from "./views/SettingsView";
+
+export type View = "data" | "check" | "plan" | "run" | "results" | "research" | "settings";
+
+export interface Flow {
+  dataset: DatasetMeta | null;
+  target: string | null;
+  profile: Profile | null;
+  fixes: Fix[];
+  goal: string;
+  arms: Plan[];
+  runId: string | null;
+}
+
+const STEPS: { id: View; label: string }[] = [
+  { id: "data", label: "Data" },
+  { id: "check", label: "Check" },
+  { id: "plan", label: "Plan" },
+  { id: "run", label: "Run" },
+  { id: "results", label: "Results" },
+];
+
+export default function App() {
+  const [view, setView] = useState<View>("data");
+  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, profile: null, fixes: [], goal: "", arms: [], runId: null });
+  const [trials, setTrials] = useState<TrialEvent[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
+
+  useEffect(() => {
+    api.get<Settings>("/api/settings").then(setSettings).catch(() => undefined);
+    const theme = memory.get("theme");
+    if (theme) document.documentElement.dataset.theme = theme;
+    const glass = memory.get("glass");
+    if (glass) document.documentElement.dataset.glass = glass;
+    // Restore from the link (#view=…&ds=…&target=…&run=…), else reopen the last dataset and target.
+    const link = new URLSearchParams(location.hash.slice(1));
+    const ds = link.get("ds") ?? memory.get("dataset");
+    const run = link.get("run");
+    if (run) update({ runId: run });
+    if (ds)
+      api.get<DatasetMeta>(`/api/datasets/${ds}`).then((meta) => {
+        const target = link.get("target") ?? memory.get("target");
+        update({ dataset: meta, target: target && meta.columns.includes(target) ? target : null });
+        const v = link.get("view") as View | null;
+        if (v) setView(v);
+      }).catch(() => memory.set("dataset", null));
+    else if (run && (link.get("view") === "results" || link.get("view") === "run")) setView(link.get("view") as View);
+    else if (link.get("view") === "research" || link.get("view") === "settings") setView(link.get("view") as View);
+  }, [update]);
+
+  useEffect(() => {
+    const link = new URLSearchParams({ view });
+    if (flow.dataset) link.set("ds", flow.dataset.id);
+    if (flow.target) link.set("target", flow.target);
+    if (flow.runId) link.set("run", flow.runId);
+    history.replaceState(null, "", `#${link}`);
+  }, [view, flow.dataset, flow.target, flow.runId]);
+
+  const done: Record<View, boolean> = {
+    data: !!(flow.dataset && flow.target),
+    check: !!flow.profile,
+    plan: flow.arms.length > 0,
+    run: !!flow.runId,
+    results: false,
+    research: false,
+    settings: false,
+  };
+  const enabled: Record<View, boolean> = {
+    data: true,
+    check: done.data,
+    plan: done.data,
+    run: !!flow.runId,
+    results: !!flow.runId,
+    research: true,
+    settings: true,
+  };
+  const metric = flow.arms[0]?.metric ?? "roc_auc";
+
+  return (
+    <>
+      <Backdrop trials={trials} better={metric === "log_loss" ? "lower" : "higher"} />
+      <div className="shell">
+        <nav className="rail glass" aria-label="Steps">
+          <div className="brand">
+            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="15" fill="var(--lagoon)" />
+              <ellipse cx="16" cy="17" rx="9" ry="6" fill="none" stroke="#e6f3f4" strokeWidth="2" />
+              <ellipse cx="16" cy="17" rx="4" ry="2.5" fill="none" stroke="#e6f3f4" strokeWidth="2" />
+            </svg>
+            AutoML Studio
+          </div>
+          <ol className="navlist">
+            {STEPS.map((s, i) => (
+              <li key={s.id}>
+                <button className="nav" aria-current={view === s.id ? "page" : undefined} data-done={done[s.id]}
+                  disabled={!enabled[s.id]} onClick={() => setView(s.id)}>
+                  <span className="step" aria-hidden="true">{done[s.id] ? "✓" : i + 1}</span>
+                  <span className="label">{s.label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="sep" />
+          <ul className="navlist">
+            <li>
+              <button className="nav" aria-current={view === "research" ? "page" : undefined} onClick={() => setView("research")}>
+                <span className="ico" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="m13 13 4.5 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                </span>
+                <span className="label">Research</span>
+              </button>
+            </li>
+            <li>
+              <button className="nav" aria-current={view === "settings" ? "page" : undefined} onClick={() => setView("settings")}>
+                <span className="ico" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3 6h9M15 6h2M3 14h2M8 14h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="13.5" cy="6" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /><circle cx="6.5" cy="14" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+                </span>
+                <span className="label">Settings</span>
+              </button>
+            </li>
+          </ul>
+          <p className="foot">
+            {settings ? `AI: ${settings.providers.find((p) => p.name === settings.provider)?.title ?? "off"}${settings.keys[settings.provider] || settings.provider === "ollama" ? "" : " (no key)"}` : ""}
+          </p>
+        </nav>
+        <main className="stage glass" id="main">
+          {view === "data" && <DataView flow={flow} update={update} next={() => setView("check")} />}
+          {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
+          {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
+            started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
+          {view === "run" && flow.runId && <RunView runId={flow.runId} onTrials={setTrials} finished={() => setView("results")} />}
+          {view === "results" && flow.runId && <ResultsView runId={flow.runId} again={() => setView("plan")} />}
+          {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")} />}
+          {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
+        </main>
+      </div>
+    </>
+  );
+}
