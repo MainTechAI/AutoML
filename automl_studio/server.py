@@ -249,6 +249,7 @@ class RunIn(BaseModel):
     fixes: list[dict] = []
     test_size: float = 0.2
     seed: int = 0
+    protocol: dict | None = None
 
 
 @app.post("/api/runs")
@@ -270,8 +271,17 @@ def create_run(body: RunIn):
     for fx in body.fixes:
         if fx.get("action") not in profiling.FIX_ACTIONS:
             raise HTTPException(400, f"unknown fix {fx.get('action')!r}")
+    protocol = None
+    if body.protocol and body.protocol.get("scheme") == "repeated_cv":
+        if len(arms) < 2:
+            raise HTTPException(400, "An experiment compares at least two plans.")
+        protocol = dict(scheme="repeated_cv", repeats=int(min(max(body.protocol.get("repeats", 3), 1), 10)),
+                        folds=int(min(max(body.protocol.get("folds", 5), 2), 10)))
+        metric = arms[0]["metric"]
+        arms = [dict(a, metric=metric) for a in arms]  # one metric for a fair comparison
     run_id = runner.start(dict(dataset_id=body.dataset_id, dataset_name=meta["name"], target=body.target, arms=arms,
-                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed))
+                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed,
+                               protocol=protocol))
     return dict(id=run_id, notes=notes)
 
 

@@ -90,6 +90,17 @@ export interface TrialEvent {
   feasible: boolean;
   source: string;
   elapsed: number;
+  split?: number;
+}
+
+export interface ExperimentResult {
+  kind: "experiment";
+  arms: { title: string; plan: Plan; metric: string; mean: number; ci: [number, number]; std: number; scores: number[] }[];
+  comparisons: (Comparison & { wins: number; losses: number })[];
+  prep_log: string[];
+  n_rows: number;
+  protocol: { repeats: number; folds: number; n_splits: number; test: string };
+  best_arm: number;
 }
 
 export interface ArmResult {
@@ -134,7 +145,7 @@ export interface RunResult {
 export interface RunInfo {
   spec: { id: string; dataset_name: string; target: string; arms: Plan[]; fixes: Fix[]; test_size: number };
   status: { state: "queued" | "running" | "done" | "failed" | "cancelled"; error?: string; started?: number };
-  result: RunResult | null;
+  result: RunResult | ExperimentResult | null;
 }
 
 export interface Paper {

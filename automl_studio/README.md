@@ -27,6 +27,13 @@ python -m automl_studio          # opens http://127.0.0.1:8765/
 
 **Comparing plans.** A run can compare up to 4 plans on the same training and test rows, for example an AI plan against the suggested preset. Each plan is tested against the first with a paired bootstrap, and p-values are Holm-corrected. The app says plainly when a difference is within chance.
 
+**Experiments.** For a reliable verdict, choose "Experiment: repeated cross-validation" when comparing.
+- Every plan is searched and tested on R × K stratified splits (default 3 × 5), all with the same metric.
+- Plans are compared with the first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows, so the plain paired t-test is overconfident; the correction widens the interval by the test/train size ratio.
+- The result shows each plan's mean with a 95% interval, every split's score, and a plain-language verdict.
+- One click trains the winner on all the data.
+- In Research, "Set up this experiment" carries the protocol's metric and design into the Plan step.
+
 ## Data connectors
 
 | Connector | What it reads | Needs |
@@ -86,6 +93,6 @@ Data lives in `AUTOML_STUDIO_HOME` (default `~/.automl_studio`): `datasets/`, `r
 **Not in this MVP:**
 - OAuth sign-in for private Google Sheets, OneDrive and warehouses, scheduled re-imports, and writing predictions back to the source (#76);
 - regression and time series;
-- running the research protocol automatically as repeated CV (#75);
+- generating the plans for each hypothesis automatically (#75; plans are chosen by hand for now);
 - editing hyperparameter ranges;
 - the PyQt GUI, which stays as it is.
