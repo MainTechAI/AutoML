@@ -1,12 +1,12 @@
 # automl_v2 runtime. Lower bounds are versions the tests have been run with.
-catboost>=1.2.7
-imbalanced-learn>=0.13
-joblib>=1.4
-lightgbm>=4.5
-numpy>=2.0
+catboost>=1.2.10
+imbalanced-learn>=0.14.2
+joblib>=1.6.0
+lightgbm>=4.7.0
+numpy>=2.5.5
 optuna>=5.1
-pandas>=2.2
-scikit-learn>=1.6
-threadpoolctl>=3.5
-xgboost>=2.1
-pytest>=8.0
+pandas>=3.1.1
+scikit-learn>=1.9.1
+threadpoolctl>=3.8.0
+xgboost>=3.4.1
+pytest>=9.2.0
