@@ -8,7 +8,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 ROOT = Path(SPECPATH).parent  # noqa: F821 (SPECPATH is set by PyInstaller)
 NAME = "AutoML Studio"
 optional = ["lightgbm", "xgboost", "catboost", "fastembed", "onnxruntime", "tokenizers", "openpyxl", "pyarrow",
-            "sqlalchemy", "anthropic", "openai", "google.genai", "keyring", "webview", "fsspec"]
+            "sqlalchemy", "anthropic", "openai", "google.genai", "keyring", "webview", "fsspec", "pystray", "PIL",
+            "psutil"]
 
 
 def have(mod):
@@ -20,7 +21,8 @@ def have(mod):
 
 
 datas = [(str(ROOT / "automl_studio" / "static"), "automl_studio/static"),
-         (str(ROOT / "automl_v2" / "portfolio.json"), "automl_v2")]
+         (str(ROOT / "automl_v2" / "portfolio.json"), "automl_v2"),
+         (str(ROOT / "desktop" / "icon.png"), "desktop")]  # the tray icon
 binaries = []
 hidden = collect_submodules("automl_studio") + collect_submodules("automl_v2") + collect_submodules("uvicorn") + [
     "imblearn", "optuna", "httpx", "multipart"]
@@ -28,6 +30,8 @@ for mod in ["optuna", "imblearn", "sklearn"] + [m for m in optional if have(m)]:
     datas += collect_data_files(mod)
     binaries += collect_dynamic_libs(mod)
     hidden.append(mod)
+if have("pystray"):
+    hidden += collect_submodules("pystray")  # the platform backend is imported by name at run time
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "desktop" / "launcher.py")],
@@ -46,5 +50,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, i
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)  # noqa: F821
 if sys.platform == "darwin":
     app = BUNDLE(coll, name=f"{NAME}.app", icon=icon, bundle_identifier="org.maintechai.automlstudio",  # noqa: F821
-                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "2.0.0",
+                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "2.0.1",
                              "LSMinimumSystemVersion": "12.0"})

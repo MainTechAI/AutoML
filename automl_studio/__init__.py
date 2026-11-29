@@ -2,4 +2,4 @@
 
 Start it with ``python -m automl_studio``. See automl_studio/README.md.
 """
-__version__ = "2.0.0"
+__version__ = "2.0.1"

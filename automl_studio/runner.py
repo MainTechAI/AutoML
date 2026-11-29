@@ -89,6 +89,57 @@ def list_runs() -> list[dict]:
     return sorted(out, key=lambda r: -r["created"])
 
 
+def active_runs() -> list[dict]:
+    """Runs this server started that are still queued or running, oldest first (for the tray icon).
+
+    ``budget`` is the planned search time in seconds: the arms' time budgets, times the number of splits in an
+    experiment. Fitting the final models and scoring them add a little on top."""
+    out = []
+    for run_id, proc in list(_PROCS.items()):
+        if not proc.is_alive():
+            continue
+        folder = run_dir(run_id)
+        st = storage.read_json(folder / "status.json", {}) or {}
+        if st.get("state") not in ("queued", "running"):
+            continue
+        spec = storage.read_json(folder / "spec.json", {}) or {}
+        proto = spec.get("protocol") or {}
+        splits = int(proto.get("repeats", 1)) * int(proto.get("folds", 1)) if proto.get("scheme") == "repeated_cv" else 1
+        budget = sum(float(a.get("time_budget") or 0) for a in spec.get("arms", [])) * splits
+        out.append(dict(id=run_id, dataset=spec.get("dataset_name"), target=spec.get("target"), state=st["state"],
+                        started=st.get("started") or spec.get("created"), budget=budget))
+    return sorted(out, key=lambda r: r["started"] or 0)
+
+
+def cancel_all() -> int:
+    """Cancel every run this server started that is still going (Quit from the tray). Returns how many."""
+    runs = active_runs()
+    workers = []  # parallel trials run in worker processes of the run process: stop them too
+    try:
+        import psutil
+        for r in runs:
+            try:
+                workers += psutil.Process(_PROCS[r["id"]].pid).children(recursive=True)
+            except psutil.Error:
+                pass
+    except ImportError:
+        pass
+    for r in runs:
+        cancel(r["id"])
+    for r in runs:
+        proc = _PROCS.get(r["id"])
+        if proc is not None:
+            proc.join(timeout=5)
+            if proc.is_alive():
+                proc.kill()
+    for w in workers:
+        try:
+            w.kill()
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    return len(runs)
+
+
 def read_events(run_id: str, offset: int = 0) -> tuple[list[dict], int]:
     path = run_dir(run_id) / "events.jsonl"
     if not path.exists():

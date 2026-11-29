@@ -53,6 +53,12 @@ function save(c: Connection | null) {
 let connection = readConnection();
 let demo = false;
 
+// Heartbeat: tells the studio that this page is open, so its tray icon can show "connected". No data, errors ignored.
+setInterval(() => {
+  if (demo || !connection) return;
+  fetch(`${connection.base}/api/ping`, { headers: { "x-studio-token": connection.token } }).catch(() => undefined);
+}, 20_000);
+
 export const mode = () => (demo ? "demo" : connection ? (HOSTED ? "hosted" : "local") : "none");
 
 /** Pair with a local studio from a pasted link (the one `--hosted` prints). Returns an error message or null. */

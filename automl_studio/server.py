@@ -65,10 +65,23 @@ async def guard(request: Request, call_next):
     if request.url.path.startswith("/api/") and not secrets.compare_digest(token or "", TOKEN):
         response = JSONResponse({"detail": "missing or wrong studio token; reload the page"}, status_code=401)
     else:
+        if request.url.path.startswith("/api/"):
+            LAST_SEEN["online" if hosted else "local"] = time.time()
         response = await call_next(request)
     if hosted:
         response.headers.update(_cors_headers(origin))
     return response
+
+
+# When an interface last called the API with the right token: "local" is the studio's own page (window or browser),
+# "online" the hosted interface. Pages send /api/ping every 20 s while open, so the tray can say who is connected.
+LAST_SEEN: dict[str, float] = {"local": 0.0, "online": 0.0}
+CONNECTED_WITHIN = 90.0  # browsers slow timers in background tabs to about once a minute
+
+
+def connected() -> dict[str, bool]:
+    now = time.time()
+    return {kind: now - t < CONNECTED_WITHIN for kind, t in LAST_SEEN.items()}
 
 
 def hosted_link(port: int, origin: str = DEFAULT_HOSTED_ORIGIN) -> str:
@@ -104,6 +117,12 @@ def _provider(name: str | None = None):
 
 
 # ----------------------------------------------------------------------------- datasets
+@app.get("/api/ping")
+def ping():
+    """Heartbeat of an open page (see LAST_SEEN)."""
+    return dict(ok=True)
+
+
 @app.get("/api/health")
 def health():
     return dict(ok=True, version=__version__, models=presets.available_models())

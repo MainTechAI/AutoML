@@ -8,9 +8,14 @@ Nothing changes about where data lives: the server listens on 127.0.0.1 only, da
 The window uses the system web view (Edge WebView2 on Windows, WebKit on macOS); without pywebview the default
 browser opens instead.
 
+A tray icon (``automl_studio/tray.py``) shows whether an interface is connected, the runs in progress and CPU,
+RAM and GPU use, and quits the app. Closing the window quits too, unless runs are in progress: then the window
+hides and the runs go on, and the tray icon says so.
+
 ``--self-test`` starts the server without a window, imports a small table, runs a 10-second search in a
-separate process and checks the result. The installer builds run it on every platform, so a packaged app that
-cannot train a model is never published.
+separate process and checks the result; packaged builds also check that the tray and (on Windows) the native
+window can load. The installer builds run it on every platform, so a packaged app that cannot train a model is
+never published.
 """
 from __future__ import annotations
 
@@ -21,6 +26,7 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 
 def _log_to_file() -> None:
@@ -31,6 +37,27 @@ def _log_to_file() -> None:
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         logging.getLogger(name).handlers = []
         logging.getLogger(name).propagate = True
+
+
+def unblock_bundled_dlls() -> int:
+    """Windows marks every file unzipped from a downloaded archive as coming from the internet ("Mark of the Web",
+    a Zone.Identifier stream). .NET Framework refuses to load marked assemblies, so pythonnet, and with it the
+    native window, fails ("Failed to resolve Python.Runtime.Loader.Initialize"). Remove the mark from the app's own
+    .NET DLLs; it is what "Unblock" in the file's properties does. Returns how many were unblocked."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return 0
+    root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    n = 0
+    for sub in ("pythonnet", "clr_loader", "webview"):
+        for dll in (root / sub).rglob("*.dll"):
+            try:
+                os.remove(f"{dll}:Zone.Identifier")
+                n += 1
+            except OSError:  # not marked, or a read-only folder (then the browser fallback still works)
+                pass
+    if n:
+        logging.getLogger(__name__).warning("unblocked %d downloaded DLLs of the native window", n)
+    return n
 
 
 def start_server(port: int = 0):
@@ -93,15 +120,96 @@ def self_test(url: str) -> int:
             _say(f"self-test FAILED: {state} {st['status'].get('error')}")
             return 1
         auc = st["result"]["arms"][0]["metrics"]["roc_auc"]
-        _say(f"self-test passed: run finished, test ROC AUC {auc:.3f}")
-        return 0 if auc > 0.7 else 1
+        _say(f"run finished, test ROC AUC {auc:.3f}")
+        if auc <= 0.7:
+            _say("self-test FAILED: the score is too low")
+            return 1
+    if getattr(sys, "frozen", False):  # the packaged app must also have its tray and native window
+        try:
+            _check_desktop_parts()
+        except Exception as e:  # noqa: BLE001
+            _say(f"self-test FAILED: {type(e).__name__}: {e}")
+            return 1
+    _say("self-test passed")
+    return 0
 
 
-def _in_browser(url: str) -> int:
+def _check_desktop_parts() -> None:
+    from . import tray
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        _say("tray: not checked (no display)")
+    else:
+        _say(tray.check())
+    if sys.platform == "win32":
+        n = unblock_bundled_dlls()
+        import webview.platforms.winforms  # noqa: F401 - loads pythonnet and WebView2: what a window needs
+        _say(f"native window: ok ({n} downloaded DLLs unblocked)")
+
+
+def _in_browser(url: str, online_link: str) -> int:
+    """No native window: open the browser, and keep running until Quit in the tray (or Ctrl+C)."""
+    from . import __version__, tray
     print(f"AutoML Studio is running at {url}  (press Ctrl+C to stop)", flush=True)
+    quit_event = threading.Event()
+    tray.start(url, online_link, __version__, quit=quit_event.set)
     webbrowser.open(url)
-    while True:
-        time.sleep(3600)
+    while not quit_event.wait(1.0):
+        pass
+    from . import runner
+    runner.cancel_all()
+    return 0
+
+
+def _in_window(webview, url: str, online_link: str, debug: bool) -> int:
+    """The studio in a native window, with the tray icon. Closing the window while runs are in progress hides it
+    instead, so the runs go on; Quit in the tray ends everything."""
+    from . import __version__, runner, storage, tray
+    webview.settings["ALLOW_DOWNLOADS"] = True                  # model files and prediction scripts
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # papers, docs, GitHub
+    window = webview.create_window("AutoML Studio", url, width=1380, height=920, min_size=(960, 640),
+                                   text_select=True)
+    state = dict(quitting=False, tray=None)
+
+    def show():
+        window.show()
+        try:
+            window.restore()
+        except Exception:  # noqa: BLE001 - not minimised
+            pass
+
+    def quit_app():
+        state["quitting"] = True
+        window.destroy()
+
+    def on_closing():
+        icon = state["tray"]
+        n = len(runner.active_runs())
+        if state["quitting"] or icon is None or n == 0:
+            return True                                          # close the window, and with it the app
+        threading.Timer(0.05, window.hide).start()               # not from inside the event: the GUI waits on it
+        icon.window_open = False
+        verb = "runs are" if n != 1 else "run is"
+        icon.notify(f"{n} {verb} still in progress, so AutoML Studio keeps running here. Quit it from this icon.")
+        return False
+
+    window.events.closing += on_closing
+
+    def started():
+        state["tray"] = tray.start(url, online_link, __version__, show=show, quit=quit_app)
+
+    if sys.platform == "darwin":
+        started()  # pystray joins the Cocoa loop that webview.start runs on this thread
+    webview.start(func=None if sys.platform == "darwin" else started, debug=debug,
+                  private_mode=False,                            # keep theme and layout preferences
+                  storage_path=str(storage.home() / "webview"),
+                  gui="edgechromium" if sys.platform == "win32" else None)  # WebView2, never old IE
+    if state["tray"] is not None and state["tray"].icon is not None:
+        try:
+            state["tray"].icon.stop()  # the window closed: take the icon away too, no dead icon left behind
+        except Exception:  # noqa: BLE001 - already stopped by Quit
+            pass
+    runner.cancel_all()  # runs are child processes of this app; never leave them orphaned
+    return 0
 
 
 def main(argv=None) -> int:
@@ -117,24 +225,20 @@ def main(argv=None) -> int:
     try:
         if args.self_test:
             return self_test(url)
+        from . import server
+        online_link = server.hosted_link(int(url.rstrip("/").rsplit(":", 1)[1]))
+        unblock_bundled_dlls()
         try:
             import webview
         except ImportError:
             webview = None
         if webview is None or args.browser:
-            return _in_browser(url)
-        from . import storage
-        webview.settings["ALLOW_DOWNLOADS"] = True                  # model files and prediction scripts
-        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # papers, docs, GitHub
-        webview.create_window("AutoML Studio", url, width=1380, height=920, min_size=(960, 640), text_select=True)
+            return _in_browser(url, online_link)
         try:
-            webview.start(debug=args.debug, private_mode=False,      # keep theme and layout preferences
-                          storage_path=str(storage.home() / "webview"),
-                          gui="edgechromium" if sys.platform == "win32" else None)  # WebView2, never old IE
+            return _in_window(webview, url, online_link, args.debug)
         except Exception:  # noqa: BLE001 - no usable web view (e.g. WebView2 missing): use the browser
             logging.getLogger(__name__).exception("no native window; opening the browser")
-            return _in_browser(url)
-        return 0
+            return _in_browser(url, online_link)
     except KeyboardInterrupt:
         return 0
     finally:
