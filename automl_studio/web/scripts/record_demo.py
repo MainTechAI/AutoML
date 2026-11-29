@@ -58,9 +58,16 @@ def main(csv_path: str, target: str, budget: int = 60):
         e["t"] = round(e["t"] - t0, 2)  # seconds from the start; the demo replays them
     fx["events"] = events
     fx["runs"] = c.get("/api/runs").json()
+    fx = _without(fx, "pid")  # nothing about the recording machine
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(fx, separators=(",", ":")), encoding="utf-8")
     print(f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB, {len(events)} events)")
+
+
+def _without(o, key):
+    if isinstance(o, dict):
+        return {k: _without(v, key) for k, v in o.items() if k != key}
+    return [_without(v, key) for v in o] if isinstance(o, list) else o
 
 
 if __name__ == "__main__":
