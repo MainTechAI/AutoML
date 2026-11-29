@@ -59,8 +59,9 @@ export default function ConnectView({ connected }: { connected: () => void }) {
         <div className="spread">
           <div>
             <h2>Just looking?</h2>
-            <p className="muted">Click through a recorded session: a churn table with a leaking column, the data checks,
-              two plans compared on the same test rows, and the results. Nothing is uploaded; AI features need the installed app.</p>
+            <p className="muted">Click through a real run, recorded on a synthetic churn table (made-up customers, with a leaking
+              column): the data checks, two plans compared on the same test rows, and the results. Nothing is uploaded; model
+              downloads and AI features need the installed app.</p>
           </div>
           <Button onClick={() => { startDemo(); connected(); }}>Try the demo</Button>
         </div>

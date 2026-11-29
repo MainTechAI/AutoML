@@ -164,7 +164,7 @@ function Studio({ leave }: { leave: () => void }) {
           {HOSTED && (
             <div className={`notice ${mode() === "demo" ? "info" : ""} hosted-bar small`}>
               <span>{mode() === "demo"
-                ? "Demo: a recorded session on a sample table. Uploads and AI features need AutoML Studio on your computer."
+                ? "Demo: a real run, recorded on a synthetic table of made-up customers. Uploads, model downloads and AI features need AutoML Studio on your computer."
                 : `Connected to AutoML Studio on this computer. Your data stays there.`}</span>
               <button className="btn quiet" onClick={leave}>{mode() === "demo" ? "Connect my own" : "Disconnect"}</button>
             </div>
