@@ -20,6 +20,7 @@ What changed vs. ``auto_ml/auto.py`` and why:
 from __future__ import annotations
 
 import io
+import json
 import os
 import threading
 import time
@@ -271,7 +272,7 @@ class AutoMLClassifier:
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
                  memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
-                 stacking: bool = True,
+                 stacking: bool = True, portfolio: str | list = "learned",
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
@@ -287,7 +288,7 @@ class AutoMLClassifier:
         self.random_state, self.n_jobs, self.verbose = random_state, n_jobs, verbose
         self.memory_limit_bytes = memory_limit_bytes
         self.callback = callback  # called with each TrialRecord, e.g. to stream progress to a UI
-        self.n_parallel, self.stacking = n_parallel, stacking
+        self.n_parallel, self.stacking, self.portfolio = n_parallel, stacking, portfolio
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -375,8 +376,8 @@ class AutoMLClassifier:
             release_memory()
 
     # ------------------------------------------------------------------ public API
-    def fit(self, X, y, cat_features=None):
-        t_start = time.perf_counter()
+    def _prepare(self, X, y, cat_features):
+        """Shared by fit() and evaluate_config(): frame, labels, column types, context, registry and folds."""
         self.memory_budget_ = self.memory_limit_bytes or available_memory_bytes() // 4
         self.raw_row_ = X.iloc[:1] if isinstance(X, pd.DataFrame) else np.asarray(X)[:1]
         X, self.feature_names_in_, cat_features = self._to_frame(X, cat_features)
@@ -410,6 +411,12 @@ class AutoMLClassifier:
         k = int(min(self.n_folds, max(2, min_class)))
         folds = list(StratifiedKFold(k, shuffle=True, random_state=self.random_state).split(X, y))
         self.records_: list[TrialRecord] = []
+        self.hard_deadline_ = float("inf")
+        return X, y, folds
+
+    def fit(self, X, y, cat_features=None):
+        t_start = time.perf_counter()
+        X, y, folds = self._prepare(X, y, cat_features)
         self.stack_records_: list[TrialRecord] = []
         names = list(self.registry_)
         lock = threading.Lock()
@@ -463,9 +470,8 @@ class AutoMLClassifier:
             seed=self.random_state, multivariate=True, group=True, n_startup_trials=10,
             constant_liar=self.parallel_ > 1)
         self.study_ = optuna.create_study(direction="maximize", sampler=sampler)
-        for name in names:  # zero-shot portfolio first
-            for p in self.registry_[name].portfolio:
-                self.study_.enqueue_trial({"model": name}, user_attrs={"fixed_params": p, "source": "portfolio"})
+        for name, p in self._portfolio(names):  # zero-shot portfolio first
+            self.study_.enqueue_trial({"model": name}, user_attrs={"fixed_params": p, "source": "portfolio"})
         for cfg in self.warm_start:  # e.g. meta-learned configs from similar OpenML datasets
             if cfg.get("model") in self.registry_:
                 self.study_.enqueue_trial({"model": cfg["model"]},
@@ -521,6 +527,21 @@ class AutoMLClassifier:
         self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.cat_,
                                           [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,
                                           self.threshold_)
+
+    def _portfolio(self, names):
+        """Configurations evaluated before TPE starts, best first.
+
+        "learned": the portfolio selected across many OpenML datasets (automl_v2/portfolio.json, built by
+        benchmarks/portfolio); "defaults": each family's library defaults; or an explicit list of
+        {"model", "params"} dicts.
+        """
+        choice = self.portfolio
+        if choice == "learned":
+            path = os.path.join(os.path.dirname(__file__), "portfolio.json")
+            choice = json.load(open(path))["portfolio"] if os.path.exists(path) else "defaults"
+        if choice == "defaults":
+            return [(n, p) for n in names for p in self.registry_[n].portfolio]
+        return [(c["model"], dict(c.get("params", {}))) for c in choice if c.get("model") in self.registry_]
 
     def _stack(self, X, y, folds, max_bases: int = 10):
         """Level-2 models on the best trials' out-of-fold predictions, cross-fitted on the same folds.
@@ -612,3 +633,19 @@ class AutoMLClassifier:
             if os.path.exists(tmp):
                 os.remove(tmp)
         return path
+
+
+def evaluate_config(X, y, model: str, params: dict | None = None, metric: str = "roc_auc", n_folds: int = 3,
+                    cat_features=None, random_state: int = 0, n_jobs: int = 1) -> dict:
+    """Cross-validated score of one configuration with the search's own leak-free pipeline and folds.
+
+    Used to build the learned portfolio (benchmarks/portfolio); returns
+    {"score": greater-is-better OOF score, "fit_seconds", "size_bytes", "oof"}.
+    """
+    clf = AutoMLClassifier(models=[model], metric=metric, n_folds=n_folds, random_state=random_state,
+                           n_jobs=n_jobs, n_parallel=1, stacking=False, memory_limit_bytes=1 << 62)
+    X, y, folds = clf._prepare(X, y, cat_features)
+    if model not in clf.registry_:
+        raise ValueError(f"{model} is not available or not applicable to this data")
+    rec = clf._evaluate(model, dict(params or {}), X, y, folds, 0, "eval")
+    return dict(score=rec.score, fit_seconds=rec.fit_seconds, size_bytes=rec.size_bytes, oof=rec.oof)

@@ -1,0 +1,702 @@
+[
+ {
+  "did": 923,
+  "name": "visualizing_soil",
+  "rows": 8641,
+  "features": 5,
+  "classes": 2
+ },
+ {
+  "did": 186,
+  "name": "braziltourism",
+  "rows": 412,
+  "features": 9,
+  "classes": 7
+ },
+ {
+  "did": 1116,
+  "name": "musk",
+  "rows": 6598,
+  "features": 168,
+  "classes": 2
+ },
+ {
+  "did": 884,
+  "name": "fri_c0_500_5",
+  "rows": 500,
+  "features": 6,
+  "classes": 2
+ },
+ {
+  "did": 831,
+  "name": "autoMpg",
+  "rows": 398,
+  "features": 8,
+  "classes": 2
+ },
+ {
+  "did": 40496,
+  "name": "LED-display-domain-7digit",
+  "rows": 500,
+  "features": 8,
+  "classes": 10
+ },
+ {
+  "did": 981,
+  "name": "kdd_internet_usage",
+  "rows": 10108,
+  "features": 69,
+  "classes": 2
+ },
+ {
+  "did": 807,
+  "name": "kin8nm",
+  "rows": 8192,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 16,
+  "name": "mfeat-karhunen",
+  "rows": 2000,
+  "features": 65,
+  "classes": 10
+ },
+ {
+  "did": 1467,
+  "name": "climate-model-simulation-crashes",
+  "rows": 540,
+  "features": 21,
+  "classes": 2
+ },
+ {
+  "did": 381,
+  "name": "ipums_la_98-small",
+  "rows": 7485,
+  "features": 61,
+  "classes": 7
+ },
+ {
+  "did": 795,
+  "name": "disclosure_x_tampered",
+  "rows": 662,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 855,
+  "name": "fri_c4_500_10",
+  "rows": 500,
+  "features": 11,
+  "classes": 2
+ },
+ {
+  "did": 764,
+  "name": "analcatdata_apnea3",
+  "rows": 450,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 40499,
+  "name": "texture",
+  "rows": 5500,
+  "features": 41,
+  "classes": 11
+ },
+ {
+  "did": 23381,
+  "name": "dresses-sales",
+  "rows": 500,
+  "features": 13,
+  "classes": 2
+ },
+ {
+  "did": 833,
+  "name": "bank32nh",
+  "rows": 8192,
+  "features": 33,
+  "classes": 2
+ },
+ {
+  "did": 28,
+  "name": "optdigits",
+  "rows": 5620,
+  "features": 65,
+  "classes": 10
+ },
+ {
+  "did": 841,
+  "name": "stock",
+  "rows": 950,
+  "features": 10,
+  "classes": 2
+ },
+ {
+  "did": 307,
+  "name": "vowel",
+  "rows": 990,
+  "features": 13,
+  "classes": 11
+ },
+ {
+  "did": 949,
+  "name": "arsenic-female-bladder",
+  "rows": 559,
+  "features": 5,
+  "classes": 2
+ },
+ {
+  "did": 802,
+  "name": "pbcseq",
+  "rows": 1945,
+  "features": 19,
+  "classes": 2
+ },
+ {
+  "did": 930,
+  "name": "colleges_usnews",
+  "rows": 1302,
+  "features": 34,
+  "classes": 2
+ },
+ {
+  "did": 940,
+  "name": "water-treatment",
+  "rows": 527,
+  "features": 37,
+  "classes": 2
+ },
+ {
+  "did": 838,
+  "name": "fri_c4_500_25",
+  "rows": 500,
+  "features": 26,
+  "classes": 2
+ },
+ {
+  "did": 37,
+  "name": "diabetes",
+  "rows": 768,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 904,
+  "name": "fri_c0_1000_50",
+  "rows": 1000,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 32,
+  "name": "pendigits",
+  "rows": 10992,
+  "features": 17,
+  "classes": 10
+ },
+ {
+  "did": 1459,
+  "name": "artificial-characters",
+  "rows": 10218,
+  "features": 8,
+  "classes": 10
+ },
+ {
+  "did": 1048,
+  "name": "jEdit_4.2_4.3",
+  "rows": 369,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 20,
+  "name": "mfeat-pixel",
+  "rows": 2000,
+  "features": 241,
+  "classes": 10
+ },
+ {
+  "did": 470,
+  "name": "profb",
+  "rows": 672,
+  "features": 10,
+  "classes": 2
+ },
+ {
+  "did": 888,
+  "name": "fri_c0_500_50",
+  "rows": 500,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 993,
+  "name": "kdd_ipums_la_97-small",
+  "rows": 7019,
+  "features": 61,
+  "classes": 2
+ },
+ {
+  "did": 813,
+  "name": "fri_c3_1000_5",
+  "rows": 1000,
+  "features": 6,
+  "classes": 2
+ },
+ {
+  "did": 849,
+  "name": "fri_c0_1000_25",
+  "rows": 1000,
+  "features": 26,
+  "classes": 2
+ },
+ {
+  "did": 151,
+  "name": "electricity",
+  "rows": 45312,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 798,
+  "name": "cholesterol",
+  "rows": 303,
+  "features": 14,
+  "classes": 2
+ },
+ {
+  "did": 1112,
+  "name": "KDDCup09_churn",
+  "rows": 50000,
+  "features": 231,
+  "classes": 2
+ },
+ {
+  "did": 920,
+  "name": "fri_c2_500_50",
+  "rows": 500,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 724,
+  "name": "analcatdata_vineyard",
+  "rows": 468,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 912,
+  "name": "fri_c2_1000_5",
+  "rows": 1000,
+  "features": 6,
+  "classes": 2
+ },
+ {
+  "did": 766,
+  "name": "fri_c1_500_50",
+  "rows": 500,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 46,
+  "name": "splice",
+  "rows": 3190,
+  "features": 61,
+  "classes": 3
+ },
+ {
+  "did": 837,
+  "name": "fri_c1_1000_50",
+  "rows": 1000,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 765,
+  "name": "analcatdata_apnea2",
+  "rows": 475,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 43,
+  "name": "haberman",
+  "rows": 306,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 1479,
+  "name": "hill-valley",
+  "rows": 1212,
+  "features": 101,
+  "classes": 2
+ },
+ {
+  "did": 316,
+  "name": "yeast_ml8",
+  "rows": 2417,
+  "features": 117,
+  "classes": 2
+ },
+ {
+  "did": 1510,
+  "name": "wdbc",
+  "rows": 569,
+  "features": 31,
+  "classes": 2
+ },
+ {
+  "did": 15,
+  "name": "breast-w",
+  "rows": 699,
+  "features": 10,
+  "classes": 2
+ },
+ {
+  "did": 727,
+  "name": "2dplanes",
+  "rows": 40768,
+  "features": 11,
+  "classes": 2
+ },
+ {
+  "did": 925,
+  "name": "visualizing_galaxy",
+  "rows": 323,
+  "features": 5,
+  "classes": 2
+ },
+ {
+  "did": 333,
+  "name": "monks-problems-1",
+  "rows": 556,
+  "features": 7,
+  "classes": 2
+ },
+ {
+  "did": 805,
+  "name": "fri_c4_500_50",
+  "rows": 500,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 375,
+  "name": "JapaneseVowels",
+  "rows": 9961,
+  "features": 15,
+  "classes": 9
+ },
+ {
+  "did": 475,
+  "name": "analcatdata_germangss",
+  "rows": 400,
+  "features": 6,
+  "classes": 4
+ },
+ {
+  "did": 50,
+  "name": "tic-tac-toe",
+  "rows": 958,
+  "features": 10,
+  "classes": 2
+ },
+ {
+  "did": 460,
+  "name": "analcatdata_reviewer",
+  "rows": 379,
+  "features": 8,
+  "classes": 4
+ },
+ {
+  "did": 845,
+  "name": "fri_c0_1000_10",
+  "rows": 1000,
+  "features": 11,
+  "classes": 2
+ },
+ {
+  "did": 723,
+  "name": "fri_c4_1000_25",
+  "rows": 1000,
+  "features": 26,
+  "classes": 2
+ },
+ {
+  "did": 22,
+  "name": "mfeat-zernike",
+  "rows": 2000,
+  "features": 48,
+  "classes": 10
+ },
+ {
+  "did": 279,
+  "name": "meta_stream_intervals.arff",
+  "rows": 45164,
+  "features": 75,
+  "classes": 11
+ },
+ {
+  "did": 886,
+  "name": "no2",
+  "rows": 500,
+  "features": 8,
+  "classes": 2
+ },
+ {
+  "did": 29,
+  "name": "credit-approval",
+  "rows": 690,
+  "features": 16,
+  "classes": 2
+ },
+ {
+  "did": 737,
+  "name": "space_ga",
+  "rows": 3107,
+  "features": 7,
+  "classes": 2
+ },
+ {
+  "did": 853,
+  "name": "boston",
+  "rows": 506,
+  "features": 14,
+  "classes": 2
+ },
+ {
+  "did": 57,
+  "name": "hypothyroid",
+  "rows": 3772,
+  "features": 30,
+  "classes": 4
+ },
+ {
+  "did": 119,
+  "name": "BNG(cmc,nominal,55296)",
+  "rows": 55296,
+  "features": 10,
+  "classes": 3
+ },
+ {
+  "did": 469,
+  "name": "analcatdata_dmft",
+  "rows": 797,
+  "features": 5,
+  "classes": 6
+ },
+ {
+  "did": 466,
+  "name": "schizo",
+  "rows": 340,
+  "features": 15,
+  "classes": 2
+ },
+ {
+  "did": 717,
+  "name": "rmftsa_ladata",
+  "rows": 508,
+  "features": 11,
+  "classes": 2
+ },
+ {
+  "did": 1069,
+  "name": "pc2",
+  "rows": 5589,
+  "features": 37,
+  "classes": 2
+ },
+ {
+  "did": 38,
+  "name": "sick",
+  "rows": 3772,
+  "features": 30,
+  "classes": 2
+ },
+ {
+  "did": 860,
+  "name": "vinnie",
+  "rows": 380,
+  "features": 3,
+  "classes": 2
+ },
+ {
+  "did": 847,
+  "name": "wind",
+  "rows": 6574,
+  "features": 15,
+  "classes": 2
+ },
+ {
+  "did": 378,
+  "name": "ipums_la_99-small",
+  "rows": 8844,
+  "features": 61,
+  "classes": 7
+ },
+ {
+  "did": 926,
+  "name": "fri_c0_500_25",
+  "rows": 500,
+  "features": 26,
+  "classes": 2
+ },
+ {
+  "did": 357,
+  "name": "vehicle_sensIT",
+  "rows": 98528,
+  "features": 101,
+  "classes": 2
+ },
+ {
+  "did": 797,
+  "name": "fri_c4_1000_50",
+  "rows": 1000,
+  "features": 51,
+  "classes": 2
+ },
+ {
+  "did": 947,
+  "name": "arsenic-male-bladder",
+  "rows": 559,
+  "features": 5,
+  "classes": 2
+ },
+ {
+  "did": 725,
+  "name": "bank8FM",
+  "rows": 8192,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 720,
+  "name": "abalone",
+  "rows": 4177,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 749,
+  "name": "fri_c3_500_5",
+  "rows": 500,
+  "features": 6,
+  "classes": 2
+ },
+ {
+  "did": 839,
+  "name": "kdd_el_nino-small",
+  "rows": 782,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 774,
+  "name": "disclosure_x_bias",
+  "rows": 662,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 728,
+  "name": "analcatdata_supreme",
+  "rows": 4052,
+  "features": 8,
+  "classes": 2
+ },
+ {
+  "did": 30,
+  "name": "page-blocks",
+  "rows": 5473,
+  "features": 11,
+  "classes": 5
+ },
+ {
+  "did": 56,
+  "name": "vote",
+  "rows": 435,
+  "features": 17,
+  "classes": 2
+ },
+ {
+  "did": 824,
+  "name": "fri_c1_500_10",
+  "rows": 500,
+  "features": 11,
+  "classes": 2
+ },
+ {
+  "did": 735,
+  "name": "cpu_small",
+  "rows": 8192,
+  "features": 13,
+  "classes": 2
+ },
+ {
+  "did": 39,
+  "name": "ecoli",
+  "rows": 336,
+  "features": 8,
+  "classes": 8
+ },
+ {
+  "did": 334,
+  "name": "monks-problems-2",
+  "rows": 601,
+  "features": 7,
+  "classes": 2
+ },
+ {
+  "did": 909,
+  "name": "chscase_census2",
+  "rows": 400,
+  "features": 8,
+  "classes": 2
+ },
+ {
+  "did": 819,
+  "name": "delta_elevators",
+  "rows": 9517,
+  "features": 7,
+  "classes": 2
+ },
+ {
+  "did": 843,
+  "name": "house_8L",
+  "rows": 22784,
+  "features": 9,
+  "classes": 2
+ },
+ {
+  "did": 767,
+  "name": "analcatdata_apnea1",
+  "rows": 475,
+  "features": 4,
+  "classes": 2
+ },
+ {
+  "did": 474,
+  "name": "analcatdata_marketing",
+  "rows": 364,
+  "features": 33,
+  "classes": 6
+ },
+ {
+  "did": 734,
+  "name": "ailerons",
+  "rows": 13750,
+  "features": 41,
+  "classes": 2
+ },
+ {
+  "did": 11,
+  "name": "balance-scale",
+  "rows": 625,
+  "features": 5,
+  "classes": 3
+ }
+]

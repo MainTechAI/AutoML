@@ -165,3 +165,24 @@ def test_time_budget_is_respected_by_slow_models():
     assert time.perf_counter() - t0 < 15 * 1.6  # trials stop at the deadline instead of overrunning it
     assert clf.records_
 
+def test_evaluate_config_scores_one_configuration():
+    from automl_v2 import evaluate_config
+    X, y = load_breast_cancer(return_X_y=True, as_frame=True)
+    r = evaluate_config(X, y, "logreg", {"C": 0.5}, metric="roc_auc", n_folds=3)
+    assert 0.9 < r["score"] <= 1 and r["fit_seconds"] > 0 and r["oof"].shape == (len(y), 2)
+    with pytest.raises(ValueError):
+        evaluate_config(X, y, "no_such_model")
+
+
+def test_portfolio_option_controls_the_first_trials():
+    X, y = load_breast_cancer(return_X_y=True)
+    custom = [dict(model="logreg", params={"C": 0.1}), dict(model="hist_gb", params={"max_iter": 50})]
+    clf = AutoMLClassifier(time_budget=8, n_folds=3, models=["logreg", "hist_gb"], portfolio=custom,
+                           stacking=False, random_state=0).fit(X, y)
+    first = sorted(clf.records_, key=lambda r: r.number)[:2]
+    assert [(r.model, r.params, r.source) for r in first] == [("logreg", {"C": 0.1}, "portfolio"),
+                                                              ("hist_gb", {"max_iter": 50}, "portfolio")]
+    defaults = AutoMLClassifier(time_budget=5, n_folds=3, models=["logreg"], portfolio="defaults",
+                                stacking=False).fit(X, y)
+    assert sorted(defaults.records_, key=lambda r: r.number)[0].params == {}
+

@@ -62,7 +62,8 @@ def joblib_size(obj) -> int:
 # Each returns (predict_proba(DataFrame) -> ndarray, classes in column order, saved bytes, info dict)
 def run_automl_v2(Xtr, ytr, budget, metric, n_jobs, seed, work):
     from automl_v2 import AutoMLClassifier
-    clf = AutoMLClassifier(time_budget=budget, metric=metric, n_jobs=n_jobs, random_state=seed)
+    extra = json.loads(os.environ.get("AUTOML_V2_KWARGS", "{}"))  # ablations, e.g. {"stacking": false}
+    clf = AutoMLClassifier(time_budget=budget, metric=metric, n_jobs=n_jobs, random_state=seed, **extra)
     clf.fit(Xtr, ytr)
     path = clf.save(work / "model.joblib")
     lb = clf.leaderboard_
