@@ -32,6 +32,9 @@
   --focus: 0 0 0 3px rgba(79, 70, 200, 0.45);
 
   --chart-surface: #f4fafb;
+  /* model families: dataviz reference palette, triples validated all-pairs on both surfaces */
+  --fam-blue: #257de0; --fam-orange: #f47230; --fam-aqua: #00b894; --fam-yellow: #f2a600;
+  --fam-magenta: #ee7fac; --fam-green: #008a17; --fam-violet: #6a4ce2; --fam-red: #ec4647;
   --series: #4f46c8;
   --series-soft: rgba(79, 70, 200, 0.18);
 
@@ -69,6 +72,8 @@
     --hairline: rgba(200, 240, 240, 0.12);
     --shadow: 0 1px 0 rgba(200, 255, 255, 0.12) inset, 0 30px 70px -30px rgba(0, 0, 0, 0.7);
     --chart-surface: #10252b;
+    --fam-blue: #338ced; --fam-orange: #e76624; --fam-aqua: #00a888; --fam-yellow: #d28e05;
+    --fam-magenta: #e24d8b; --fam-green: #0aac23; --fam-violet: #9887ef; --fam-red: #eb6263;
     --series: #a7a2ff;
     --series-soft: rgba(167, 162, 255, 0.22);
     color-scheme: dark;
@@ -97,6 +102,8 @@
   --hairline: rgba(200, 240, 240, 0.12);
   --shadow: 0 1px 0 rgba(200, 255, 255, 0.12) inset, 0 30px 70px -30px rgba(0, 0, 0, 0.7);
   --chart-surface: #10252b;
+  --fam-blue: #338ced; --fam-orange: #e76624; --fam-aqua: #00a888; --fam-yellow: #d28e05;
+  --fam-magenta: #e24d8b; --fam-green: #0aac23; --fam-violet: #9887ef; --fam-red: #eb6263;
   --series: #a7a2ff;
   --series-soft: rgba(167, 162, 255, 0.22);
   color-scheme: dark;
@@ -328,3 +335,12 @@ table.data.review { width: 100%; }
 table.data.review td.wrap { white-space: normal; max-width: none; min-width: 200px; }
 table.data.review td { max-width: none; }
 table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8px; }
+
+/* chart legend entries that highlight their family on hover or focus */
+.legend .legend-item { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit;
+  font: inherit; padding: 2px 6px; border-radius: 999px; cursor: default; white-space: nowrap; }
+.chart .legend svg, .families svg { width: auto; height: auto; flex: none; }
+.legend .legend-item:hover, .legend .legend-item:focus-visible { background: var(--iris-soft); }
+.legend .legend-item .muted { font-variant-numeric: tabular-nums; }
+.families { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.families > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

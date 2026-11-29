@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import type { TrialEvent } from "../types";
+import { family, Marker, sortFamilies, Swatch } from "./families";
 import { fmtMetric, METRIC_NAMES } from "./ui";
 
-// One series hue (--series), thin marks, recessive grid, hover tooltips on every mark. Text uses text tokens.
+// Thin marks, recessive grid, hover tooltips on every mark. Text uses text tokens. Trials are coloured and
+// shaped by model family (families.tsx); single-series charts use --series.
 
 interface Tip {
   x: number;
@@ -33,6 +35,7 @@ function ticks(lo: number, hi: number, n = 4): number[] {
 export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; metric: string; budget: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const { tip, setTip } = useTip();
+  const [focus, setFocus] = useState<string | null>(null);
   const W = 720, H = 260, L = 52, R = 16, T = 14, B = 34;
   const lower = metric === "log_loss";
   const data = trials.filter((t) => Number.isFinite(t.score));
@@ -60,6 +63,10 @@ export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; m
     return { x, y, best, yt: ticks(lo, hi), xt: ticks(0, xmax) };
   }, [data, budget, lower]);
 
+  const families = sortFamilies(data.map((d) => d.model));
+  const counts: Record<string, number> = {};
+  data.forEach((d) => { counts[d.model] = (counts[d.model] ?? 0) + 1; });
+
   const place = (e: React.MouseEvent, text: string) => {
     const box = ref.current!.getBoundingClientRect();
     setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text });
@@ -77,22 +84,26 @@ export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; m
         </g>
         {best.length > 1 && (
           <path d={best.map(([a, b], i) => `${i ? "L" : "M"}${x(a)},${y(b)}`).join("")} fill="none"
-            stroke="var(--series)" strokeWidth={2} strokeLinejoin="round" />
+            stroke="var(--ink-2)" strokeWidth={2} strokeLinejoin="round" />
         )}
         {data.map((d) => (
-          <g key={`${d.arm}-${d.number}`}>
-            <circle cx={x(d.elapsed)} cy={y(d.score)} r={4.5} fill={d.feasible ? "var(--series)" : "none"}
-              stroke={d.feasible ? "var(--chart-surface)" : "var(--ink-3)"} strokeWidth={d.feasible ? 2 : 1.5}
-              opacity={d.feasible ? 0.9 : 0.8} />
+          <g key={`${d.arm}-${d.split ?? 0}-${d.number}`}>
+            <Marker model={d.model} x={x(d.elapsed)} y={y(d.score)} r={5} hollow={!d.feasible}
+              opacity={focus && focus !== d.model ? 0.15 : d.feasible ? 0.95 : 0.85} />
             <circle cx={x(d.elapsed)} cy={y(d.score)} r={11} fill="transparent"
-              onMouseMove={(e) => place(e, `#${d.number} ${d.model}: ${fmtMetric(metric, d.score)}${d.feasible ? "" : " (breaks a limit)"}`)} />
+              onMouseMove={(e) => place(e, `#${d.number} ${family(d.model).label}: ${fmtMetric(metric, d.score)}${d.feasible ? "" : " (breaks a limit)"}`)} />
           </g>
         ))}
       </svg>
-      <div className="legend">
-        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="var(--series)" /></svg>Trial</span>
-        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--ink-3)" strokeWidth="1.5" /></svg>Breaks a size or speed limit</span>
-        <span><svg width="18" height="12" aria-hidden="true"><path d="M1 6h16" stroke="var(--series)" strokeWidth="2" /></svg>Best so far</span>
+      <div className="legend" aria-label="Model families">
+        {families.map((m) => (
+          <button key={m} className="legend-item" aria-pressed={focus === m} onMouseEnter={() => setFocus(m)}
+            onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(m)} onBlur={() => setFocus(null)}>
+            <Swatch model={m} />{family(m).label} <span className="muted">{counts[m]}</span>
+          </button>
+        ))}
+        <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="var(--ink-3)" strokeWidth="1.6" /></svg>Hollow: breaks a size or speed limit</span>
+        <span><svg width="18" height="12" aria-hidden="true"><path d="M1 6h16" stroke="var(--ink-2)" strokeWidth="2" /></svg>Best so far</span>
       </div>
       {tip}
     </div>
