@@ -301,6 +301,22 @@ def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
     return arms, comparisons, best
 
 
+def plan_options(plan: dict, steps: list) -> dict:
+    """AutoMLClassifier keyword arguments for a plan's text settings and the run's AI category steps."""
+    text = plan.get("text") or {}
+    method = text.get("method", "tfidf")
+    return dict(text_features=None if method == "none" else "auto",
+                text_method="embedding" if method == "embedding" else "tfidf",
+                text_embedder=text.get("embedder") if method == "embedding" else None,
+                feature_steps=steps if text.get("categories", True) else [])
+
+
+def category_steps(fixes: list[dict], X) -> list:
+    from . import text_categories
+    return [text_categories.load(fx["model_id"]) for fx in fixes or []
+            if fx.get("action") == "text_categories" and fx.get("column") in X.columns and fx.get("model_id")]
+
+
 def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st: dict) -> None:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.preprocessing import LabelEncoder
@@ -315,6 +331,7 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
     _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
           classes=[str(c) for c in enc.classes_], experiment=True)
     metric = spec["arms"][0]["metric"]
+    steps = category_steps(spec.get("fixes"), X)
     scores = [[] for _ in spec["arms"]]
     prior = []  # per split: the score of predicting the training class frequencies (what a failed plan is worth)
     for s_i, (r, tr, te) in enumerate(splits):
@@ -338,7 +355,7 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
                                        imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
                                        max_predict_ms=plan.get("max_predict_ms"),
                                        warm_start=plan.get("warm_start") or [], n_jobs=n_jobs, random_state=seed + s_i,
-                                       callback=on_trial)
+                                       callback=on_trial, **plan_options(plan, steps))
                 clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
                 value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
@@ -405,7 +422,8 @@ def execute(folder: str, home: str) -> None:
             clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=plan["metric"], models=plan.get("models"),
                                    imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
                                    max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
-                                   n_jobs=n_jobs, random_state=seed, callback=on_trial)
+                                   n_jobs=n_jobs, random_state=seed, callback=on_trial,
+                                   **plan_options(plan, category_steps(spec.get("fixes"), X)))
             clf.fit(Xtr, ytr)
             threshold_note = _choose_threshold(clf, ytr)
             proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
@@ -422,6 +440,9 @@ def execute(folder: str, home: str) -> None:
                        size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
                        cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
                        fit_seconds=round(time.time() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
+                       text_columns=[str(c) for c in clf.text_columns_],
+                       high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
+                       category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
                        model_file=model_path.name, _proba=proba, _thr=clf.threshold_)
             arms_out.append(arm)
             _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),
@@ -450,8 +471,9 @@ def predict_script(run_id: str, arm: int = 0) -> str:
     spec = storage.read_json(run_dir(run_id) / "spec.json")
     return f'''"""Predict with the model from AutoML Studio run {run_id}.
 
-Needs: pip install joblib pandas scikit-learn imbalanced-learn optuna lightgbm (and catboost/xgboost if used),
-plus the automl_v2 package from the AutoML repository on the Python path.
+Needs: pip install joblib pandas scikit-learn imbalanced-learn optuna lightgbm (and catboost/xgboost if used;
+fastembed if the plan used text embeddings), plus the automl_v2 package from the AutoML repository on the Python
+path. AI text categories, if used, are inside the model file: no LLM is called.
 """
 import json
 

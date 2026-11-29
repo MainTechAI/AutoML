@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, memory } from "./api";
 import Backdrop from "./components/Backdrop";
+import { aiReady } from "./components/ui";
 import type { DatasetMeta, Fix, Plan, Profile, Settings, TrialEvent } from "./types";
 import DataView from "./views/DataView";
 import CheckView from "./views/CheckView";
@@ -133,7 +134,7 @@ export default function App() {
             </li>
           </ul>
           <p className="foot">
-            {settings ? `AI: ${settings.providers.find((p) => p.name === settings.provider)?.title ?? "off"}${settings.keys[settings.provider] || settings.provider === "ollama" ? "" : " (no key)"}` : ""}
+            {settings ? `AI: ${settings.providers.find((p) => p.name === settings.provider)?.title ?? "off"}${aiReady(settings) ? "" : " (no key)"}` : ""}
           </p>
         </nav>
         <main className="stage glass" id="main">

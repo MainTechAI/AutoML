@@ -8,6 +8,9 @@ from automl_v2.spaces import Context, default_registry
 
 METRICS = sorted(LABEL_METRICS | PROBA_METRICS)
 IMBALANCE = [None, "class_weight", "threshold", "oversample", "undersample", "smote"]
+TEXT_METHODS = ["tfidf", "embedding", "none"]
+EMBEDDERS = ["fast", "balanced", "best"]
+DEFAULT_TEXT = dict(method="tfidf", embedder="balanced", categories=True)
 MODEL_INFO = {
     "lightgbm": "LightGBM gradient boosting",
     "catboost": "CatBoost gradient boosting",
@@ -54,7 +57,8 @@ def presets(prof: dict) -> list[dict]:
     ]
     recommended = "quick" if n > 200_000 else "balanced"
     for p in plans:
-        p.update(metric=metric, imbalance=imbalance, recommended=p["id"] == recommended, warm_start=[])
+        p.update(metric=metric, imbalance=imbalance, recommended=p["id"] == recommended, warm_start=[],
+                 text=dict(DEFAULT_TEXT))
         p.setdefault("max_model_bytes", None)
         p.setdefault("max_predict_ms", None)
     return plans
@@ -123,4 +127,27 @@ def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
             continue
         warm.append(dict(model=name, params=params))
     out["warm_start"] = warm[:10]
+    out["text"] = validate_text(plan.get("text"), notes)
     return out, notes
+
+
+def validate_text(text, notes: list[str]) -> dict:
+    """How free-text columns are used: method (tfidf, embedding, none), embedding model, and whether AI
+    categories (if any were trained for this run) are added."""
+    t = dict(DEFAULT_TEXT)
+    if isinstance(text, dict):
+        t.update({k: text[k] for k in ("method", "embedder", "categories") if k in text})
+    if t["method"] not in TEXT_METHODS:
+        notes.append(f"text method {t['method']!r} is not available; using tfidf")
+        t["method"] = "tfidf"
+    if t["method"] == "embedding":
+        from automl_v2.text import embedder_available
+        if not isinstance(t["embedder"], str) or not (t["embedder"] in EMBEDDERS or ":" in t["embedder"]):
+            notes.append(f"embedding model {t['embedder']!r} is not known; using balanced")
+            t["embedder"] = "balanced"
+        ok, hint = embedder_available(t["embedder"])
+        if not ok:
+            notes.append(f"text embeddings need an extra package ({hint}); using tfidf")
+            t["method"] = "tfidf"
+    t["categories"] = bool(t["categories"])
+    return t

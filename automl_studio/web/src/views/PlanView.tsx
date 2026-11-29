@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
-import { Button, ErrorNote, fmtSeconds, Head, METRIC_NAMES } from "../components/ui";
+import { aiReady, Button, ErrorNote, fmtSeconds, Head, METRIC_NAMES } from "../components/ui";
 import type { Fix, Plan, Settings } from "../types";
 
 interface AiPlan {
@@ -21,6 +21,16 @@ const IMBALANCE: Record<string, string> = {
   smote: "Synthesise rare rows (SMOTE)",
 };
 const BUDGETS = [30, 60, 120, 300, 600, 900, 1800, 3600];
+const TEXT_METHODS: Record<string, string> = {
+  tfidf: "Word and spelling patterns (fast)",
+  embedding: "Meaning, with a local language model",
+  none: "Leave the text out",
+};
+const EMBEDDERS: Record<string, string> = {
+  fast: "Fast: static multilingual vectors (0.5 GB download)",
+  balanced: "Balanced: multilingual MiniLM (0.2 GB)",
+  best: "Best: Qwen3 embedding, multilingual (1.1 GB)",
+};
 
 export default function PlanView({ flow, update, settings, goSettings, started }: {
   flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void;
@@ -37,7 +47,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
   const [folds, setFolds] = useState(flow.protocol?.folds ?? 5);
   const [busy, setBusy] = useState<"ai" | "run" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const hasKey = settings && (settings.keys[settings.provider] || settings.provider === "ollama");
+  const hasKey = aiReady(settings);
 
   useEffect(() => {
     if (!flow.dataset || !flow.target) return;
@@ -91,6 +101,10 @@ export default function PlanView({ flow, update, settings, goSettings, started }
 
   const set = (patch: Partial<Plan>) => setPlan((p) => (p ? { ...p, ...patch, id: p.id === "ai" ? "ai" : "custom" } : p));
   const selectedModels = plan?.models ?? models.map((m) => m.name);
+  const textColumns = (flow.profile?.columns ?? []).filter((c) => c.kind === "text" && c.name !== flow.target).map((c) => c.name);
+  const hasCategories = flow.fixes.some((f) => f.action === "text_categories");
+  const text = plan?.text ?? { method: "tfidf", embedder: "balanced", categories: true };
+  const setText = (patch: Partial<typeof text>) => set({ text: { ...text, ...patch } });
   const others = presets.filter((p) => p.id !== plan?.id);
   const baseline = others.find((p) => p.id === against) ?? others.find((p) => p.recommended) ?? others[0];
   const fits = compare ? 2 * (rigorous ? repeats * folds : 1) : 1;
@@ -174,6 +188,31 @@ export default function PlanView({ flow, update, settings, goSettings, started }
                   value={plan.max_predict_ms ?? ""} onChange={(e) => set({ max_predict_ms: e.target.value ? +e.target.value : null })} />
               </label>
           </div>
+          {textColumns.length > 0 && (
+            <div className="grid2">
+              <label className="field">
+                Free text ({textColumns.map((c) => `“${c}”`).join(", ")})
+                <select className="input" value={text.method} onChange={(e) => setText({ method: e.target.value as typeof text.method })}>
+                  {Object.entries(TEXT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              {text.method === "embedding" && (
+                <label className="field">
+                  Language model (runs on this computer)
+                  <select className="input" value={text.embedder} onChange={(e) => setText({ embedder: e.target.value })}>
+                    {Object.entries(EMBEDDERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
+              )}
+              {hasCategories && (
+                <label className="toggle">
+                  <input type="checkbox" checked={text.categories} onChange={(e) => setText({ categories: e.target.checked })} />
+                  <span>Use the AI categories you reviewed
+                    <span className="small muted" style={{ display: "block" }}>Compare plans with and without them to see whether they help.</span></span>
+                </label>
+              )}
+            </div>
+          )}
           <div className="stack" style={{ gap: 8 }}>
             <span className="small muted">Model families to try</span>
             <div className="chips">

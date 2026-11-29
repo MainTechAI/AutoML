@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
-import { Button, ErrorNote, Head, METRIC_NAMES } from "../components/ui";
+import { aiReady, Button, ErrorNote, Head, METRIC_NAMES } from "../components/ui";
 import type { Paper, Research, Settings } from "../types";
 
 const STRENGTH: Record<string, string> = { strong: "Strong evidence", moderate: "Moderate evidence", weak: "Weak evidence" };
@@ -15,7 +15,7 @@ export default function ResearchView({ flow, settings, goSettings, setUp }: {
   const [res, setRes] = useState<Research | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const hasKey = settings && (settings.keys[settings.provider] || settings.provider === "ollama");
+  const hasKey = aiReady(settings);
 
   async function run() {
     setBusy(true);

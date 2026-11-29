@@ -86,6 +86,12 @@ the search uses.
 | `n_parallel` | `"auto"` | trials at once |
 | `memory_limit_bytes` | ¼ of available | memory for kept models |
 | `callback` | none | called with each trial record (AutoML Studio uses it for live progress) |
+| `text_features` | `"auto"` | free-text columns: detected (long, mostly distinct strings), a list, or `None` to treat them as categories |
+| `text_method` | `"tfidf"` | `"tfidf"` (word and character TF-IDF + SVD) or `"embedding"` (pretrained sentence embeddings, then PCA) |
+| `text_embedder` | `"balanced"` | `"fast"`, `"balanced"`, `"best"` (fastembed, local), `"sentence-transformers:<model>"`, `"ollama:<model>"`, `"lmstudio:<model>"` |
+| `text_dims` | 32 | features per text column |
+| `high_cardinality` | `"target"` | categoricals with more than 64 levels: frequency + cross-fitted target encoding; `"ordinal"` for codes |
+| `feature_steps` | none | fitted `transform(DataFrame)` steps applied to raw rows, saved inside the predictor (e.g. `automl_v2.text.TextCategorizer`) |
 
 Run the tests with `pytest -q tests/test_automl_v2.py` (needs scikit-learn, optuna, imbalanced-learn;
 lightgbm, xgboost and catboost are used when installed).

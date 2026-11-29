@@ -109,7 +109,7 @@ def _hgb_build(p, ctx):
         learning_rate=p.get("learning_rate", 0.1), max_iter=p.get("max_iter", 200),
         max_leaf_nodes=p.get("max_leaf_nodes", 31), min_samples_leaf=p.get("min_samples_leaf", 20),
         l2_regularization=p.get("l2_regularization", 0.0), max_features=p.get("max_features", 1.0),
-        categorical_features=ctx.cat_mask if any(ctx.cat_mask) else None,
+        categorical_features=[i for i, m in enumerate(ctx.cat_mask) if m] or None,  # positions, see native_categorical_mask
         class_weight=ctx.class_weight, early_stopping=False, random_state=ctx.random_state)
 
 

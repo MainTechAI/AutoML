@@ -40,7 +40,8 @@ from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
 
 from .ensemble import caruana_selection
-from .preprocessing import make_preprocessor, make_sampler, native_categorical_mask, split_columns
+from .preprocessing import (high_cardinality_columns, make_preprocessor, make_sampler, native_categorical_mask,
+                            split_columns)
 from .spaces import Context, default_registry
 
 AUTO_PORTFOLIO_SECONDS = 900  # portfolio="auto": learned portfolio from this budget up
@@ -147,7 +148,8 @@ class FittedPredictor:
     Columns are matched by name when the model was trained on a DataFrame.
     """
 
-    def __init__(self, feature_names, num, cat, members, label_encoder, threshold):
+    def __init__(self, feature_names, num, cat, members, label_encoder, threshold, steps=()):
+        self.steps = list(steps)                         # feature steps applied to raw rows first (e.g. TextCategorizer)
         self.feature_names_in_ = feature_names          # original DataFrame labels, or None for arrays
         self.n_features_in_ = len(num) + len(cat)
         self.num_, self.cat_ = num, cat                  # internal names f0..f{n-1}
@@ -179,6 +181,8 @@ class FittedPredictor:
         return X
 
     def predict_proba(self, X):
+        for step in getattr(self, "steps", ()):  # models saved before feature steps existed have none
+            X = step.transform(X)
         X = self._align(X)
         return sum(w * b.predict_proba(X) for w, b in self.members)
 
@@ -274,13 +278,23 @@ class AutoMLClassifier:
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
                  memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
                  stacking: bool = True, portfolio: str | list = "auto",
+                 text_features="auto", text_method: str = "tfidf", text_embedder=None, text_dims: int = 32,
+                 high_cardinality: str = "target", feature_steps=None,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
         and only the best models that fit in it together are kept as ensemble candidates.
         n_parallel: trials run at the same time ("auto": up to 4 when n_jobs >= 4); cores are split between them.
         stacking: also fit level-2 models on the best trials' out-of-fold predictions; ensemble selection
-        decides whether they are used."""
+        decides whether they are used.
+        text_features: free-text columns ("auto": detected, see automl_v2.text; a list of column labels or
+        positions; None: treat them as categories). text_method: "tfidf" (TF-IDF + SVD) or "embedding" (a
+        pretrained sentence-embedding model run locally, ``text_embedder``: "fast", "balanced", "best" or a
+        spec, see automl_v2.text.make_embedder). text_dims: features per text column.
+        high_cardinality: "target" (categoricals with more than 64 levels get frequency + target encoding) or
+        "ordinal" (integer codes / capped one-hot like the other categoricals).
+        feature_steps: fitted objects with ``transform(DataFrame) -> DataFrame`` applied to the raw rows before
+        everything else, in training and in the saved predictor (e.g. automl_v2.text.TextCategorizer)."""
         self.time_budget, self.metric, self.n_folds = time_budget, metric, n_folds
         self.models, self.imbalance = models, imbalance
         self.max_model_bytes, self.max_predict_ms, self.min_score = max_model_bytes, max_predict_ms, min_score
@@ -290,6 +304,9 @@ class AutoMLClassifier:
         self.memory_limit_bytes = memory_limit_bytes
         self.callback = callback  # called with each TrialRecord, e.g. to stream progress to a UI
         self.n_parallel, self.stacking, self.portfolio = n_parallel, stacking, portfolio
+        self.text_features, self.text_method, self.text_embedder = text_features, text_method, text_embedder
+        self.text_dims, self.high_cardinality = text_dims, high_cardinality
+        self.feature_steps = list(feature_steps or [])
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -322,17 +339,26 @@ class AutoMLClassifier:
 
     def _pipeline(self, spec, params):
         from imblearn.pipeline import Pipeline
-        steps = [("prep", make_preprocessor(spec.kind, self.num_, self.cat_))]
+        steps = [("prep", self._preprocessor(spec.kind))]
         sampler = make_sampler(self.imbalance, self.random_state)
         if sampler is not None:
             steps.append(("sampler", sampler))
         steps.append(("model", spec.build(params, self.ctx_)))
         return Pipeline(steps)
 
+    def _preprocessor(self, kind: str, extra_num=()):
+        return make_preprocessor(kind, self.num_ + list(extra_num), self.cat_, self.high_, self.text_,
+                                 self.text_params_, self.random_state)
+
+    @property
+    def object_columns_(self) -> list[str]:
+        """Every non-numeric input column (the predictor aligns these as objects)."""
+        return self.cat_ + self.high_ + self.text_
+
     def _measure(self, bagged: BaggedModel) -> tuple[int, float]:
         """Size and latency of this trial saved on its own, measured like the final predictor."""
-        alone = FittedPredictor(self.feature_names_in_, self.num_, self.cat_, [(1.0, bagged)],
-                                self.label_encoder_, None)
+        alone = FittedPredictor(self.feature_names_in_, self.num_, self.object_columns_, [(1.0, bagged)],
+                                self.label_encoder_, None, self.feature_steps)
         return measure_artifact(alone, self.raw_row_)
 
     def _evaluate(self, name, params, X, y, folds, number, source) -> TrialRecord:
@@ -381,6 +407,11 @@ class AutoMLClassifier:
         """Shared by fit() and evaluate_config(): frame, labels, column types, context, registry and folds."""
         self.memory_budget_ = self.memory_limit_bytes or available_memory_bytes() // 4
         self.raw_row_ = X.iloc[:1] if isinstance(X, pd.DataFrame) else np.asarray(X)[:1]
+        if self.feature_steps:
+            if not isinstance(X, pd.DataFrame):
+                raise ValueError("feature_steps need X as a DataFrame")
+            for step in self.feature_steps:
+                X = step.transform(X)
         X, self.feature_names_in_, cat_features = self._to_frame(X, cat_features)
         self.n_features_in_ = X.shape[1]
         self.label_encoder_ = LabelEncoder().fit(y)
@@ -390,6 +421,14 @@ class AutoMLClassifier:
         if self.metric not in LABEL_METRICS | PROBA_METRICS:
             raise ValueError(f"metric must be one of {sorted(LABEL_METRICS | PROBA_METRICS)}")
         self.num_, self.cat_ = split_columns(X, cat_features)
+        self.text_ = self._text_columns(X)
+        self.cat_ = [c for c in self.cat_ if c not in self.text_]
+        self.high_ = [] if self.high_cardinality == "ordinal" else high_cardinality_columns(X, self.cat_)
+        if self.high_cardinality not in ("target", "ordinal"):
+            raise ValueError("high_cardinality must be 'target' or 'ordinal'")
+        self.cat_ = [c for c in self.cat_ if c not in self.high_]
+        self.text_params_ = dict(method=self.text_method, n_components=self.text_dims,
+                                 embedder=self.text_embedder if self.text_method == "embedding" else None)
         n_jobs = self.n_jobs if self.n_jobs > 0 else (os.cpu_count() or 1)
         if self.n_parallel == "auto":
             # Parallel trials pay off when single trials are cheap; on big or many-class data one trial with all
@@ -415,7 +454,43 @@ class AutoMLClassifier:
         self.hard_deadline_ = float("inf")
         return X, y, folds
 
+    def _text_columns(self, X: pd.DataFrame) -> list[str]:
+        """Internal names of the free-text columns (X already has internal names f0..)."""
+        from .text import detect_text_columns
+        if self.text_features in (None, False):
+            return []
+        if self.text_features == "auto":
+            return detect_text_columns(X, [c for c in X.columns if c not in self.num_])
+        out = []
+        for c in self.text_features:
+            pos = int(c) if isinstance(c, (int, np.integer)) else (self.feature_names_in_ or []).index(c) \
+                if c in (self.feature_names_in_ or []) else None
+            if pos is None:
+                raise ValueError(f"text_features: no column {c!r}")
+            out.append(X.columns[pos])
+        self.num_ = [c for c in self.num_ if c not in out]
+        return out
+
+    @property
+    def text_columns_(self) -> list:
+        """The free-text columns, by their original labels."""
+        names = self.feature_names_in_
+        return [names[int(c[1:])] if names else int(c[1:]) for c in self.text_]
+
+    @property
+    def high_cardinality_columns_(self) -> list:
+        names = self.feature_names_in_
+        return [names[int(c[1:])] if names else int(c[1:]) for c in self.high_]
+
     def fit(self, X, y, cat_features=None):
+        try:
+            return self._fit(X, y, cat_features)
+        finally:
+            if getattr(self, "text_", None):
+                from .text import clear_caches
+                clear_caches()  # fitted text steps live on in the models; cached outputs and vectors do not
+
+    def _fit(self, X, y, cat_features=None):
         t_start = time.perf_counter()
         X, y, folds = self._prepare(X, y, cat_features)
         self.stack_records_: list[TrialRecord] = []
@@ -525,9 +600,9 @@ class AutoMLClassifier:
             grid = np.unique(np.quantile(ens_oof[:, 1], np.linspace(0.01, 0.99, 99)))
             self.threshold_ = float(max(grid, key=lambda t: score_proba(self.metric, y, ens_oof, t)))
         self.ensemble_oof_score_ = score_proba(self.metric, y, ens_oof, self.threshold_)
-        self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.cat_,
+        self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.object_columns_,
                                           [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,
-                                          self.threshold_)
+                                          self.threshold_, self.feature_steps)
 
     def _portfolio(self, names):
         """Configurations evaluated before TPE starts, best first.
@@ -587,7 +662,7 @@ class AutoMLClassifier:
             from lightgbm import LGBMClassifier
             zcols = [f"z{i}" for i in range(Z.shape[1])]
             configs.append(("stack_lgbm", True, lambda: make_pipeline(
-                make_preprocessor("native", self.num_ + zcols, self.cat_),
+                self._preprocessor("native", extra_num=zcols),
                 LGBMClassifier(n_estimators=200, learning_rate=0.05, num_leaves=15, min_child_samples=20,
                                colsample_bytree=0.8, random_state=self.random_state,
                                n_jobs=self.n_jobs if self.n_jobs > 0 else -1, verbose=-1))))
@@ -655,14 +730,14 @@ class AutoMLClassifier:
 
 
 def evaluate_config(X, y, model: str, params: dict | None = None, metric: str = "roc_auc", n_folds: int = 3,
-                    cat_features=None, random_state: int = 0, n_jobs: int = 1) -> dict:
+                    cat_features=None, random_state: int = 0, n_jobs: int = 1, **options) -> dict:
     """Cross-validated score of one configuration with the search's own leak-free pipeline and folds.
 
     Used to build the learned portfolio (benchmarks/portfolio); returns
     {"score": greater-is-better OOF score, "fit_seconds", "size_bytes", "oof"}.
     """
     clf = AutoMLClassifier(models=[model], metric=metric, n_folds=n_folds, random_state=random_state,
-                           n_jobs=n_jobs, n_parallel=1, stacking=False, memory_limit_bytes=1 << 62)
+                           n_jobs=n_jobs, n_parallel=1, stacking=False, memory_limit_bytes=1 << 62, **options)
     X, y, folds = clf._prepare(X, y, cat_features)
     if model not in clf.registry_:
         raise ValueError(f"{model} is not available or not applicable to this data")
