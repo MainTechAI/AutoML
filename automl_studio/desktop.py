@@ -37,9 +37,11 @@ def start_server(port: int = 0):
     """Start the API and UI in a background thread; returns (server, url) once it accepts requests."""
     import uvicorn
     from .__main__ import free_port
+    from .server import app  # imported here, so a missing module shows its real traceback
     port = free_port(port or 8765)
-    config = uvicorn.Config("automl_studio.server:app", host="127.0.0.1", port=port, log_level="warning",
-                            log_config=None)
+    # asyncio and h11: pure-Python, so a packaged app never depends on optional uvloop/httptools builds
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
+                            loop="asyncio", http="h11", ws="none", lifespan="off")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, name="studio-server", daemon=True)
     thread.start()
