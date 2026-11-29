@@ -22,10 +22,13 @@ clf.save("model.joblib")                                          # predictor on
    `Pipeline` fitted inside each fold.
 2. **Stratified, shuffled K-fold with out-of-fold (OOF) predictions.** The K fold models of a trial form a
    bagged predictor, so the returned model is exactly the model that was validated.
-3. **Learned zero-shot portfolio, then TPE.** The search first evaluates 25 configurations selected across 100
-   OpenML datasets (see [Learned portfolio](#learned-portfolio)), in an order that puts cheap, strong
-   configurations first. Optuna TPE with feasibility-aware constraints continues from there. `warm_start=` adds
-   your own configurations.
+3. **Zero-shot portfolio, then TPE.** The search first evaluates a portfolio of configurations, then Optuna
+   TPE with feasibility-aware constraints continues from there.
+   - From a 15-minute budget up, it uses the 25 configurations learned across 100 OpenML datasets (see
+     [Learned portfolio](#learned-portfolio)), cheap and strong ones first.
+   - Below 15 minutes, it uses each family's library defaults, which measured slightly better at 5 minutes.
+
+   `warm_start=` adds your own configurations.
 4. **Parallel trials** (`n_parallel="auto"`). Up to 4 trials run at once when single trials are cheap, splitting
    cores and memory between them. On big or many-class data one trial gets all the cores.
 5. **Stacking** (`stacking=True`). After the search, level-2 models are cross-fitted on the same folds over the
@@ -56,9 +59,15 @@ clf.save("model.joblib")                                          # predictor on
 2. 25 configurations are selected greedily, for the best normalised score across datasets.
 3. They are ordered by gain per unit of run time.
 
-Leaving each training dataset out of the selection, the portfolio beats the library defaults on 69 datasets and
-loses on 14. `portfolio="defaults"` restores library defaults; a list of `{"model": ..., "params": ...}` sets
-your own.
+**Results**
+- **Training datasets:** leaving each one out of the selection, the portfolio beats the library defaults on 69
+  datasets and loses on 14.
+- **Held-out AMLB benchmark, 30 minutes:** better than the previous automl_v2 on 35 tasks and worse on 20
+  (p = 0.013).
+- **Held-out AMLB benchmark, 5 minutes:** slightly worse than library defaults (p = 0.10).
+
+So `portfolio="auto"` switches at 15 minutes. `"learned"` and `"defaults"` force either; a list of
+`{"model": ..., "params": ...}` sets your own.
 
 `evaluate_config(X, y, model, params, metric, n_folds)` scores one configuration with the same pipeline and folds
 the search uses.
@@ -71,7 +80,7 @@ the search uses.
 | `metric` | `"roc_auc"` | optimised metric (greater is better internally; `log_loss` is negated) |
 | `models` | all installed | restrict to model families, e.g. `["lightgbm", "logreg"]` |
 | `max_model_bytes`, `max_predict_ms` | none | limits on the saved predictor |
-| `portfolio` | `"learned"` | `"learned"`, `"defaults"` or a list of configurations |
+| `portfolio` | `"auto"` | learned from 15 min up, else defaults; or `"learned"`, `"defaults"`, a list of configurations |
 | `stacking` | `True` | level-2 stackers as ensemble candidates |
 | `n_parallel` | `"auto"` | trials at once |
 | `memory_limit_bytes` | ¼ of available | memory for kept models |

@@ -43,6 +43,7 @@ from .ensemble import caruana_selection
 from .preprocessing import make_preprocessor, make_sampler, native_categorical_mask, split_columns
 from .spaces import Context, default_registry
 
+AUTO_PORTFOLIO_SECONDS = 900  # portfolio="auto": learned portfolio from this budget up
 LABEL_METRICS = {"accuracy", "balanced_accuracy", "f1", "f1_macro", "mcc"}
 PROBA_METRICS = {"roc_auc", "log_loss"}
 
@@ -272,7 +273,7 @@ class AutoMLClassifier:
                  min_score: float | None = None, warm_start: list[dict] | None = None,
                  ensemble_size: int = 50, top_k: int = 25, tune_threshold: bool | str = "auto",
                  memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
-                 stacking: bool = True, portfolio: str | list = "learned",
+                 stacking: bool = True, portfolio: str | list = "auto",
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
@@ -533,9 +534,13 @@ class AutoMLClassifier:
 
         "learned": the portfolio selected across many OpenML datasets (automl_v2/portfolio.json, built by
         benchmarks/portfolio); "defaults": each family's library defaults; or an explicit list of
-        {"model", "params"} dicts.
+        {"model", "params"} dicts. "auto" (default) uses the learned portfolio from 15 minutes up: on the AMLB
+        benchmark it was significantly better at 1800 s and slightly worse at 300 s (benchmarks/RESULTS.md); the
+        switch point between those two measured budgets is a judgement call.
         """
         choice = self.portfolio
+        if choice == "auto":
+            choice = "learned" if self.time_budget >= AUTO_PORTFOLIO_SECONDS else "defaults"
         if choice == "learned":
             path = os.path.join(os.path.dirname(__file__), "portfolio.json")
             choice = json.load(open(path))["portfolio"] if os.path.exists(path) else "defaults"

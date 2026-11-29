@@ -186,3 +186,13 @@ def test_portfolio_option_controls_the_first_trials():
                                 stacking=False).fit(X, y)
     assert sorted(defaults.records_, key=lambda r: r.number)[0].params == {}
 
+def test_auto_portfolio_switches_with_the_budget():
+    from automl_v2.spaces import default_registry
+    reg = {k: v for k, v in default_registry().items() if k in ("logreg", "lightgbm")}
+    short, long = AutoMLClassifier(time_budget=300), AutoMLClassifier(time_budget=1800)
+    for clf in (short, long):
+        clf.registry_ = reg
+    assert short._portfolio(list(reg)) == [(n, p) for n in reg for p in reg[n].portfolio]  # library defaults
+    learned = long._portfolio(list(reg))
+    assert learned and all(n in reg for n, _ in learned) and learned != short._portfolio(list(reg))
+
