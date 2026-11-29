@@ -56,7 +56,7 @@ def read_table(path: Path, original_name: str) -> pd.DataFrame:
     return pd.read_csv(path, sep=sep, low_memory=False)
 
 
-def save_dataset(df: pd.DataFrame, name: str) -> dict:
+def save_dataset(df: pd.DataFrame, name: str, source: dict | None = None) -> dict:
     df = df.copy()
     df.columns = [str(c).strip() or f"column_{i}" for i, c in enumerate(df.columns)]
     if df.columns.duplicated().any():
@@ -74,7 +74,7 @@ def save_dataset(df: pd.DataFrame, name: str) -> dict:
     folder.mkdir(parents=True)
     df.to_parquet(folder / "data.parquet", index=False)
     meta = dict(id=ds_id, name=name, n_rows=int(len(df)), n_cols=int(df.shape[1]), columns=list(df.columns),
-                created=time.time())
+                created=time.time(), source=source or dict(connector="file"))
     write_json(folder / "meta.json", meta)
     return meta
 

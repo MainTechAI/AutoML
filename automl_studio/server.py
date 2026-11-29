@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, presets, profiling, runner, settings, storage
+from . import __version__, assistant, connectors, presets, profiling, runner, settings, storage
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -89,6 +89,39 @@ async def upload(file: UploadFile = File(...)):
     if df.empty or df.shape[1] < 2:
         raise HTTPException(400, "The table needs at least two columns and one row.")
     return storage.save_dataset(df, file.filename or "data")
+
+
+class ConnectorIn(BaseModel):
+    config: dict = {}
+    table: str | None = None
+    name: str | None = None
+    limit: int = connectors.DEFAULT_ROW_LIMIT
+
+
+@app.get("/api/connectors")
+def list_connectors():
+    return [c.describe() for c in connectors.CONNECTORS.values()]
+
+
+@app.post("/api/connectors/{name}/tables")
+async def connector_tables(name: str, body: ConnectorIn):
+    try:
+        return dict(tables=await asyncio.to_thread(connectors.get(name).tables, body.config))
+    except connectors.ConnectorError as e:
+        _err(e)
+
+
+@app.post("/api/connectors/{name}/import")
+async def connector_import(name: str, body: ConnectorIn):
+    try:
+        conn = connectors.get(name)
+        df = await asyncio.to_thread(conn.read, body.config, body.table, max(1, min(body.limit, 5_000_000)))
+    except connectors.ConnectorError as e:
+        _err(e)
+    if df.empty or df.shape[1] < 2:
+        raise HTTPException(400, "The result needs at least two columns and one row.")
+    label = body.name or body.table or conn.title
+    return storage.save_dataset(df, label, source=conn.source(body.config, body.table))
 
 
 @app.get("/api/datasets")
@@ -216,6 +249,7 @@ class RunIn(BaseModel):
     fixes: list[dict] = []
     test_size: float = 0.2
     seed: int = 0
+    protocol: dict | None = None
 
 
 @app.post("/api/runs")
@@ -237,8 +271,17 @@ def create_run(body: RunIn):
     for fx in body.fixes:
         if fx.get("action") not in profiling.FIX_ACTIONS:
             raise HTTPException(400, f"unknown fix {fx.get('action')!r}")
+    protocol = None
+    if body.protocol and body.protocol.get("scheme") == "repeated_cv":
+        if len(arms) < 2:
+            raise HTTPException(400, "An experiment compares at least two plans.")
+        protocol = dict(scheme="repeated_cv", repeats=int(min(max(body.protocol.get("repeats", 3), 1), 10)),
+                        folds=int(min(max(body.protocol.get("folds", 5), 2), 10)))
+        metric = arms[0]["metric"]
+        arms = [dict(a, metric=metric) for a in arms]  # one metric for a fair comparison
     run_id = runner.start(dict(dataset_id=body.dataset_id, dataset_name=meta["name"], target=body.target, arms=arms,
-                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed))
+                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed,
+                               protocol=protocol))
     return dict(id=run_id, notes=notes)
 
 

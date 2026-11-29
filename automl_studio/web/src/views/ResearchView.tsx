@@ -6,9 +6,12 @@ import type { Paper, Research, Settings } from "../types";
 
 const STRENGTH: Record<string, string> = { strong: "Strong evidence", moderate: "Moderate evidence", weak: "Weak evidence" };
 
-export default function ResearchView({ flow, settings, goSettings }: { flow: Flow; settings: Settings | null; goSettings: () => void }) {
+export default function ResearchView({ flow, settings, goSettings, setUp }: {
+  flow: Flow; settings: Settings | null; goSettings: () => void;
+  setUp: (p: { repeats: number; folds: number; metric?: string }) => void;
+}) {
   const [question, setQuestion] = useState(() =>
-    flow.target ? `Best methods for predicting ${flow.target} from tabular data${flow.goal ? `: ${flow.goal}` : ""}` : "");
+    flow.target ? `Best methods for predicting “${flow.target}” from tabular data${flow.goal ? `: ${flow.goal}` : ""}` : "");
   const [res, setRes] = useState<Research | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +96,12 @@ export default function ResearchView({ flow, settings, goSettings }: { flow: Flo
               <dt>Matters if</dt><dd>{res.report.protocol.minimum_effect}</dd>
               <dt>Could mislead</dt><dd>{res.report.protocol.threats_to_validity.join("; ")}</dd>
             </dl>
+            <div className="row">
+              <Button kind="primary" onClick={() => setUp({ repeats: 3, folds: 5, metric: res.report.protocol.primary_metric })}>
+                Set up this experiment
+              </Button>
+              <span className="small muted">Opens the plan step with a repeated cross-validation comparison and this metric. Choose the plans that test each hypothesis.</span>
+            </div>
           </section>
           {res.report.gaps.length > 0 && (
             <section className="stack"><h3>What the papers don't answer</h3><ul>{res.report.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></section>

@@ -49,8 +49,8 @@ def presets(prof: dict) -> list[dict]:
         dict(id="thorough", title="Best quality", time_budget=1800, models=None,
              summary="Half an hour of search. Use when the extra accuracy matters."),
         dict(id="compact", title="Small and fast model", time_budget=300,
-             models=[m for m in COMPACT_MODELS if m in have], max_model_bytes=2_000_000, max_predict_ms=5.0,
-             summary="Keeps the saved model under 2 MB and one prediction under 5 ms, for apps and devices."),
+             models=[m for m in COMPACT_MODELS if m in have], max_model_bytes=2_000_000, max_predict_ms=50.0,
+             summary="Keeps the saved model under 2 MB and one prediction under 50 ms, for apps and devices."),
     ]
     recommended = "quick" if n > 200_000 else "balanced"
     for p in plans:

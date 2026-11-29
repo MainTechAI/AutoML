@@ -46,6 +46,7 @@ export interface DatasetMeta {
   n_cols: number;
   columns: string[];
   created: number;
+  source?: Record<string, string | null>;
   preview?: Record<string, unknown>[];
 }
 
@@ -89,6 +90,19 @@ export interface TrialEvent {
   feasible: boolean;
   source: string;
   elapsed: number;
+  split?: number;
+}
+
+export interface ExperimentResult {
+  kind: "experiment";
+  arms: { title: string; plan: Plan; metric: string; mean: number | null; ci: [number | null, number | null]; std: number;
+    scores: (number | null)[]; failures: number }[];
+  comparisons: { arm: number; versus: number; difference: number | null; ci: [number, number] | null; p_value: number | null;
+    p_holm: number | null; significant: boolean; better: boolean | null; wins: number; losses: number; n_pairs: number }[];
+  prep_log: string[];
+  n_rows: number;
+  protocol: { repeats: number; folds: number; n_splits: number; test: string };
+  best_arm: number;
 }
 
 export interface ArmResult {
@@ -105,6 +119,8 @@ export interface ArmResult {
   size_bytes: number;
   latency_ms: number;
   cv_score: number;
+  threshold: number | null;
+  threshold_note?: string | null;
   n_trials: number;
   fit_seconds: number;
 }
@@ -133,7 +149,7 @@ export interface RunResult {
 export interface RunInfo {
   spec: { id: string; dataset_name: string; target: string; arms: Plan[]; fixes: Fix[]; test_size: number };
   status: { state: "queued" | "running" | "done" | "failed" | "cancelled"; error?: string; started?: number };
-  result: RunResult | null;
+  result: RunResult | ExperimentResult | null;
 }
 
 export interface Paper {

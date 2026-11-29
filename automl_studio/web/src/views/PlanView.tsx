@@ -30,7 +30,11 @@ export default function PlanView({ flow, update, settings, goSettings, started }
   const [models, setModels] = useState<{ name: string; title: string }[]>([]);
   const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? null);
   const [ai, setAi] = useState<AiPlan | null>(null);
-  const [compare, setCompare] = useState(false);
+  const [compare, setCompare] = useState(!!flow.protocol);
+  const [against, setAgainst] = useState<string | null>(null);
+  const [rigorous, setRigorous] = useState(!!flow.protocol);
+  const [repeats, setRepeats] = useState(flow.protocol?.repeats ?? 3);
+  const [folds, setFolds] = useState(flow.protocol?.folds ?? 5);
   const [busy, setBusy] = useState<"ai" | "run" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasKey = settings && (settings.keys[settings.provider] || settings.provider === "ollama");
@@ -38,7 +42,13 @@ export default function PlanView({ flow, update, settings, goSettings, started }
   useEffect(() => {
     if (!flow.dataset || !flow.target) return;
     api.get<Plan[]>(`/api/presets?dataset_id=${flow.dataset.id}&target=${encodeURIComponent(flow.target)}`)
-      .then((ps) => { setPresets(ps); setPlan((p) => p ?? ps.find((x) => x.recommended) ?? ps[0]); })
+      .then((ps) => {
+        setPresets(ps);
+        setPlan((p) => {
+          const chosen = p ?? ps.find((x) => x.recommended) ?? ps[0];
+          return flow.protocol?.metric ? { ...chosen, metric: flow.protocol.metric } : chosen;
+        });
+      })
       .catch((e) => setError((e as Error).message));
     api.get<{ models: { name: string; title: string }[] }>("/api/health").then((h) => setModels(h.models)).catch(() => undefined);
   }, [flow.dataset, flow.target]);
@@ -64,13 +74,13 @@ export default function PlanView({ flow, update, settings, goSettings, started }
     if (!plan) return;
     setBusy("run");
     setError(null);
-    const baseline = presets.find((p) => p.recommended) ?? presets[0];
-    const arms = compare && baseline && plan.id !== baseline.id
-      ? [{ ...plan }, { ...baseline, time_budget: plan.time_budget, title: `${baseline.title} (preset)` }]
+    const arms = compare && baseline
+      ? [{ ...plan }, { ...baseline, time_budget: plan.time_budget, metric: plan.metric, title: `${baseline.title} (preset)` }]
       : [plan];
+    const protocol = compare && rigorous ? { scheme: "repeated_cv", repeats, folds } : null;
     try {
       const r = await api.post<{ id: string; notes: string[] }>("/api/runs",
-        { dataset_id: flow.dataset!.id, target: flow.target, fixes: flow.fixes, arms });
+        { dataset_id: flow.dataset!.id, target: flow.target, fixes: flow.fixes, arms, protocol });
       update({ arms, runId: r.id });
       started(r.id);
     } catch (e) {
@@ -81,7 +91,10 @@ export default function PlanView({ flow, update, settings, goSettings, started }
 
   const set = (patch: Partial<Plan>) => setPlan((p) => (p ? { ...p, ...patch, id: p.id === "ai" ? "ai" : "custom" } : p));
   const selectedModels = plan?.models ?? models.map((m) => m.name);
-  const total = plan ? plan.time_budget * (compare ? 2 : 1) : 0;
+  const others = presets.filter((p) => p.id !== plan?.id);
+  const baseline = others.find((p) => p.id === against) ?? others.find((p) => p.recommended) ?? others[0];
+  const fits = compare ? 2 * (rigorous ? repeats * folds : 1) : 1;
+  const total = plan ? plan.time_budget * fits : 0;
 
   return (
     <>
@@ -180,20 +193,56 @@ export default function PlanView({ flow, update, settings, goSettings, started }
             <p className="small muted">Starts with {plan.warm_start.length} suggested setting{plan.warm_start.length > 1 ? "s" : ""}: {plan.warm_start.map((w) => `${w.model} ${JSON.stringify(w.params)}`).join(", ")}</p>
           )}
           <label className="toggle">
-            <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)}
-              disabled={!presets.length || plan.id === (presets.find((p) => p.recommended) ?? presets[0])?.id} />
+            <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} disabled={!others.length} />
             <span>
-              Also run the suggested preset with the same time and compare the two on the same test rows
-              <span className="small muted" style={{ display: "block" }}>Shows whether a change helps beyond chance (paired test, 95% level).</span>
+              Compare with another plan using the same time
+              <span className="small muted" style={{ display: "block" }}>Shows whether a change helps beyond chance.</span>
             </span>
           </label>
+          {compare && (
+            <div className="stack" style={{ paddingLeft: 30 }}>
+              <label className="field" style={{ maxWidth: 320 }}>
+                Compare with
+                <select className="input" value={baseline?.id ?? ""} onChange={(e) => setAgainst(e.target.value)}>
+                  {others.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
+              </label>
+              <div className="stack" role="radiogroup" aria-label="How to compare" style={{ gap: 8 }}>
+                <label className="toggle">
+                  <input type="radio" name="method" checked={!rigorous} onChange={() => setRigorous(false)} />
+                  <span>Quick: one held-out test set
+                    <span className="small muted" style={{ display: "block" }}>Both plans are scored on the same 20% of rows (paired bootstrap). You also get a model to download.</span></span>
+                </label>
+                <label className="toggle">
+                  <input type="radio" name="method" checked={rigorous} onChange={() => setRigorous(true)} />
+                  <span>Experiment: repeated cross-validation
+                    <span className="small muted" style={{ display: "block" }}>Every plan is searched and tested on {repeats} × {folds} different splits, then compared with the corrected resampled t-test. Slower, but a much more reliable verdict. No model is saved; train the winner afterwards.</span></span>
+                </label>
+                {rigorous && (
+                  <div className="row">
+                    <label className="field">Repeats
+                      <select className="input" value={repeats} onChange={(e) => setRepeats(+e.target.value)}>
+                        {[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <label className="field">Folds
+                      <select className="input" value={folds} onChange={(e) => setFolds(+e.target.value)}>
+                        {[2, 3, 5, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
       <ErrorNote message={error} />
       <div className="row">
         <Button kind="primary" onClick={start} busy={busy === "run"} disabled={!plan}>Start the search</Button>
-        {plan && <span className="muted small">Takes about {fmtSeconds(total * 1.1 + 15)}. 20% of rows are kept aside to test the final model.</span>}
+        {plan && <span className="muted small">Takes about {fmtSeconds(total * 1.1 + 15)}{fits > 2 ? ` (${fits} searches of ${fmtSeconds(plan.time_budget)})` : ""}.
+          {compare && rigorous ? " Each plan is tested on every split." : " 20% of rows are kept aside to test the final model."}</span>}
       </div>
     </>
   );

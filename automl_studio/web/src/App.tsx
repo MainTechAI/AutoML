@@ -20,6 +20,8 @@ export interface Flow {
   goal: string;
   arms: Plan[];
   runId: string | null;
+  /** Set by Research: run the comparison as an experiment (repeated cross-validation). */
+  protocol: { repeats: number; folds: number; metric?: string } | null;
 }
 
 const STEPS: { id: View; label: string }[] = [
@@ -32,7 +34,7 @@ const STEPS: { id: View; label: string }[] = [
 
 export default function App() {
   const [view, setView] = useState<View>("data");
-  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, profile: null, fixes: [], goal: "", arms: [], runId: null });
+  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
@@ -140,8 +142,10 @@ export default function App() {
           {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
             started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
           {view === "run" && flow.runId && <RunView runId={flow.runId} onTrials={setTrials} finished={() => setView("results")} />}
-          {view === "results" && flow.runId && <ResultsView runId={flow.runId} again={() => setView("plan")} />}
-          {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")} />}
+          {view === "results" && flow.runId && <ResultsView runId={flow.runId} again={() => setView("plan")}
+            trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
+          {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
+            setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
           {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
         </main>
       </div>

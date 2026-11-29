@@ -11,7 +11,7 @@ python -m automl_studio          # opens http://127.0.0.1:8765/
 
 ## The flow
 
-1. **Data.** Drop in a CSV, Excel, Parquet or JSON file and pick the column to predict.
+1. **Data.** Drop in a CSV, Excel, Parquet or JSON file, or import from a connector (below), then pick the column to predict.
 2. **Check.** Automatic checks find:
    - target leakage (a single column that predicts the outcome almost perfectly, or a column whose blank/filled pattern reveals it);
    - ID-like, constant and mostly empty columns;
@@ -26,6 +26,32 @@ python -m automl_studio          # opens http://127.0.0.1:8765/
    - Model download and a Python snippet for predicting new rows.
 
 **Comparing plans.** A run can compare up to 4 plans on the same training and test rows, for example an AI plan against the suggested preset. Each plan is tested against the first with a paired bootstrap, and p-values are Holm-corrected. The app says plainly when a difference is within chance.
+
+**Experiments.** For a reliable verdict, choose "Experiment: repeated cross-validation" when comparing.
+- Every plan is searched and tested on R × K stratified splits (default 3 × 5), all with the same metric.
+- Plans are compared with the first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows, so the plain paired t-test is overconfident; the correction widens the interval by the test/train size ratio.
+- The result shows each plan's mean with a 95% interval, every split's score, and a plain-language verdict.
+- One click trains the winner on all the data.
+- In Research, "Set up this experiment" carries the protocol's metric and design into the Plan step.
+
+## Data connectors
+
+| Connector | What it reads | Needs |
+|---|---|---|
+| Link to a file | CSV, Excel, Parquet or JSON at an http(s) URL | nothing extra |
+| Google Sheets | a sheet shared as "Anyone with the link can view" (the open tab) | nothing extra |
+| Database | a table, or one read-only `SELECT`, through SQLAlchemy | `sqlalchemy` plus a driver (`psycopg`, `pymysql`, …) |
+| Cloud storage | a file at `s3://`, `gs://` or `az://` | `fsspec` plus `s3fs`, `gcsfs` or `adlfs` |
+
+**Database safety:**
+- only a single `SELECT`/`WITH` statement is accepted;
+- PostgreSQL sessions are set read-only;
+- SQLite files are opened read-only;
+- imports are capped at a million rows.
+
+**Credentials** are used for the import only. They are not stored, and the source recorded with the dataset has passwords removed.
+
+**Adding a connector:** subclass `automl_studio.connectors.Connector` (declare `fields`, implement `read`, and optionally `tables`) and add it to `CONNECTORS`; the UI form is generated from the fields.
 
 ## AI features (optional)
 
@@ -65,8 +91,8 @@ Data lives in `AUTOML_STUDIO_HOME` (default `~/.automl_studio`): `datasets/`, `r
 **Design.** "Liquid Glass" panels: translucent, blurred and with a specular rim, over a loss-landscape backdrop. Bricolage Grotesque headings and Atkinson Hyperlegible Next text. Light and dark themes. A solid-panel mode follows `prefers-reduced-transparency` or the Settings toggle, and `prefers-reduced-motion` is respected. The layout works at phone widths.
 
 **Not in this MVP:**
-- data connectors (#76);
+- OAuth sign-in for private Google Sheets, OneDrive and warehouses, scheduled re-imports, and writing predictions back to the source (#76);
 - regression and time series;
-- running the research protocol automatically as repeated CV (#75);
+- generating the plans for each hypothesis automatically (#75; plans are chosen by hand for now);
 - editing hyperparameter ranges;
 - the PyQt GUI, which stays as it is.

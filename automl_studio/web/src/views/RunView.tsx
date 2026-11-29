@@ -8,6 +8,7 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
   const [info, setInfo] = useState<RunInfo | null>(null);
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [arm, setArm] = useState(0);
+  const [split, setSplit] = useState<{ i: number; n: number } | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [state, setState] = useState<string>("queued");
   const [error, setError] = useState<string | null>(null);
@@ -26,13 +27,18 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
         cb.current.onTrials([...all]);
       } else if (e.type === "prepared") {
         setState("running");
-        setLog((l) => [...l, ...e.log, `Training on ${e.n_train.toLocaleString()} rows, testing on ${e.n_test.toLocaleString()} rows kept aside.`]);
+        setLog((l) => [...l, ...e.log, e.experiment
+          ? `Experiment: every plan is searched and tested on ${e.n_splits} cross-validation splits of ${e.n_rows.toLocaleString()} rows.`
+          : `Training on ${e.n_train.toLocaleString()} rows, testing on ${e.n_test.toLocaleString()} rows kept aside.`]);
       } else if (e.type === "arm_start") {
         setArm(e.arm);
+        if (e.split !== undefined) setSplit({ i: e.split, n: e.n_splits });
         armStart.current = e.t;
-        setLog((l) => [...l, `Searching: ${e.title}`]);
+        setLog((l) => [...l, e.split !== undefined ? `Split ${e.split + 1} of ${e.n_splits}: searching ${e.title}` : `Searching: ${e.title}`]);
       } else if (e.type === "arm_done") {
         setLog((l) => [...l, `Finished after ${e.n_trials} trials. Test ${METRIC_NAMES[e.metric] ?? e.metric}: ${fmtMetric(e.metric, e.score)}`]);
+      } else if (e.type === "arm_failed") {
+        setLog((l) => [...l, `Split ${e.split + 1}: this plan produced no model (${e.error}). The split is left out of the comparison.`]);
       } else if (e.type === "failed") {
         setError(e.error);
       }
@@ -47,7 +53,7 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
 
   const plan = info?.spec.arms[arm];
   const metric = plan?.metric ?? "roc_auc";
-  const armTrials = trials.filter((t) => t.arm === arm);
+  const armTrials = trials.filter((t) => t.arm === arm && (split === null || t.split === split.i));
   const feasible = armTrials.filter((t) => t.feasible);
   const best = feasible.length ? (LOWER_IS_BETTER.has(metric) ? Math.min : Math.max)(...feasible.map((t) => t.score)) : null;
   const elapsed = Math.max(0, now - armStart.current);
@@ -56,6 +62,7 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
   return (
     <>
       <Head title={state === "cancelled" ? "Search stopped" : state === "failed" ? "The search failed" : "Searching"}>
+        {split ? `Split ${split.i + 1} of ${split.n}. ` : ""}
         {info && info.spec.arms.length > 1 ? `Plan ${arm + 1} of ${info.spec.arms.length}: ${plan?.title}. ` : ""}
         Every point is one model tried on data it did not train on.
       </Head>
