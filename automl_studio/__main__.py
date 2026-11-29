@@ -1,4 +1,4 @@
-"""python -m automl_studio [--port 8765] [--no-browser]"""
+"""python -m automl_studio [--port 8765] [--no-browser] [--desktop]"""
 import argparse
 import socket
 import threading
@@ -20,7 +20,11 @@ def main():
     ap = argparse.ArgumentParser(description="AutoML Studio: build classifiers in your browser.")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--desktop", action="store_true", help="open in a native window (pip install pywebview)")
     args = ap.parse_args()
+    if args.desktop:
+        from .desktop import main as desktop_main
+        raise SystemExit(desktop_main(["--port", str(args.port)]))
     import uvicorn
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"

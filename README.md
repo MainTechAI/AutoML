@@ -35,7 +35,13 @@
 
 ## Quick start
 
-**Web app (recommended)**
+**Desktop app**
+
+Download *AutoML Studio* for Windows, macOS or Linux from the [latest release](https://github.com/MainTechAI/AutoML/releases/latest), unzip it and start it. It opens in its own window (Windows and macOS; on Linux in your browser), and everything stays on your computer. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on macOS right-click the app and choose *Open*. See [desktop/README.md](desktop/README.md).
+
+From a clone, the same window: `pip install pywebview` and `python -m automl_studio --desktop`.
+
+**Web app in your browser**
 
 ```bash
 git clone https://github.com/MainTechAI/AutoML.git && cd AutoML
@@ -242,7 +248,7 @@ flowchart LR
 
 | Area | Status | Tracking |
 |---|---|---|
-| Web app, no-code flow, Liquid Glass design | ✅ shipped; Tauri desktop build planned | [#73](https://github.com/MainTechAI/AutoML/issues/73) |
+| Web app, no-code flow, Liquid Glass design, desktop app (Windows, macOS, Linux) | ✅ shipped; 🗺️ code signing, auto-update | [#73](https://github.com/MainTechAI/AutoML/issues/73) |
 | AI assistant (review, plan) across four vendors | ✅ shipped | [#74](https://github.com/MainTechAI/AutoML/issues/74) |
 | Research agent and rigorous experiments | ✅ literature search, protocols, repeated-CV experiments; 🗺️ automatic plans per hypothesis | [#75](https://github.com/MainTechAI/AutoML/issues/75) |
 | Data connectors | ✅ files, links, Google Sheets, SQL, cloud storage; 🗺️ OAuth, warehouses, scheduled re-imports, write-back | [#76](https://github.com/MainTechAI/AutoML/issues/76) |
