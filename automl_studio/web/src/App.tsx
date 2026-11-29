@@ -173,7 +173,8 @@ function Studio({ leave }: { leave: () => void }) {
           {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
           {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
             started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
-          {view === "run" && flow.runId && <RunView runId={flow.runId} onTrials={setTrials} finished={() => setView("results")} />}
+          {view === "run" && flow.runId && <RunView key={flow.runId} runId={flow.runId} onTrials={setTrials} finished={() => setView("results")}
+            restarted={(runId) => { update({ runId }); setTrials([]); }} again={() => setView("plan")} />}
           {view === "results" && flow.runId && <ResultsView runId={flow.runId} again={() => setView("plan")}
             trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
           {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}

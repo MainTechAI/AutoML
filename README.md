@@ -187,7 +187,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 ### 8. Built to be safe and fast to use
 
 - **Local by default:** the server listens on 127.0.0.1 only, rejects foreign Host headers (DNS rebinding), and every API call needs a per-session token.
-- **Responsive:** runs execute in their own process with live progress over server-sent events, so the UI never freezes.
+- **Responsive:** runs execute in their own process with live progress over server-sent events, so the UI never freezes. A search can be paused (it is frozen, and its time budget waits) and resumed, and a stopped search can be started again.
 - **Liquid Glass design:** translucent, blurred panels over a loss landscape where each trial lands as a point of light.
 - **Accessible:** light and dark themes, a solid-panel mode (`prefers-reduced-transparency`), reduced motion respected, and keyboard focus visible. Works on phones.
 - **Shareable state:** links keep their place (the URL restores the step, dataset, target and run).
