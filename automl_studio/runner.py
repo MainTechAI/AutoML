@@ -255,35 +255,55 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
                 _emit(folder, "trial", arm=a_i, split=s_i, number=rec.number, model=rec.model,
                       score=_display(plan["metric"], rec.score), fit_seconds=round(rec.fit_seconds, 3),
                       feasible=bool(rec.feasible), source=rec.source, elapsed=round(time.time() - t0, 2))
-            clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=metric, models=plan.get("models"),
-                                   imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
-                                   max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
-                                   n_jobs=n_jobs, random_state=seed + s_i, callback=on_trial)
-            clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
-            thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
-            value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
+            try:
+                clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=metric, models=plan.get("models"),
+                                       imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
+                                       max_predict_ms=plan.get("max_predict_ms"),
+                                       warm_start=plan.get("warm_start") or [], n_jobs=n_jobs, random_state=seed + s_i,
+                                       callback=on_trial)
+                clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
+                thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
+                value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
+            except Exception as e:  # noqa: BLE001 - a plan failing on one split is a result, not a crash
+                scores[a_i].append(None)
+                _emit(folder, "arm_failed", arm=a_i, split=s_i, error=f"{type(e).__name__}: {e}"[:300])
+                continue
             scores[a_i].append(value)
             _emit(folder, "arm_done", arm=a_i, split=s_i, metric=metric, score=value, n_trials=len(clf.records_))
     n_test = len(X) / k
     n_train = len(X) - n_test
     arms = []
     for a_i, plan in enumerate(spec["arms"]):
-        v = np.asarray(scores[a_i])
-        mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
+        v = np.asarray([x for x in scores[a_i] if x is not None], dtype=float)
+        if len(v):
+            mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
+        else:
+            mean, ci = None, (None, None)
         arms.append(dict(title=plan.get("title"), plan=plan, metric=metric, mean=mean, ci=list(ci),
-                         std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=v.tolist()))
+                         std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=scores[a_i],
+                         failures=sum(x is None for x in scores[a_i])))
     comparisons = []
     for a_i in range(1, len(arms)):
-        d = np.asarray(scores[a_i]) - np.asarray(scores[0])
+        pairs = [(a, b) for a, b in zip(scores[a_i], scores[0]) if a is not None and b is not None]
+        if len(pairs) < 2:  # not enough splits where both plans produced a model
+            comparisons.append(dict(arm=a_i, versus=0, difference=None, ci=None, p_value=None, wins=0, losses=0,
+                                    n_pairs=len(pairs)))
+            continue
+        d = np.asarray([a - b for a, b in pairs])
         mean, p, ci = corrected_ttest(d, n_train, n_test)
         comparisons.append(dict(arm=a_i, versus=0, difference=mean, ci=list(ci), p_value=p,
-                                wins=int((d > 0).sum()), losses=int((d < 0).sum())))
-    _holm(comparisons)
+                                wins=int((d > 0).sum()), losses=int((d < 0).sum()), n_pairs=len(pairs)))
+    tested = [c for c in comparisons if c["p_value"] is not None]
+    _holm(tested)
     higher = metric != "log_loss"
     for c in comparisons:
-        c["significant"] = bool(c["p_holm"] < 0.05)
+        c.setdefault("p_holm", None)
+        c["significant"] = bool(c["p_holm"] is not None and c["p_holm"] < 0.05)
         c["better"] = ((c["difference"] > 0) == higher) if c["significant"] else None
-    best = max(range(len(arms)), key=lambda i: arms[i]["mean"] * (1 if higher else -1))
+    if all(a["mean"] is None for a in arms):
+        raise RuntimeError("every plan failed on every split; see the run log")
+    best = max((i for i in range(len(arms)) if arms[i]["mean"] is not None),
+               key=lambda i: arms[i]["mean"] * (1 if higher else -1))
     result = dict(kind="experiment", arms=arms, comparisons=comparisons, prep_log=log, n_rows=len(X),
                   protocol=dict(scheme="repeated_cv", repeats=repeats, folds=k, n_splits=len(splits),
                                 test="corrected resampled t-test (Nadeau & Bengio 2003), Holm-corrected"),

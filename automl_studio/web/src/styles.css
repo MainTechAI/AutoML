@@ -283,7 +283,7 @@ table.data td.n, table.data th.n { text-align: right; font-variant-numeric: tabu
   border: 1px solid var(--hairline); border-radius: 10px; padding: 6px 10px; font-size: 13px; box-shadow: var(--shadow);
   white-space: nowrap; transform: translate(-50%, calc(-100% - 10px)); z-index: 3; }
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); flex-wrap: wrap; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 15px; }
 .kv dt { color: var(--ink-2); }

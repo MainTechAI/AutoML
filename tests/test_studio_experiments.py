@@ -56,3 +56,26 @@ def test_experiment_runs_every_plan_on_every_split():
     c = res["comparisons"][0]
     assert 0 <= c["p_holm"] <= 1 and c["wins"] + c["losses"] <= 3
     assert res["arms"][0]["ci"][0] <= res["arms"][0]["mean"] <= res["arms"][0]["ci"][1]
+
+
+def test_a_plan_failing_on_splits_does_not_stop_the_experiment():
+    from automl_studio import server
+    client = TestClient(server.app)
+    h = {"x-studio-token": server.TOKEN}
+    buf = io.BytesIO()
+    churn_frame(240).drop(columns=["cancel_date", "customer_id"]).to_csv(buf, index=False)
+    ds = client.post("/api/datasets", headers=h, files={"file": ("c.csv", buf.getvalue(), "text/csv")}).json()
+    ok = dict(title="OK", time_budget=4, metric="roc_auc", models=["logreg"], imbalance=None,
+              max_model_bytes=None, max_predict_ms=None, warm_start=[])
+    impossible = dict(ok, title="Impossible", max_predict_ms=0.1)  # no model predicts a row in 0.1 ms
+    run_id = client.post("/api/runs", headers=h, json=dict(dataset_id=ds["id"], target="churn", arms=[ok, impossible],
+                                                           protocol=dict(scheme="repeated_cv", repeats=1, folds=2))).json()["id"]
+    for _ in range(240):
+        st = client.get(f"/api/runs/{run_id}", headers=h).json()
+        if st["status"].get("state") in ("done", "failed"):
+            break
+        time.sleep(0.5)
+    assert st["status"]["state"] == "done", st["status"]
+    res = st["result"]
+    assert res["arms"][1]["failures"] == 2 and res["arms"][1]["mean"] is None
+    assert res["arms"][0]["mean"] is not None and res["comparisons"][0]["p_value"] is None

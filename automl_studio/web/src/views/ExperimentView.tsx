@@ -5,9 +5,11 @@ import type { ExperimentResult, Plan } from "../types";
 function verdict(res: ExperimentResult): string {
   const c = res.comparisons[0];
   if (!c) return "";
+  if (c.p_holm === null || c.difference === null)
+    return `Not enough splits where both plans produced a model (${c.n_pairs}) to compare them. Check the failures below.`;
   const a = res.arms[c.arm].title, b = res.arms[c.versus].title;
   const m = METRIC_NAMES[res.arms[0].metric] ?? res.arms[0].metric;
-  const d = Math.abs(c.difference).toFixed(3);
+  const d = Math.abs(c.difference ?? 0).toFixed(3);
   if (!c.significant)
     return `No reliable difference: “${a}” and “${b}” differ by ${d} ${m} on average (p = ${c.p_holm.toFixed(2)}, ${c.wins} splits won, ${c.losses} lost). Pick either, or the cheaper one.`;
   return `“${c.better ? a : b}” is reliably better, by ${d} ${m} on average across ${res.protocol.n_splits} splits (p = ${c.p_holm.toFixed(3)} after correction).`;
@@ -26,7 +28,8 @@ export default function ExperimentView({ res, trainWinner }: { res: ExperimentRe
 
       <section className="panel stack">
         <h2>Mean test {METRIC_NAMES[m] ?? m} with 95% intervals</h2>
-        <ArmCompare metric={m} arms={res.arms.map((a) => ({ title: a.title, value: a.mean, ci: a.ci }))} />
+        <ArmCompare metric={m} arms={res.arms.filter((a) => a.mean !== null)
+          .map((a) => ({ title: a.title, value: a.mean as number, ci: a.ci as [number, number] }))} />
         <p>{verdict(res)}</p>
       </section>
 
@@ -45,18 +48,22 @@ export default function ExperimentView({ res, trainWinner }: { res: ExperimentRe
               {res.arms.map((a, ai) => (
                 <tr key={ai}>
                   <td>{a.title}</td>
-                  {a.scores.map((s, i) => <td key={i} className="n">{fmtMetric(m, s)}</td>)}
-                  <td className="n"><strong>{fmtMetric(m, a.mean)}</strong></td>
+                  {a.scores.map((s, i) => <td key={i} className="n">{s === null ? <span className="muted">failed</span> : fmtMetric(m, s)}</td>)}
+                  <td className="n"><strong>{a.mean === null ? "—" : fmtMetric(m, a.mean)}</strong></td>
                   <td className="n">{a.std.toFixed(3)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {res.comparisons.map((c, i) => (
+        {res.arms.filter((a) => a.failures > 0).map((a, i) => (
+          <p key={`f${i}`} className="small">“{a.title}” failed on {a.failures} of {a.scores.length} splits (for example, no model met its size or speed limits); those splits are left out of the comparison.</p>
+        ))}
+        {res.comparisons.filter((c) => c.difference !== null && c.p_holm !== null).map((c, i) => (
           <p key={i} className="small muted">
-            {res.arms[c.arm].title} minus {res.arms[c.versus].title}: {c.difference >= 0 ? "+" : ""}{c.difference.toFixed(4)}
-            {c.ci ? ` (95% CI ${c.ci[0].toFixed(4)} to ${c.ci[1].toFixed(4)})` : ""}, p = {c.p_value.toFixed(3)}, Holm-corrected {c.p_holm.toFixed(3)}.
+            {res.arms[c.arm].title} minus {res.arms[c.versus].title}: {c.difference! >= 0 ? "+" : ""}{c.difference!.toFixed(4)}
+            {c.ci ? ` (95% CI ${c.ci[0].toFixed(4)} to ${c.ci[1].toFixed(4)})` : ""}, p = {c.p_value!.toFixed(3)}, Holm-corrected {c.p_holm!.toFixed(3)}
+            {c.n_pairs < res.protocol.n_splits ? ` (${c.n_pairs} paired splits)` : ""}.
           </p>
         ))}
         <p className="small muted">Test: {res.protocol.test}.</p>

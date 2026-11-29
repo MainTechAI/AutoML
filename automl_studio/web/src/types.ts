@@ -95,8 +95,10 @@ export interface TrialEvent {
 
 export interface ExperimentResult {
   kind: "experiment";
-  arms: { title: string; plan: Plan; metric: string; mean: number; ci: [number, number]; std: number; scores: number[] }[];
-  comparisons: (Comparison & { wins: number; losses: number })[];
+  arms: { title: string; plan: Plan; metric: string; mean: number | null; ci: [number | null, number | null]; std: number;
+    scores: (number | null)[]; failures: number }[];
+  comparisons: { arm: number; versus: number; difference: number | null; ci: [number, number] | null; p_value: number | null;
+    p_holm: number | null; significant: boolean; better: boolean | null; wins: number; losses: number; n_pairs: number }[];
   prep_log: string[];
   n_rows: number;
   protocol: { repeats: number; folds: number; n_splits: number; test: string };
