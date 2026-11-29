@@ -111,7 +111,7 @@ def _display(metric: str, value: float) -> float:
     return -value if metric == "log_loss" else value  # score_proba returns greater-is-better
 
 
-def _boot_ci(fn, n: int, rng) -> tuple[float, float]:
+def _boot_ci(fn, n: int, rng) -> tuple[float | None, float | None]:
     vals = []
     for _ in range(N_BOOT):
         idx = rng.integers(0, n, n)
@@ -119,8 +119,8 @@ def _boot_ci(fn, n: int, rng) -> tuple[float, float]:
             vals.append(fn(idx))
         except ValueError:  # a resample without every class
             continue
-    if len(vals) < N_BOOT // 2:
-        return float("nan"), float("nan")
+    if len(vals) < N_BOOT // 2:  # too few rows of some class for an interval
+        return None, None
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
@@ -129,6 +129,11 @@ def _choose_threshold(clf, ytr) -> str | None:
     mean never predicting the rare outcome. Like H2O, pick the threshold that maximises F1 on the search's
     out-of-fold predictions (never the test rows); it is saved with the model and used by predict()."""
     from sklearn.metrics import f1_score
+    from automl_v2.search import PROBA_METRICS
+    # Label metrics (accuracy, F1, ...) are the user's choice of trade-off: the search already tunes the
+    # threshold for those that need it, and accuracy is maximised at 0.5. Only probability metrics get one here.
+    if clf.metric not in PROBA_METRICS:
+        return None
     if len(clf.classes_) != 2 or clf.threshold_ is not None or not getattr(clf, "ensemble_", None):
         return None
     if any(r.oof is None for _, r in clf.ensemble_):
@@ -205,7 +210,7 @@ def _compare(arms_out, yte_enc, metric, rng):
             except ValueError:
                 continue
         diffs = np.asarray(diffs)
-        p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if len(diffs) else float("nan")
+        p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if len(diffs) else 1.0
         rows.append(dict(arm=k, versus=0, difference=float(arm["metrics"][metric] - base["metrics"][metric]),
                          ci=[float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))] if len(diffs) else None,
                          p_value=p))
@@ -248,6 +253,54 @@ def _holm(rows):
         rows[i]["p_holm"] = running
 
 
+def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
+    """Per-arm summaries, comparisons with arm 0 and the best arm from the per-split scores.
+
+    ``scores[a][s]`` is arm a's score on split s (None when it failed); ``prior[s]`` is the class-frequency
+    predictor's score on split s. Scores are in display units, so for log loss lower is better.
+    """
+    arms = []
+    for a_i, plan in enumerate(plans):
+        v = np.asarray([x for x in scores[a_i] if x is not None], dtype=float)
+        if len(v):
+            mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
+        else:
+            mean, ci = None, (None, None)
+        filled = [x if x is not None else p for x, p in zip(scores[a_i], prior)]
+        filled = [x for x in filled if x is not None]
+        arms.append(dict(title=plan.get("title"), plan=plan, metric=metric, mean=mean, ci=list(ci),
+                         std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=scores[a_i],
+                         failures=sum(x is None for x in scores[a_i]),
+                         mean_with_failures=float(np.mean(filled)) if filled else None))
+    higher = metric != "log_loss"
+    comparisons = []
+    for a_i in range(1, len(arms)):
+        pairs = [(a, b) for a, b in zip(scores[a_i], scores[0]) if a is not None and b is not None]
+        if len(pairs) < 2:  # not enough splits where both plans produced a model
+            comparisons.append(dict(arm=a_i, versus=0, difference=None, ci=None, p_value=None, wins=0, losses=0,
+                                    n_pairs=len(pairs)))
+            continue
+        d = np.asarray([a - b for a, b in pairs])
+        mean, p, ci = corrected_ttest(d, n_train, n_test)
+        better = d > 0 if higher else d < 0  # log loss: lower is better
+        worse = d < 0 if higher else d > 0
+        comparisons.append(dict(arm=a_i, versus=0, difference=mean, ci=list(ci), p_value=p,
+                                wins=int(better.sum()), losses=int(worse.sum()), n_pairs=len(pairs)))
+    tested = [c for c in comparisons if c["p_value"] is not None]
+    _holm(tested)
+    for c in comparisons:
+        c.setdefault("p_holm", None)
+        c["significant"] = bool(c["p_holm"] is not None and c["p_holm"] < 0.05)
+        c["better"] = ((c["difference"] > 0) == higher) if c["significant"] else None
+    if all(a["mean"] is None for a in arms):
+        raise RuntimeError("every plan failed on every split; see the run log")
+    # Rank on every split, a failed one scored as the class-frequency predictor (as in benchmarks/aggregate.py):
+    # a plan that failed most splits must not win on the mean of the few it finished.
+    best = max((i for i in range(len(arms)) if arms[i]["mean_with_failures"] is not None),
+               key=lambda i: arms[i]["mean_with_failures"] * (1 if higher else -1))
+    return arms, comparisons, best
+
+
 def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st: dict) -> None:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.preprocessing import LabelEncoder
@@ -263,8 +316,14 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
           classes=[str(c) for c in enc.classes_], experiment=True)
     metric = spec["arms"][0]["metric"]
     scores = [[] for _ in spec["arms"]]
+    prior = []  # per split: the score of predicting the training class frequencies (what a failed plan is worth)
     for s_i, (r, tr, te) in enumerate(splits):
         Xtr, Xte = X.iloc[tr].reset_index(drop=True), X.iloc[te].reset_index(drop=True)
+        freq = np.bincount(yy[tr], minlength=len(enc.classes_)) / len(tr)
+        try:
+            prior.append(_display(metric, score_proba(metric, yy[te], np.tile(freq, (len(te), 1)), None)))
+        except ValueError:
+            prior.append(None)
         for a_i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=a_i, split=s_i, n_splits=len(splits), title=plan.get("title"),
                   time_budget=plan["time_budget"])
@@ -291,38 +350,7 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
             _emit(folder, "arm_done", arm=a_i, split=s_i, metric=metric, score=value, n_trials=len(clf.records_))
     n_test = len(X) / k
     n_train = len(X) - n_test
-    arms = []
-    for a_i, plan in enumerate(spec["arms"]):
-        v = np.asarray([x for x in scores[a_i] if x is not None], dtype=float)
-        if len(v):
-            mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
-        else:
-            mean, ci = None, (None, None)
-        arms.append(dict(title=plan.get("title"), plan=plan, metric=metric, mean=mean, ci=list(ci),
-                         std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=scores[a_i],
-                         failures=sum(x is None for x in scores[a_i])))
-    comparisons = []
-    for a_i in range(1, len(arms)):
-        pairs = [(a, b) for a, b in zip(scores[a_i], scores[0]) if a is not None and b is not None]
-        if len(pairs) < 2:  # not enough splits where both plans produced a model
-            comparisons.append(dict(arm=a_i, versus=0, difference=None, ci=None, p_value=None, wins=0, losses=0,
-                                    n_pairs=len(pairs)))
-            continue
-        d = np.asarray([a - b for a, b in pairs])
-        mean, p, ci = corrected_ttest(d, n_train, n_test)
-        comparisons.append(dict(arm=a_i, versus=0, difference=mean, ci=list(ci), p_value=p,
-                                wins=int((d > 0).sum()), losses=int((d < 0).sum()), n_pairs=len(pairs)))
-    tested = [c for c in comparisons if c["p_value"] is not None]
-    _holm(tested)
-    higher = metric != "log_loss"
-    for c in comparisons:
-        c.setdefault("p_holm", None)
-        c["significant"] = bool(c["p_holm"] is not None and c["p_holm"] < 0.05)
-        c["better"] = ((c["difference"] > 0) == higher) if c["significant"] else None
-    if all(a["mean"] is None for a in arms):
-        raise RuntimeError("every plan failed on every split; see the run log")
-    best = max((i for i in range(len(arms)) if arms[i]["mean"] is not None),
-               key=lambda i: arms[i]["mean"] * (1 if higher else -1))
+    arms, comparisons, best = summarise_experiment(spec["arms"], scores, prior, metric, n_train, n_test)
     result = dict(kind="experiment", arms=arms, comparisons=comparisons, prep_log=log, n_rows=len(X),
                   protocol=dict(scheme="repeated_cv", repeats=repeats, folds=k, n_splits=len(splits),
                                 test="corrected resampled t-test (Nadeau & Bengio 2003), Holm-corrected"),
@@ -401,12 +429,14 @@ def execute(folder: str, home: str) -> None:
         comparisons = _compare(arms_out, yte_enc, spec["arms"][0]["metric"], rng) if len(arms_out) > 1 else []
         for a in arms_out:
             a.pop("_proba"), a.pop("_thr")
-        best = max(range(len(arms_out)), key=lambda k: arms_out[k]["metrics"][arms_out[k]["metric"]]
-                   * (-1 if arms_out[k]["metric"] == "log_loss" else 1))
+        # Arms may optimise different metrics; rank them all on the first arm's, which the comparisons use too.
+        rank_metric = spec["arms"][0]["metric"]
+        sign = -1 if rank_metric == "log_loss" else 1
+        ranked = [sign * v if (v := a["metrics"].get(rank_metric)) is not None else -np.inf for a in arms_out]
+        best = int(np.argmax(ranked))
         result = dict(arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
                       features=[str(c) for c in X.columns], best_arm=best,
-                      best_summary=dict(metric=arms_out[best]["metric"],
-                                        score=arms_out[best]["metrics"][arms_out[best]["metric"]]))
+                      best_summary=dict(metric=rank_metric, score=arms_out[best]["metrics"].get(rank_metric)))
         storage.write_json(folder / "result.json", result)
         storage.write_json(folder / "status.json", dict(st, state="done", finished=time.time()))
         _emit(folder, "done")

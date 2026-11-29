@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -22,16 +23,43 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{time.strftime('%Y%m%d-%H%M%S')}_{secrets.token_hex(3)}"
 
 
+class InvalidId(ValueError):
+    """An id from a request that is not a plain token (the API answers 400)."""
+
+
 def safe_id(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_\-]{1,80}", value or ""):
-        raise ValueError("invalid id")
+        raise InvalidId("invalid id")
     return value
 
 
+def _finite(obj):
+    """NaN and infinity become None: browsers' JSON.parse and FastAPI's strict encoder reject them."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite(v) for v in obj]
+    return obj
+
+
 def write_json(path: Path, data) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
-    os.replace(tmp, path)
+    # A unique temporary name per write: the run process and the server both write status.json.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    text = json.dumps(_finite(json.loads(json.dumps(data, default=str))), indent=1, allow_nan=False)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:  # Windows: the target is open in another process for a moment
+                if attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_json(path: Path, default=None):

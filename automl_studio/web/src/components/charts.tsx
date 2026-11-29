@@ -166,10 +166,10 @@ export function Confusion({ matrix, classes }: { matrix: number[][]; classes: st
 }
 
 /** Test score of each plan with its 95% interval, on one shared axis. */
-export function ArmCompare({ arms, metric }: { arms: { title: string; value: number; ci: [number, number] }[]; metric: string }) {
+export function ArmCompare({ arms, metric }: { arms: { title: string; value: number; ci: [number | null, number | null] }[]; metric: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { tip, setTip } = useTip();
-  const vals = arms.flatMap((a) => [a.ci[0], a.ci[1], a.value]).filter(Number.isFinite);
+  const vals = arms.flatMap((a) => [a.ci[0], a.ci[1], a.value]).filter((v): v is number => Number.isFinite(v));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.1 || 0.01;
   lo -= pad; hi += pad;
@@ -182,16 +182,18 @@ export function ArmCompare({ arms, metric }: { arms: { title: string; value: num
         <g className="axis">{ticks(lo, hi).map((v) => <text key={v} x={x(v)} y={H - 8} textAnchor="middle">{v.toFixed(3)}</text>)}</g>
         {arms.map((a, i) => {
           const y = i * rowH + 22;
+          const [cLo, cHi] = a.ci;
+          const hasCi = cLo != null && cHi != null;  // too few rows of a class for an interval
           return (
             <g key={i}>
               <text className="lbl" x={L - 12} y={y + 4} textAnchor="end">{a.title.slice(0, 24)}</text>
-              <line x1={x(a.ci[0])} x2={x(a.ci[1])} y1={y} y2={y} stroke="var(--series)" strokeWidth={2} strokeLinecap="round" />
+              {hasCi && <line x1={x(cLo)} x2={x(cHi)} y1={y} y2={y} stroke="var(--series)" strokeWidth={2} strokeLinecap="round" />}
               <circle cx={x(a.value)} cy={y} r={6} fill="var(--series)" stroke="var(--chart-surface)" strokeWidth={2} />
               <rect x={L} y={y - 14} width={W - L} height={28} fill="transparent"
                 onMouseMove={(e) => {
                   const box = ref.current!.getBoundingClientRect();
                   setTip({ x: e.clientX - box.left, y: e.clientY - box.top,
-                    text: `${a.title}: ${fmtMetric(metric, a.value)} (95% CI ${fmtMetric(metric, a.ci[0])}–${fmtMetric(metric, a.ci[1])})` });
+                    text: `${a.title}: ${fmtMetric(metric, a.value)}` + (hasCi ? ` (95% CI ${fmtMetric(metric, cLo)}–${fmtMetric(metric, cHi)})` : " (no interval: too few rows of some class)") });
                 }} />
             </g>
           );

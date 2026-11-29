@@ -541,12 +541,23 @@ class AutoMLClassifier:
         choice = self.portfolio
         if choice == "auto":
             choice = "learned" if self.time_budget >= AUTO_PORTFOLIO_SECONDS else "defaults"
-        if choice == "learned":
-            path = os.path.join(os.path.dirname(__file__), "portfolio.json")
-            choice = json.load(open(path))["portfolio"] if os.path.exists(path) else "defaults"
+        defaults = [(n, p) for n in names for p in self.registry_[n].portfolio]
         if choice == "defaults":
-            return [(n, p) for n in names for p in self.registry_[n].portfolio]
-        return [(c["model"], dict(c.get("params", {}))) for c in choice if c.get("model") in self.registry_]
+            return defaults
+        learned = choice == "learned"
+        if learned:
+            path = os.path.join(os.path.dirname(__file__), "portfolio.json")
+            if not os.path.exists(path):
+                return defaults
+            with open(path) as f:
+                choice = json.load(f)["portfolio"]
+        out = [(c["model"], dict(c.get("params", {}))) for c in choice if c.get("model") in self.registry_]
+        if learned and self.models is not None:
+            # A family the user asked for that the learned portfolio has no entry for (e.g. models=["xgboost"])
+            # starts from its defaults. Without `models=` the benchmarked portfolio is used as it is.
+            covered = {m for m, _ in out}
+            out += [(n, p) for n, p in defaults if n not in covered]
+        return out
 
     def _stack(self, X, y, folds, max_bases: int = 10):
         """Level-2 models on the best trials' out-of-fold predictions, cross-fitted on the same folds.
@@ -568,8 +579,11 @@ class AutoMLClassifier:
         if len(bases) < 2 or self.n_classes_ > 20 or time.perf_counter() > self.hard_deadline_:
             return  # with many classes the logit features explode (classes x bases)
         Z = stack_features([r.oof for r in bases])
-        configs = [("stack_logreg", False, lambda: LogisticRegression(C=0.5, max_iter=2000))]
-        if "lightgbm" in default_registry():
+        # Stackers are models too: `models=` limits them like any family (logreg / lightgbm must be allowed).
+        configs = []
+        if "logreg" in self.registry_:
+            configs.append(("stack_logreg", False, lambda: LogisticRegression(C=0.5, max_iter=2000)))
+        if "lightgbm" in self.registry_:
             from lightgbm import LGBMClassifier
             zcols = [f"z{i}" for i in range(Z.shape[1])]
             configs.append(("stack_lgbm", True, lambda: make_pipeline(

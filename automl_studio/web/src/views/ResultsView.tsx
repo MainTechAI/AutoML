@@ -49,8 +49,10 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
   return (
     <>
       <Head title={`Test ${METRIC_NAMES[m] ?? m}: ${fmtMetric(m, a.metrics[m])}`}>
-        Measured once on {res.n_test.toLocaleString()} rows the model never saw. The true value lies between{" "}
-        {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.
+        Measured once on {res.n_test.toLocaleString()} rows the model never saw.{" "}
+        {a.ci[0] != null && a.ci[1] != null
+          ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>
+          : <>The test rows have too few examples of some class for a confidence interval{lower ? "; lower is better" : ""}.</>}
       </Head>
 
       {res.arms.length > 1 && (

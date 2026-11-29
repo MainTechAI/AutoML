@@ -110,7 +110,7 @@ export interface ArmResult {
   plan: Plan;
   metric: string;
   metrics: Record<string, number | null>;
-  ci: [number, number];
+  ci: [number | null, number | null];
   confusion: number[][];
   classes: string[];
   importance: { feature: string; importance: number; std: number }[] | null;

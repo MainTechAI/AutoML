@@ -117,12 +117,14 @@ Critical fixes are on by default; everything else is your call. The AI assistant
 
 - **Leak-free pipelines:** encoding, imputation, scaling and resampling are fitted inside each cross-validation fold.
 - **Stratified, shuffled k-fold** with out-of-fold predictions. The returned model is the bag of fold models that was validated.
-- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. Warm-start configurations are accepted (`warm_start=`).
+- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets kept apart from the benchmark; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
+- **Parallel trials** when single trials are cheap (TPE with a constant liar), one trial with all cores on big data.
+- **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits, cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
 - **Real constraints:** model size and single-row latency are feasibility constraints, checked again on the object that is saved.
 - **Greedy ensemble selection** (Caruana 2004) over out-of-fold predictions, within the size and latency limits.
 - **Threshold tuning** for binary label metrics.
-- **Robustness:** memory budgeting (oversized trials are stopped and kept models are pruned) and BLAS/OpenMP thread caps, so it is safe on 384-core HPC nodes.
-- **Coming in the next PR:** level-2 **stacking**, **parallel trials**, and **time-aware scheduling** that stops trials at the budget but always returns a model ([#79](https://github.com/MainTechAI/AutoML/issues/79)).
+- **Time-aware:** configurations that can't finish in time are skipped, and trials stop at the deadline once a model exists, so a fit always returns one.
+- **Robustness:** memory budgeting (oversized trials are stopped, kept models are pruned and freed memory goes back to the OS) and BLAS/OpenMP thread caps, so it is safe on 384-core HPC nodes.
 
 ### 5. Results you can act on
 
@@ -244,13 +246,16 @@ flowchart LR
 | AI assistant (review, plan) across four vendors | ✅ shipped | [#74](https://github.com/MainTechAI/AutoML/issues/74) |
 | Research agent and rigorous experiments | ✅ literature search, protocols, repeated-CV experiments; 🗺️ automatic plans per hypothesis | [#75](https://github.com/MainTechAI/AutoML/issues/75) |
 | Data connectors | ✅ files, links, Google Sheets, SQL, cloud storage; 🗺️ OAuth, warehouses, scheduled re-imports, write-back | [#76](https://github.com/MainTechAI/AutoML/issues/76) |
-| Stacking, parallel trials, time-aware search | 🚧 PR in review, benchmarked on CSC | [#79](https://github.com/MainTechAI/AutoML/issues/79) |
+| Stacking, parallel trials, time-aware search | ✅ shipped, benchmarked on CSC | [#79](https://github.com/MainTechAI/AutoML/issues/79) |
 | Faster prediction (refit on all data, distillation, ONNX), hard trial deadlines | 🗺️ planned | [#79](https://github.com/MainTechAI/AutoML/issues/79) |
 | Spark, Ray, Dask, Slurm, Kubernetes, warehouses | 🗺️ planned | [#77](https://github.com/MainTechAI/AutoML/issues/77) |
 | More HPO samplers through Optuna/OptunaHub (CMA-ES, GP, NSGA-II, SMAC, HEBO) | 🗺️ planned | [#78](https://github.com/MainTechAI/AutoML/issues/78) |
 | Benchmark: GPU runs for TabPFN/TabICL, 1-hour budgets, regression tasks | 🚧 14 systems done | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
-| Portfolio learned across datasets (replacing meta-learning) | 🗺️ planned | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
-| Regression, time series, text features, explainability and model cards, pip packaging, MLflow, deployment | 🗺️ planned | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
+| Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
+| pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | 🗺️ planned next | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
+| Time-aware and grouped validation splits (dates, repeated customer IDs) | 🗺️ planned | [#95](https://github.com/MainTechAI/AutoML/issues/95) |
+| Text columns (TF-IDF + SVD), high-cardinality encodings, native categoricals in GBDTs | 🗺️ planned | [#96](https://github.com/MainTechAI/AutoML/issues/96) |
+| Regression, time series, explainability and model cards, MLflow, deployment | 🗺️ planned | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
 
 ✅ available · 🚧 in progress · 🗺️ planned. Ideas and pull requests are welcome; open an issue first for larger changes.
 

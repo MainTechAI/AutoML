@@ -41,6 +41,11 @@ async def guard(request: Request, call_next):
     return await call_next(request)
 
 
+@app.exception_handler(storage.InvalidId)
+async def invalid_id(request: Request, exc: storage.InvalidId):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
 def _err(e: Exception, status: int = 400):
     raise HTTPException(status, str(e))
 
@@ -341,10 +346,23 @@ if (STATIC / "assets").exists():
     app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
 
 
+def _static_file(path: str) -> Path | None:
+    """A file inside STATIC, or None. Resolving first matters: on Windows ``STATIC / "C:/x"`` is ``C:/x``."""
+    if not path:
+        return None
+    root = STATIC.resolve()
+    try:
+        target = (root / path).resolve()
+    except (OSError, ValueError):
+        return None
+    return target if target.is_relative_to(root) and target.is_file() else None
+
+
 @app.get("/{path:path}", response_class=HTMLResponse)
 def spa(path: str):
-    if path and (STATIC / path).is_file() and ".." not in path:
-        return FileResponse(STATIC / path)
+    target = _static_file(path)
+    if target is not None:
+        return FileResponse(target)
     index = STATIC / "index.html"
     if not index.exists():
         return HTMLResponse("<p>The web UI is not built. Run <code>npm run build</code> in automl_studio/web.</p>")

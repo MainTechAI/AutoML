@@ -67,7 +67,8 @@ clf.save("model.joblib")                                          # predictor on
 - **Held-out AMLB benchmark, 5 minutes:** slightly worse than library defaults (p = 0.10).
 
 So `portfolio="auto"` switches at 15 minutes. `"learned"` and `"defaults"` force either; a list of
-`{"model": ..., "params": ...}` sets your own.
+`{"model": ..., "params": ...}` sets your own. With `models=[...]`, a family the learned portfolio has no entry for
+(such as `xgboost`) starts from its library defaults.
 
 `evaluate_config(X, y, model, params, metric, n_folds)` scores one configuration with the same pipeline and folds
 the search uses.
