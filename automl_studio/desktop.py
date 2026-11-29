@@ -135,6 +135,7 @@ def self_test(url: str) -> int:
 
 
 def _check_desktop_parts() -> None:
+    _check_model_libraries()
     from . import tray
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         _say("tray: not checked (no display)")
@@ -144,6 +145,27 @@ def _check_desktop_parts() -> None:
         n = unblock_bundled_dlls()
         import webview.platforms.winforms  # noqa: F401 - loads pythonnet and WebView2: what a window needs
         _say(f"native window: ok ({n} downloaded DLLs unblocked)")
+
+
+def _check_model_libraries() -> None:
+    """Fit a tiny model with every bundled boosting library: a packaged app with a broken or missing native
+    library (e.g. after trimming the build) fails here instead of in a user's search."""
+    import numpy as np
+    rng = np.random.RandomState(0)
+    X, y = rng.randn(80, 3), np.r_[np.zeros(40), np.ones(40)].astype(int)
+    fitted = []
+    for name, make in [("lightgbm", lambda: __import__("lightgbm").LGBMClassifier(n_estimators=5, verbose=-1)),
+                       ("xgboost", lambda: __import__("xgboost").XGBClassifier(n_estimators=5)),
+                       ("catboost", lambda: __import__("catboost").CatBoostClassifier(iterations=5, verbose=0,
+                                                                                       allow_writing_files=False))]:
+        try:
+            model = make()
+        except ImportError:
+            continue  # not installed in this build
+        model.fit(X, y)
+        assert model.predict_proba(X).shape == (80, 2), name
+        fitted.append(name)
+    _say(f"model libraries: ok ({', '.join(fitted)})")
 
 
 def _in_browser(url: str, online_link: str) -> int:

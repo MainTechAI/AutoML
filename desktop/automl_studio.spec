@@ -40,7 +40,10 @@ a = Analysis(  # noqa: F821
     binaries=binaries,
     hiddenimports=hidden,
     excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "matplotlib", "IPython", "notebook", "torch",
-              "tensorflow", "auto_ml", "meta_learning", "pytest"],
+              "tensorflow", "auto_ml", "meta_learning", "pytest",
+              # never used by the app: uvicorn[standard] extras (the app runs asyncio + h11, no WebSocket, no
+              # reload), CatBoost's optional plotting, and NVIDIA libraries for multi-GPU XGBoost
+              "uvloop", "httptools", "websockets", "watchfiles", "plotly", "nvidia"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)  # noqa: F821
