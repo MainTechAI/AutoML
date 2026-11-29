@@ -425,6 +425,8 @@ class ModelSelection:
         #              Meta-learning                     #
         ##################################################
         if self.metalearning == True:
+            warnings.warn('metalearning=True is experimental: on 52 held-out OpenML datasets its warm start '
+                          'showed no measurable benefit over defaults (see benchmarks/RESULTS.md).', UserWarning)
             meta_space = self._metalearning_space()
             if meta_space:
                 hyper_space_list.append({'name': 'MetaLearning', 'param': hp.choice('Algorithm_Params', meta_space)})

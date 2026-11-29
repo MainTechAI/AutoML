@@ -1,14 +1,16 @@
 # Everything the test suite needs (no GUI, no meta-feature extraction).
-catboost
-hyperopt
-imbalanced-learn
-joblib
-lightgbm
-numpy
-openpyxl
+# Lower bounds are versions the suite has been run with; CI installs the newest releases.
+catboost>=1.2.7
+hyperopt>=0.3.0          # 0.2.7 crashes with NumPy >= 2.5 after 20 TPE trials
+imbalanced-learn>=0.13
+joblib>=1.4
+lightgbm>=4.5
+numpy>=2.0
+openpyxl>=3.1
 optuna>=5.1
-pandas
-pytest
+pandas>=2.2
+pytest>=8.0
 scikit-learn>=1.6
-scipy
-xgboost
+scipy>=1.13
+threadpoolctl>=3.5
+xgboost>=2.1
