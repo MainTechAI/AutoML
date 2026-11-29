@@ -11,7 +11,7 @@ export default function ResearchView({ flow, settings, goSettings, setUp }: {
   setUp: (p: { repeats: number; folds: number; metric?: string }) => void;
 }) {
   const [question, setQuestion] = useState(() =>
-    flow.target ? `Best methods for predicting ${flow.target} from tabular data${flow.goal ? `: ${flow.goal}` : ""}` : "");
+    flow.target ? `Best methods for predicting “${flow.target}” from tabular data${flow.goal ? `: ${flow.goal}` : ""}` : "");
   const [res, setRes] = useState<Research | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

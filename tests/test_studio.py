@@ -191,6 +191,7 @@ def test_api_upload_profile_run_and_results(studio_home):
     res = st["result"]
     arm = res["arms"][0]
     assert 0.5 < arm["metrics"]["roc_auc"] <= 1 and arm["ci"][0] <= arm["metrics"]["roc_auc"] <= arm["ci"][1]
+    assert 0 < arm["threshold"] < 1 and arm["metrics"]["f1"] > 0  # labels use an F1-optimal threshold, not 0.5
     assert "cancel_date" not in res["features"] and "customer_id" not in res["features"]  # fixes applied
     assert len(res["comparisons"]) == 1 and "p_holm" in res["comparisons"][0]
     events, _ = runner.read_events(run_id)

@@ -119,6 +119,8 @@ export interface ArmResult {
   size_bytes: number;
   latency_ms: number;
   cv_score: number;
+  threshold: number | null;
+  threshold_note?: string | null;
   n_trials: number;
   fit_seconds: number;
 }

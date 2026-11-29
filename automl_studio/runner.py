@@ -124,6 +124,25 @@ def _boot_ci(fn, n: int, rng) -> tuple[float, float]:
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
+def _choose_threshold(clf, ytr) -> str | None:
+    """Binary models optimised for a probability metric predict labels at 0.5, which on imbalanced data can
+    mean never predicting the rare outcome. Like H2O, pick the threshold that maximises F1 on the search's
+    out-of-fold predictions (never the test rows); it is saved with the model and used by predict()."""
+    from sklearn.metrics import f1_score
+    if len(clf.classes_) != 2 or clf.threshold_ is not None or not getattr(clf, "ensemble_", None):
+        return None
+    if any(r.oof is None for _, r in clf.ensemble_):
+        return None
+    oof = sum(w * r.oof for w, r in clf.ensemble_)[:, 1]
+    y = clf.label_encoder_.transform(ytr)
+    grid = np.unique(np.quantile(oof, np.linspace(0.02, 0.98, 97)))
+    t = float(max(grid, key=lambda g: f1_score(y, (oof >= g).astype(int), zero_division=0)))
+    clf.threshold_ = clf.predictor_.threshold_ = t
+    from automl_v2.search import serialized_bytes
+    clf.final_size_bytes_ = serialized_bytes(clf.predictor_)  # the saved file now carries the threshold
+    return f"chosen to maximise F1 for “{clf.classes_[1]}” on the search's validation predictions"
+
+
 def _evaluate(clf, Xte, yte_enc, metric, rng):
     from sklearn.metrics import confusion_matrix
     from automl_v2.search import score_proba
@@ -360,6 +379,7 @@ def execute(folder: str, home: str) -> None:
                                    max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
                                    n_jobs=n_jobs, random_state=seed, callback=on_trial)
             clf.fit(Xtr, ytr)
+            threshold_note = _choose_threshold(clf, ytr)
             proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
             model_path = folder / f"model_{i}.joblib"
             clf.save(model_path)
@@ -373,7 +393,7 @@ def execute(folder: str, home: str) -> None:
                        ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
                        size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
                        cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
-                       fit_seconds=round(time.time() - t0, 1), threshold=clf.threshold_,
+                       fit_seconds=round(time.time() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
                        model_file=model_path.name, _proba=proba, _thr=clf.threshold_)
             arms_out.append(arm)
             _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),

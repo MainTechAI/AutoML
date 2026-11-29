@@ -80,6 +80,8 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
             <dt>Made of</dt><dd>{ensembleText(a)}</dd>
             <dt>File size</dt><dd>{fmtBytes(a.size_bytes)}{plan.max_model_bytes ? ` (limit ${fmtBytes(plan.max_model_bytes)})` : ""}</dd>
             <dt>One prediction</dt><dd>{a.latency_ms.toFixed(1)} ms{plan.max_predict_ms ? ` (limit ${plan.max_predict_ms} ms)` : ""}</dd>
+            {a.threshold !== null && a.threshold !== undefined && <><dt>Says “{a.classes[1]}” when</dt>
+              <dd>probability ≥ {a.threshold.toFixed(2)}{a.threshold_note ? <span className="small muted" style={{ display: "block" }}>{a.threshold_note}</span> : null}</dd></>}
             <dt>Models tried</dt><dd>{a.n_trials} in {Math.round(a.fit_seconds)} s</dd>
           </dl>
           <div className="row">
