@@ -10,9 +10,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from automl_v2 import AutoMLClassifier
-from automl_v2.preprocessing import HighCardinalityEncoder
-from automl_v2.text import Embedder, TextCategorizer, TextEncoder, detect_text_columns, is_text
+pytest.importorskip("pydantic")  # Studio dependencies: run by the studio workflow
+pytest.importorskip("fastapi")
+
+from automl_v2 import AutoMLClassifier  # noqa: E402
+from automl_v2.preprocessing import HighCardinalityEncoder  # noqa: E402
+from automl_v2.text import Embedder, TextCategorizer, TextEncoder, detect_text_columns, is_text  # noqa: E402
 
 BAD = ["charged twice", "billing error", "refund missing", "overcharged", "invoice wrong", "hidden fees",
        "payment taken twice", "support never answered"]
