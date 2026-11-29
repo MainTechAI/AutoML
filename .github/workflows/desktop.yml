@@ -1,0 +1,96 @@
+name: desktop
+
+# Builds the AutoML Studio desktop app for Windows, macOS and Linux, checks that each build can train a model
+# (--self-test), and attaches the archives to the GitHub release when a v* tag is pushed.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["desktop/**", "automl_studio/desktop.py", "automl_studio/__main__.py", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: AutoML-Studio-windows-x64.zip
+          - os: macos-latest
+            archive: AutoML-Studio-macos-arm64.zip
+          - os: ubuntu-latest
+            archive: AutoML-Studio-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      AUTOML_STUDIO_HOME: ${{ github.workspace }}/selftest-home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-v2.txt
+            requirements-studio.txt
+      - name: Install
+        shell: bash
+        run: |
+          python -m pip install -r requirements-v2.txt -r requirements-studio.txt "pyinstaller>=6.10"
+          # native window on Windows (WebView2) and macOS (WebKit); the Linux build opens the default browser
+          if [ "$RUNNER_OS" != "Linux" ]; then python -m pip install "pywebview>=5.3"; fi
+          python -m pip uninstall -y pytest || true
+      - name: Build
+        run: pyinstaller desktop/automl_studio.spec --noconfirm
+      - name: Self-test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/AutoML Studio/AutoML Studio.exe" -ArgumentList "--self-test" -Wait -PassThru
+          Get-Content "$env:AUTOML_STUDIO_HOME/selftest.log"
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Self-test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "dist/AutoML Studio.app/Contents/MacOS/AutoML Studio" --self-test
+      - name: Self-test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          "dist/AutoML Studio/AutoML Studio" --self-test
+      - name: Archive
+        shell: bash
+        run: |
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) 7z a -tzip -mx=5 "../${{ matrix.archive }}" "AutoML Studio" > /dev/null ;;
+            macOS) ditto -c -k --keepParent "AutoML Studio.app" "../${{ matrix.archive }}" ;;
+            Linux) tar -czf "../${{ matrix.archive }}" "AutoML Studio" ;;
+          esac
+          ls -lh "../${{ matrix.archive }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --generate-notes --title "AutoML Studio $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" AutoML-Studio-* --clobber
