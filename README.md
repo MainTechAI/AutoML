@@ -85,7 +85,7 @@ The app is five steps, plus Research and Settings:
 
 | Source | What it reads | Status |
 |---|---|---|
-| File on this computer | CSV, Excel, Parquet, JSON (up to 500 MB) | ✅ |
+| File on this computer | CSV, Excel, Parquet, JSON (up to 500 MB). Workbooks with several sheets: pick one, stack sheets that share columns, or import each | ✅ |
 | Link to a file | the same formats at any http(s) URL | ✅ |
 | Google Sheets | a sheet shared "Anyone with the link can view" | ✅ |
 | Database | a table or one read-only `SELECT` through SQLAlchemy (PostgreSQL, MySQL, SQL Server, SQLite, …) | ✅ |

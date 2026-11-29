@@ -1,5 +1,13 @@
 export type Severity = "info" | "warning" | "critical";
 
+export interface Workbook {
+  needs_sheet: true;
+  upload_id: string;
+  filename: string;
+  sheets: { name: string; n_rows: number; n_cols: number; columns: string[] }[];
+  stackable: string[];
+}
+
 export interface Fix {
   action: "drop_column" | "convert_datetime" | "drop_rare_classes" | "text_categories";
   column: string;

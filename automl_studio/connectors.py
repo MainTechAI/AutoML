@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 
-from .storage import read_table
+from .storage import STACK_SHEETS, read_table
 
 MAX_BYTES = 500 * 1024 * 1024
 DEFAULT_ROW_LIMIT = 1_000_000
@@ -96,12 +96,14 @@ def _download(url: str, suffix_hint: str = "") -> tuple[Path, str]:
 class UrlConnector(Connector):
     def __init__(self):
         super().__init__("url", "Link to a file", "A CSV, Excel, Parquet or JSON file on the web.",
-                         [Field("url", "File link", placeholder="https://example.com/data.csv")])
+                         [Field("url", "File link", placeholder="https://example.com/data.csv"),
+                          Field("sheet", "Sheet (Excel files)", required=False, placeholder="First sheet with data",
+                                help="A sheet name, or * to stack sheets that have the same columns.")])
 
     def read(self, cfg, table, limit):
         path, name = _download(cfg.get("url", "").strip())
         try:
-            return read_table(path, name).head(limit)
+            return read_table(path, name, _sheet(cfg)).head(limit)
         except Exception as e:  # noqa: BLE001
             raise ConnectorError(f"Downloaded, but could not read it as a table: {e}") from e
         finally:
@@ -122,6 +124,11 @@ def public_url(url: str) -> str:
     except ValueError:  # not a number
         port = ""
     return f"{u.scheme}://{host}{port}{u.path}"
+
+
+def _sheet(cfg: dict) -> str | None:
+    s = str(cfg.get("sheet") or "").strip()
+    return STACK_SHEETS if s == "*" else (s or None)
 
 
 def sheets_csv_url(link: str) -> str:
@@ -244,7 +251,9 @@ class ObjectStoreConnector(Connector):
             [Field("path", "File path", placeholder="s3://bucket/folder/data.parquet",
                    help="s3://, gs:// or az:// paths. Credentials come from your environment unless given below."),
              Field("key", "Access key (optional)", required=False),
-             Field("secret", "Secret (optional)", "password", required=False)],
+             Field("secret", "Secret (optional)", "password", required=False),
+             Field("sheet", "Sheet (Excel files)", required=False, placeholder="First sheet with data",
+                   help="A sheet name, or * to stack sheets that have the same columns.")],
             requires=["fsspec"], install="pip install fsspec s3fs (or gcsfs / adlfs)")
 
     def read(self, cfg, table, limit):
@@ -273,7 +282,7 @@ class ObjectStoreConnector(Connector):
         except Exception as e:  # noqa: BLE001
             raise ConnectorError(f"Could not read {path}: {str(e).splitlines()[0][:300]}") from e
         try:
-            return read_table(Path(tmp.name), Path(path).name).head(limit)
+            return read_table(Path(tmp.name), Path(path).name, _sheet(cfg)).head(limit)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
