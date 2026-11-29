@@ -51,9 +51,91 @@ def start(spec: dict) -> str:
     return run_id
 
 
+# ----------------------------------------------------------------------------- pause and resume
+# Pausing freezes the run process and its workers (psutil: SIGSTOP on Linux/macOS, NtSuspendProcess on Windows),
+# so a paused run uses no CPU. pause.json ({"paused_total": s, "paused_since": t | null}) is written by this
+# server only; the run process reads it through run_clock(), so time spent paused does not count towards the
+# time budget, the trial times or the elapsed time shown in the app and the tray.
+
+def _pause_info(folder: Path) -> dict:
+    return storage.read_json(folder / "pause.json", {}) or {}
+
+
+def _tree(run_id: str) -> list:
+    """The run process and its worker processes."""
+    import psutil
+    proc = _PROCS.get(run_id)
+    pid = proc.pid if proc is not None else (storage.read_json(run_dir(run_id) / "status.json", {}) or {}).get("pid")
+    if not pid:
+        return []
+    try:
+        parent = psutil.Process(int(pid))
+        return [parent] + parent.children(recursive=True)
+    except psutil.Error:
+        return []
+
+
+def pause(run_id: str) -> dict:
+    import psutil
+    folder = run_dir(run_id)
+    if status(run_id).get("state") != "running":
+        raise ValueError("Only a running search can be paused.")
+    tree = _tree(run_id)
+    if not tree:
+        raise ValueError("The run process is not running.")
+    info = _pause_info(folder)
+    storage.write_json(folder / "pause.json", dict(paused_total=float(info.get("paused_total") or 0.0),
+                                                   paused_since=time.time()))
+    tree[0].suspend()  # the run process first, so it cannot start new workers meanwhile
+    for p in tree[1:] + _tree(run_id)[1:]:
+        try:
+            p.suspend()
+        except psutil.Error:
+            pass
+    _emit(folder, "paused")
+    return status(run_id)
+
+
+def resume(run_id: str) -> dict:
+    folder = run_dir(run_id)
+    info = _pause_info(folder)
+    if not info.get("paused_since"):
+        raise ValueError("The search is not paused.")
+    total = float(info.get("paused_total") or 0.0) + time.time() - float(info["paused_since"])
+    storage.write_json(folder / "pause.json", dict(paused_total=total, paused_since=None))
+    _emit(folder, "resumed", paused_total=round(total, 2))  # while the run process is still frozen: one writer
+    _resume_tree(run_id)
+    return status(run_id)
+
+
+def _resume_tree(run_id: str) -> None:
+    import psutil
+    for p in reversed(_tree(run_id)):
+        try:
+            p.resume()
+        except psutil.Error:
+            pass
+
+
+def run_clock(folder: Path):
+    """For the run process: seconds that stand still while the run is paused (see pause.json)."""
+    cache = dict(at=-1.0, total=0.0, since=None)
+    path = folder / "pause.json"
+
+    def now() -> float:
+        t = time.time()
+        if t - cache["at"] > 0.5:
+            info = storage.read_json(path, {}) or {}
+            cache.update(at=t, total=float(info.get("paused_total") or 0.0), since=info.get("paused_since"))
+        return t - cache["total"] - (t - float(cache["since"]) if cache["since"] else 0.0)
+    return now
+
+
 def cancel(run_id: str) -> None:
     folder = run_dir(run_id)
     status = storage.read_json(folder / "status.json", {}) or {}
+    if _pause_info(folder).get("paused_since"):
+        resume(run_id)  # a frozen process does not act on SIGTERM until it runs again
     proc = _PROCS.get(run_id)
     if proc is not None and proc.is_alive():
         proc.terminate()
@@ -73,6 +155,11 @@ def status(run_id: str) -> dict:
     if st.get("state") == "running" and proc is not None and not proc.is_alive() and proc.exitcode not in (0, None):
         st = dict(st, state="failed", error=f"the run process stopped (exit code {proc.exitcode})")
         storage.write_json(folder / "status.json", st)
+    info = _pause_info(folder)
+    if info:
+        st = dict(st, paused_total=float(info.get("paused_total") or 0.0))
+        if info.get("paused_since") and st.get("state") == "running":
+            st = dict(st, state="paused", paused_since=info["paused_since"])
     return st
 
 
@@ -84,7 +171,7 @@ def list_runs() -> list[dict]:
             res = storage.read_json(p / "result.json") or {}
             out.append(dict(id=spec["id"], created=spec["created"], dataset=spec.get("dataset_name"),
                             target=spec.get("target"), arms=[a.get("title") for a in spec.get("arms", [])],
-                            state=(storage.read_json(p / "status.json") or {}).get("state"),
+                            state=status(p.name).get("state"),
                             best=res.get("best_summary")))
     return sorted(out, key=lambda r: -r["created"])
 
@@ -99,15 +186,17 @@ def active_runs() -> list[dict]:
         if not proc.is_alive():
             continue
         folder = run_dir(run_id)
-        st = storage.read_json(folder / "status.json", {}) or {}
-        if st.get("state") not in ("queued", "running"):
+        st = status(run_id)
+        if st.get("state") not in ("queued", "running", "paused"):
             continue
         spec = storage.read_json(folder / "spec.json", {}) or {}
         proto = spec.get("protocol") or {}
         splits = int(proto.get("repeats", 1)) * int(proto.get("folds", 1)) if proto.get("scheme") == "repeated_cv" else 1
         budget = sum(float(a.get("time_budget") or 0) for a in spec.get("arms", [])) * splits
         out.append(dict(id=run_id, dataset=spec.get("dataset_name"), target=spec.get("target"), state=st["state"],
-                        started=st.get("started") or spec.get("created"), budget=budget))
+                        started=st.get("started") or spec.get("created"), budget=budget,
+                        paused=float(st.get("paused_total") or 0.0)
+                        + (time.time() - float(st["paused_since"]) if st.get("paused_since") else 0.0)))
     return sorted(out, key=lambda r: r["started"] or 0)
 
 
@@ -377,6 +466,7 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
     repeats, k = int(proto.get("repeats", 3)), int(proto.get("folds", 5))
     enc = LabelEncoder().fit(y)
     yy = enc.transform(y)
+    clock = run_clock(folder)
     splits = [(r, tr, te) for r in range(repeats)
               for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
     _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
@@ -395,18 +485,18 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
         for a_i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=a_i, split=s_i, n_splits=len(splits), title=plan.get("title"),
                   time_budget=plan["time_budget"])
-            t0 = time.time()
+            t0 = clock()
 
             def on_trial(rec, a_i=a_i, s_i=s_i, t0=t0, plan=plan):
                 _emit(folder, "trial", arm=a_i, split=s_i, number=rec.number, model=rec.model,
                       score=_display(plan["metric"], rec.score), fit_seconds=round(rec.fit_seconds, 3),
-                      feasible=bool(rec.feasible), source=rec.source, elapsed=round(time.time() - t0, 2))
+                      feasible=bool(rec.feasible), source=rec.source, elapsed=round(clock() - t0, 2))
             try:
                 clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=metric, models=plan.get("models"),
                                        imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
                                        max_predict_ms=plan.get("max_predict_ms"),
                                        warm_start=plan.get("warm_start") or [], n_jobs=n_jobs, random_state=seed + s_i,
-                                       callback=on_trial, **plan_options(plan, steps))
+                                       callback=on_trial, clock=clock, **plan_options(plan, steps))
                 clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
                 value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
@@ -461,19 +551,20 @@ def execute(folder: str, home: str) -> None:
         _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1],
               classes=[str(c) for c in enc.classes_])
         rng = np.random.default_rng(seed)
+        clock = run_clock(folder)
         arms_out = []
         for i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=i, title=plan.get("title"), time_budget=plan["time_budget"])
-            t0 = time.time()
+            t0 = clock()
 
             def on_trial(rec, i=i, t0=t0):
                 _emit(folder, "trial", arm=i, number=rec.number, model=rec.model, score=_display(plan["metric"], rec.score),
                       fit_seconds=round(rec.fit_seconds, 3), feasible=bool(rec.feasible), source=rec.source,
-                      elapsed=round(time.time() - t0, 2))
+                      elapsed=round(clock() - t0, 2))
             clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=plan["metric"], models=plan.get("models"),
                                    imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
                                    max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
-                                   n_jobs=n_jobs, random_state=seed, callback=on_trial,
+                                   n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
                                    **plan_options(plan, category_steps(spec.get("fixes"), X)))
             clf.fit(Xtr, ytr)
             threshold_note = _choose_threshold(clf, ytr)
@@ -490,7 +581,7 @@ def execute(folder: str, home: str) -> None:
                        ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
                        size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
                        cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
-                       fit_seconds=round(time.time() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
+                       fit_seconds=round(clock() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
                        text_columns=[str(c) for c in clf.text_columns_],
                        high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
                        category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],

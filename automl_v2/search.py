@@ -279,7 +279,7 @@ class AutoMLClassifier:
                  memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
                  stacking: bool = True, portfolio: str | list = "auto",
                  text_features="auto", text_method: str = "tfidf", text_embedder=None, text_dims: int = 32,
-                 high_cardinality: str = "target", feature_steps=None,
+                 high_cardinality: str = "target", feature_steps=None, clock=None,
                  random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
         """memory_limit_bytes: memory for fitted models during the search; default a quarter of the memory
         available to the process. A trial whose fold models exceed it is stopped and recorded as failed,
@@ -294,7 +294,10 @@ class AutoMLClassifier:
         high_cardinality: "target" (categoricals with more than 64 levels get frequency + target encoding) or
         "ordinal" (integer codes / capped one-hot like the other categoricals).
         feature_steps: fitted objects with ``transform(DataFrame) -> DataFrame`` applied to the raw rows before
-        everything else, in training and in the saved predictor (e.g. automl_v2.text.TextCategorizer)."""
+        everything else, in training and in the saved predictor (e.g. automl_v2.text.TextCategorizer).
+        clock: a function returning seconds, used for the time budget and trial times instead of
+        time.perf_counter. An app that can pause a search passes a clock that stands still while it is paused,
+        so a pause does not use up the budget (AutoML Studio does)."""
         self.time_budget, self.metric, self.n_folds = time_budget, metric, n_folds
         self.models, self.imbalance = models, imbalance
         self.max_model_bytes, self.max_predict_ms, self.min_score = max_model_bytes, max_predict_ms, min_score
@@ -307,6 +310,7 @@ class AutoMLClassifier:
         self.text_features, self.text_method, self.text_embedder = text_features, text_method, text_embedder
         self.text_dims, self.high_cardinality = text_dims, high_cardinality
         self.feature_steps = list(feature_steps or [])
+        self.clock = clock
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -361,12 +365,15 @@ class AutoMLClassifier:
                                 self.label_encoder_, None, self.feature_steps)
         return measure_artifact(alone, self.raw_row_)
 
+    def _now(self) -> float:
+        return self.clock() if self.clock is not None else time.perf_counter()
+
     def _evaluate(self, name, params, X, y, folds, number, source) -> TrialRecord:
         spec = self.registry_[name]
         pipe = self._pipeline(spec, params)
         oof = np.zeros((len(y), self.n_classes_))
         fold_models = []
-        t0 = time.perf_counter()
+        t0 = self._now()
         held = 0
         for tr, va in folds:
             m = clone(pipe).fit(X.iloc[tr], y[tr])
@@ -376,9 +383,9 @@ class AutoMLClassifier:
             share = self.memory_budget_ / self.parallel_
             if held > share:  # e.g. a fully grown forest on 100k rows, times 5 folds
                 raise TrialTooLarge(f"{name} fold models need more than {share / 1e9:.2f} GB")
-            if self.records_ and time.perf_counter() > self.hard_deadline_ and len(fold_models) < len(folds):
+            if self.records_ and self._now() > self.hard_deadline_ and len(fold_models) < len(folds):
                 raise TrialTooSlow(f"{name} stopped after {len(fold_models)} folds at the time budget")
-        fit_s = time.perf_counter() - t0
+        fit_s = self._now() - t0
         bagged = BaggedModel(fold_models, self.n_classes_)
         size, latency = self._measure(bagged)
         score = score_proba(self.metric, y, oof)
@@ -491,7 +498,7 @@ class AutoMLClassifier:
                 clear_caches()  # fitted text steps live on in the models; cached outputs and vectors do not
 
     def _fit(self, X, y, cat_features=None):
-        t_start = time.perf_counter()
+        t_start = self._now()
         X, y, folds = self._prepare(X, y, cat_features)
         self.stack_records_: list[TrialRecord] = []
         names = list(self.registry_)
@@ -505,9 +512,12 @@ class AutoMLClassifier:
             """Skip a configuration that its family's history says cannot finish before the deadline."""
             with lock:
                 past = [r.fit_seconds for r in self.records_ if r.model == name]
-            return bool(past) and time.perf_counter() + float(np.median(past)) > self.hard_deadline_
+            return bool(past) and self._now() + float(np.median(past)) > self.hard_deadline_
 
         def objective(trial: optuna.Trial):
+            if self.clock is not None and self._now() >= deadline:  # Optuna's own timeout uses the wall clock
+                trial.study.stop()
+                raise optuna.TrialPruned("the time budget is used up")
             name = trial.suggest_categorical("model", names)
             fixed = trial.user_attrs.get("fixed_params")
             params = dict(fixed) if fixed is not None else self.registry_[name].suggest(trial)
@@ -556,8 +566,12 @@ class AutoMLClassifier:
         # on a 384-core node with 8 allotted that oversubscription made one trial take ~50x longer.
         with warnings.catch_warnings(), threadpool_limits(limits=self.ctx_.n_jobs):
             warnings.simplefilter("ignore")
-            self.study_.optimize(objective, timeout=max(1.0, deadline - time.perf_counter()), catch=(Exception,),
-                                 n_jobs=self.parallel_)
+            if self.clock is None:
+                self.study_.optimize(objective, timeout=max(1.0, deadline - self._now()), catch=(Exception,),
+                                     n_jobs=self.parallel_)
+            else:  # a pausable clock: stop by it, after the trial that crosses the deadline (as timeout= does)
+                stop = lambda study, trial: study.stop() if self._now() >= deadline else None  # noqa: E731
+                self.study_.optimize(objective, catch=(Exception,), n_jobs=self.parallel_, callbacks=[stop])
             self._prune_memory()
             if self.stacking:
                 self._stack(X, y, folds)
@@ -587,7 +601,7 @@ class AutoMLClassifier:
                                "relax max_model_bytes / max_predict_ms")
         self.final_size_bytes_, self.final_latency_ms_ = size, latency
         self.best_single_score_ = cands[0].score
-        self.fit_seconds_ = time.perf_counter() - t_start
+        self.fit_seconds_ = self._now() - t_start
         return self
 
     def _set_predictor(self, y):
@@ -651,7 +665,7 @@ class AutoMLClassifier:
             if len(bases) < max_bases and used + r.size_bytes <= cap:
                 bases.append(r)
                 used += r.size_bytes
-        if len(bases) < 2 or self.n_classes_ > 20 or time.perf_counter() > self.hard_deadline_:
+        if len(bases) < 2 or self.n_classes_ > 20 or self._now() > self.hard_deadline_:
             return  # with many classes the logit features explode (classes x bases)
         Z = stack_features([r.oof for r in bases])
         # Stackers are models too: `models=` limits them like any family (logreg / lightgbm must be allowed).
@@ -667,15 +681,15 @@ class AutoMLClassifier:
                                colsample_bytree=0.8, random_state=self.random_state,
                                n_jobs=self.n_jobs if self.n_jobs > 0 else -1, verbose=-1))))
         for name, with_features, make in configs:
-            if time.perf_counter() > self.hard_deadline_:
+            if self._now() > self.hard_deadline_:
                 break
-            t0 = time.perf_counter()
+            t0 = self._now()
             holder = StackedModel([r.bagged for r in bases], [], self.n_classes_, with_features)
             inp = holder.l2_input(X, Z)
             oof = np.zeros((len(y), self.n_classes_))
             try:
                 for tr, va in folds:
-                    if time.perf_counter() > self.end_:
+                    if self._now() > self.end_:
                         raise TrialTooSlow("stacking reached the time budget")
                     part_tr = inp.iloc[tr] if with_features else inp[tr]
                     part_va = inp.iloc[va] if with_features else inp[va]
@@ -690,7 +704,7 @@ class AutoMLClassifier:
                         and (self.max_predict_ms is None or latency <= self.max_predict_ms)
                         and (self.min_score is None or score >= self.min_score))
             rec = TrialRecord(-1 - len(self.stack_records_), name, dict(bases=[r.number for r in bases]), score,
-                              time.perf_counter() - t0, size, latency, feasible, "stack", oof, holder)
+                              self._now() - t0, size, latency, feasible, "stack", oof, holder)
             self.stack_records_.append(rec)
             if self.callback is not None:
                 try:

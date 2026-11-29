@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { api, events } from "../api";
+import { api, events, mode } from "../api";
 import { TrialChart } from "../components/charts";
 import { Button, ErrorNote, fmtMetric, fmtSeconds, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { RunInfo, TrialEvent } from "../types";
 
-export default function RunView({ runId, onTrials, finished }: { runId: string; onTrials: (t: TrialEvent[]) => void; finished: () => void }) {
+export default function RunView({ runId, onTrials, finished, restarted, again }: {
+  runId: string; onTrials: (t: TrialEvent[]) => void; finished: () => void;
+  restarted: (runId: string) => void; again: () => void;
+}) {
   const [info, setInfo] = useState<RunInfo | null>(null);
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [arm, setArm] = useState(0);
@@ -14,6 +17,11 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now() / 1000);
   const armStart = useRef<number>(Date.now() / 1000);
+  // Paused time does not count: the run's clock stands still while it is paused (runner.run_clock).
+  const pausedTotal = useRef(0);          // seconds paused so far in this run
+  const pausedAtArmStart = useRef(0);     // pausedTotal when the current plan started
+  const [pausedSince, setPausedSince] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const cb = useRef({ onTrials, finished });
   cb.current = { onTrials, finished };
 
@@ -34,11 +42,21 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
         setArm(e.arm);
         if (e.split !== undefined) setSplit({ i: e.split, n: e.n_splits });
         armStart.current = e.t;
+        pausedAtArmStart.current = pausedTotal.current;
         setLog((l) => [...l, e.split !== undefined ? `Split ${e.split + 1} of ${e.n_splits}: searching ${e.title}` : `Searching: ${e.title}`]);
       } else if (e.type === "arm_done") {
         setLog((l) => [...l, `Finished after ${e.n_trials} trials. Test ${METRIC_NAMES[e.metric] ?? e.metric}: ${fmtMetric(e.metric, e.score)}`]);
       } else if (e.type === "arm_failed") {
         setLog((l) => [...l, `Split ${e.split + 1}: this plan produced no model (${e.error}). The split is left out of the comparison.`]);
+      } else if (e.type === "paused") {
+        setPausedSince(e.t);
+        setState("paused");
+        setLog((l) => [...l, "Paused."]);
+      } else if (e.type === "resumed") {
+        pausedTotal.current = e.paused_total;
+        setPausedSince(null);
+        setState("running");
+        setLog((l) => [...l, "Resumed."]);
       } else if (e.type === "failed") {
         setError(e.error);
       }
@@ -56,16 +74,24 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
   const armTrials = trials.filter((t) => t.arm === arm && (split === null || t.split === split.i));
   const feasible = armTrials.filter((t) => t.feasible);
   const best = feasible.length ? (LOWER_IS_BETTER.has(metric) ? Math.min : Math.max)(...feasible.map((t) => t.score)) : null;
-  const elapsed = Math.max(0, now - armStart.current);
+  const paused = pausedTotal.current - pausedAtArmStart.current + (pausedSince !== null ? Math.max(0, now - pausedSince) : 0);
+  const elapsed = Math.max(0, now - armStart.current - paused);
+  const demo = __HOSTED__ && mode() === "demo";
+  const act = (path: string, then: (r: any) => void) => {
+    setBusy(true);
+    setError(null);
+    api.post<any>(`/api/runs/${runId}/${path}`).then(then).catch((e) => setError(e.message)).finally(() => setBusy(false));
+  };
   const budget = plan?.time_budget ?? 60;
 
   return (
     <>
-      <Head title={state === "cancelled" ? "Search stopped" : state === "failed" ? "The search failed" : "Searching"}>
+      <Head title={state === "cancelled" ? "Search stopped" : state === "failed" ? "The search failed" : state === "paused" ? "Search paused" : "Searching"}>
         {split ? `Split ${split.i + 1} of ${split.n}. ` : ""}
         {info && info.spec.arms.length > 1 ? `Plan ${arm + 1} of ${info.spec.arms.length}: ${plan?.title}. ` : ""}
         Every point is one model tried on data it did not train on.
       </Head>
+      {state === "paused" && <p className="notice info small">The search is frozen and uses no CPU. Its time budget waits too: the search continues where it stopped when you resume.</p>}
 
       <section className="panel">
         <div className="spread" style={{ alignItems: "flex-end" }}>
@@ -97,9 +123,15 @@ export default function RunView({ runId, onTrials, finished }: { runId: string; 
 
       <ErrorNote message={error} />
       <div className="row">
-        {(state === "running" || state === "queued") && (
-          <Button onClick={() => api.post(`/api/runs/${runId}/cancel`).then(() => setState("cancelled"))}>Stop the search</Button>
+        {state === "running" && !demo && <Button busy={busy} onClick={() => act("pause", () => undefined)}>Pause</Button>}
+        {state === "paused" && <Button kind="primary" busy={busy} onClick={() => act("resume", () => undefined)}>Resume</Button>}
+        {(state === "running" || state === "queued" || state === "paused") && (
+          <Button title="Ends the search; it cannot be continued, only started again" onClick={() => act("cancel", () => setState("cancelled"))}>Stop the search</Button>
         )}
+        {(state === "cancelled" || state === "failed") && !demo && <>
+          <Button kind="primary" busy={busy} onClick={() => act("restart", (r) => restarted(r.id))}>Start again</Button>
+          <Button onClick={again}>Change the plan</Button>
+        </>}
         {state === "done" && <Button kind="primary" onClick={finished}>See the results</Button>}
       </div>
     </>

@@ -17,7 +17,7 @@ AutoML Studio puts an icon in the system tray (on Windows, it may be under the ^
 onto the taskbar to keep it visible). It gets a green dot while runs are in progress. Its menu shows:
 - **Connection:** whether the app window, a browser tab or the [online interface](../automl_studio/web/README.md)
   is open and talking to the studio. Open pages check in every 20 seconds.
-- **Runs in progress,** each with elapsed time and planned search time.
+- **Runs in progress,** each with elapsed time and planned search time (paused runs say so; paused time does not count).
 - **CPU and RAM** of the computer, plus the RAM the studio and its runs use. **GPU** use and memory if there is
   an NVIDIA GPU (read with `nvidia-smi`, which comes with the driver). Training itself runs on the CPU.
 - **Open AutoML Studio**, **Open online interface** (already connected to this computer), **Stop all runs**, and

@@ -110,7 +110,8 @@ def status_lines(connected: dict, window_open: bool, runs: list[dict], stats: di
             run_lines.append(f"{name} · starting")
         else:
             planned = f" of {_duration(r['budget'])}" if r.get("budget") else ""
-            run_lines.append(f"{name} · {_duration(now - r['started'])}{planned}")
+            used = _duration(now - r["started"] - (r.get("paused") or 0.0))  # paused time does not count
+            run_lines.append(f"{name} · {'paused at ' if r.get('state') == 'paused' else ''}{used}{planned}")
     runs_title = f"Runs in progress: {len(runs)}" if runs else "No runs in progress"
     if len(run_lines) > MAX_RUN_LINES:
         run_lines = run_lines[:MAX_RUN_LINES - 1] + [f"… and {len(run_lines) - MAX_RUN_LINES + 1} more"]

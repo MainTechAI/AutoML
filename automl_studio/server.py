@@ -543,6 +543,34 @@ def cancel_run(run_id: str):
     return runner.status(run_id)
 
 
+@app.post("/api/runs/{run_id}/pause")
+def pause_run(run_id: str):
+    try:
+        return runner.pause(run_id)
+    except ValueError as e:
+        _err(e, 409)
+
+
+@app.post("/api/runs/{run_id}/resume")
+def resume_run(run_id: str):
+    try:
+        return runner.resume(run_id)
+    except ValueError as e:
+        _err(e, 409)
+
+
+@app.post("/api/runs/{run_id}/restart")
+def restart_run(run_id: str):
+    """Start a stopped (or failed) run again from the beginning, with the same data, fixes and plans."""
+    spec = storage.read_json(runner.run_dir(run_id) / "spec.json")
+    if spec is None:
+        raise HTTPException(404, "run not found")
+    if runner.status(run_id).get("state") in ("queued", "running", "paused"):
+        raise HTTPException(409, "The search is still going.")
+    keep = ("dataset_id", "dataset_name", "target", "arms", "fixes", "test_size", "seed", "protocol")
+    return dict(id=runner.start({k: spec[k] for k in keep if k in spec}))
+
+
 @app.get("/api/runs/{run_id}/model/{arm}")
 def download_model(run_id: str, arm: int):
     path = runner.run_dir(run_id) / f"model_{int(arm)}.joblib"
