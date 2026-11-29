@@ -4,6 +4,11 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Our requirement files hold minimum versions and CI installs the newest releases anyway.
+    # Only raise a minimum when a new release falls outside the allowed range; bumping every
+    # minimum to the latest release dropped Python 3.11 (numpy>=2.5 needs 3.12) and blocks
+    # installing next to other libraries (#89).
+    versioning-strategy: increase-if-necessary
     groups:
       python-deps:
         patterns: ["*"]
