@@ -32,7 +32,7 @@ STATIC = Path(__file__).parent / "static"
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
 # The official hosted interface; more (e.g. a fork's deployment) via AUTOML_STUDIO_ORIGINS="https://a,https://b".
-DEFAULT_HOSTED_ORIGIN = "https://auto-ml-six.vercel.app"
+DEFAULT_HOSTED_ORIGIN = "https://automl-lab.vercel.app"
 HOSTED_ORIGINS = {DEFAULT_HOSTED_ORIGIN} | {o.strip().rstrip("/") for o in
                                            os.environ.get("AUTOML_STUDIO_ORIGINS", "").split(",") if o.strip()}
 MAX_UPLOAD = 500 * 1024 * 1024
