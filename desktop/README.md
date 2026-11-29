@@ -12,18 +12,32 @@ The builds are not code-signed yet, so the first start shows a warning:
 
 WebView2 ships with Windows 10 and 11. If it is missing, the app opens your browser instead.
 
+## Tray icon
+AutoML Studio puts an icon in the system tray (on Windows, it may be under the ^ arrow next to the clock; drag it
+onto the taskbar to keep it visible). It gets a green dot while runs are in progress. Its menu shows:
+- **Connection:** whether the app window, a browser tab or the [online interface](../automl_studio/web/README.md)
+  is open and talking to the studio. Open pages check in every 20 seconds.
+- **Runs in progress,** each with elapsed time and planned search time.
+- **CPU and RAM** of the computer, plus the RAM the studio and its runs use. **GPU** use and memory if there is
+  an NVIDIA GPU (read with `nvidia-smi`, which comes with the driver). Training itself runs on the CPU.
+- **Open AutoML Studio**, **Open online interface** (already connected to this computer), **Stop all runs**, and
+  **Quit AutoML Studio**, which stops the runs and closes the app.
+
+Closing the window also quits the app. The exception is when runs are in progress: then the window hides, the
+runs carry on, and the tray icon says so. Click the icon to bring the window back.
+
 **Optional parts**
 - **Text embeddings** download their model (0.2–1.1 GB) the first time a plan uses them. Models live in `~/.cache/automl_v2/embeddings`.
 - **Local LLMs:** install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) separately, then choose it in Settings.
 
 ## Build it yourself
 ```bash
-pip install -r requirements-v2.txt -r requirements-studio.txt pyinstaller pywebview
+pip install -r requirements-v2.txt -r requirements-studio.txt pyinstaller pywebview pystray pillow
 pyinstaller desktop/automl_studio.spec --noconfirm
 "dist/AutoML Studio/AutoML Studio" --self-test   # macOS: "dist/AutoML Studio.app/Contents/MacOS/AutoML Studio" --self-test
 ```
 
-`--self-test` starts the server without a window, imports a small table, trains for 10 seconds in a separate process, and checks the test score. It writes the result to `selftest.log` in the studio folder. CI (`.github/workflows/desktop.yml`) builds and self-tests all three platforms on every change to the desktop files. Pushing a `v*` tag attaches the archives to a GitHub release.
+`--self-test` starts the server without a window, imports a small table, trains for 10 seconds in a separate process, and checks the test score. The packaged app also checks that the tray icon can be built and, on Windows, that the native window's .NET parts load even after the files were marked as downloaded. It writes the result to `selftest.log` in the studio folder. CI (`.github/workflows/desktop.yml`) builds and self-tests all three platforms on every change to the desktop files. Pushing a `v*` tag attaches the archives to a GitHub release.
 
 Other options: `--browser` opens the default browser instead of a window, `--port` picks the port, and `--debug` enables the web inspector. Server warnings go to `desktop.log` in the studio folder.
 

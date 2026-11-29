@@ -7,7 +7,8 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["desktop/**", "automl_studio/desktop.py", "automl_studio/__main__.py", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "automl_studio/desktop.py", "automl_studio/tray.py", "automl_studio/__main__.py",
+            "requirements-studio.txt", ".github/workflows/desktop.yml"]
 
 permissions:
   contents: read
@@ -40,7 +41,8 @@ jobs:
       - name: Install
         shell: bash
         run: |
-          python -m pip install -r requirements-v2.txt -r requirements-studio.txt "pyinstaller>=6.10"
+          python -m pip install -r requirements-v2.txt -r requirements-studio.txt "pyinstaller>=6.10" \
+            "pystray>=0.19" "pillow>=10"
           # native window on Windows (WebView2) and macOS (WebKit); the Linux build opens the default browser
           if [ "$RUNNER_OS" != "Linux" ]; then python -m pip install "pywebview>=5.3"; fi
           python -m pip uninstall -y pytest || true
@@ -50,6 +52,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # mark the DLLs as downloaded, as unzipping a release does: the app must still open its window
+          Get-ChildItem "dist/AutoML Studio" -Recurse -Filter *.dll | ForEach-Object {
+            Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
           $p = Start-Process -FilePath "dist/AutoML Studio/AutoML Studio.exe" -ArgumentList "--self-test" -Wait -PassThru
           Get-Content "$env:AUTOML_STUDIO_HOME/selftest.log"
           if ($p.ExitCode -ne 0) { exit 1 }
