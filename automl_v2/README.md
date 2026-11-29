@@ -1,39 +1,90 @@
-# automl_v2: reference core
+# automl_v2: the search core
 
-A compact replacement for `auto_ml/auto.py` + `models.py` + `utility/util.py`, written
-during the review to show the recommended design and to back the benchmark numbers in
-the review. It is a reference, not a drop-in for the GUI yet.
+The AutoML engine behind AutoML Studio, usable directly from Python. It replaces the 2020 engine
+(`auto_ml/auto.py` + `models.py` + `utility/util.py`); the PyQt GUI still uses the old one.
 
 ```python
 from automl_v2 import AutoMLClassifier
 
 clf = AutoMLClassifier(time_budget=300, metric="roc_auc",       # or accuracy, balanced_accuracy, f1, f1_macro, mcc, log_loss
-                       max_model_bytes=5_000_000, max_predict_ms=20,  # real constraints, not loss penalties
-                       imbalance=None)                            # or "class_weight", "threshold", "oversample", "undersample", "smote"
+                       max_model_bytes=5_000_000, max_predict_ms=50,  # real constraints, not loss penalties
+                       imbalance=None,                            # or "class_weight", "threshold", "oversample", "undersample", "smote"
+                       n_jobs=8)                                  # cores; trials run in parallel when they are cheap
 clf.fit(X_train_df, y_train)                                      # categoricals detected from dtypes, NaN allowed
 clf.predict(X_test_df); clf.predict_proba(X_test_df)
-clf.leaderboard_                                                  # every trial, its cost, feasibility and ensemble weight
+clf.leaderboard_                                                  # every trial and stacker: score, cost, feasibility, ensemble weight
 clf.save("model.joblib")                                          # predictor only; joblib.load() it anywhere
 ```
 
-How it works:
+## How it works
 
-1. **Leak-free pipelines.** Encoding, imputation, scaling and resampling are steps of an
-   imblearn `Pipeline` fitted inside each fold.
-2. **Stratified, shuffled K-fold with OOF predictions.** The K fold models of a trial form a
+1. **Leak-free pipelines.** Encoding, imputation, scaling and resampling are steps of an imblearn
+   `Pipeline` fitted inside each fold.
+2. **Stratified, shuffled K-fold with out-of-fold (OOF) predictions.** The K fold models of a trial form a
    bagged predictor, so the returned model is exactly the model that was validated.
-3. **Zero-shot portfolio, then TPE.** Library defaults (and any `warm_start=[{"model": ..., "params": ...}]`
-   configs, e.g. from meta-learning) are evaluated first; Optuna TPE with feasibility-aware
-   constraints continues from there.
-4. **Greedy ensemble selection** (Caruana 2004) over the OOF predictions of the top trials.
-5. **Threshold tuning** for binary label metrics (on by default for balanced accuracy / F1 / MCC).
-6. **Limits apply to what you deploy.** Ensemble selection only adds members while their summed
-   size and latency fit the limits. Then the saved predictor itself is serialized and timed end
-   to end on one raw row, falling back to the best single model that fits
-   (`final_size_bytes_`, `final_latency_ms_`).
-7. **Columns are matched by name.** A model trained on a DataFrame looks columns up by label at
-   prediction time, so reordered columns give the same predictions; missing or duplicate
-   columns raise a `ValueError`.
+3. **Zero-shot portfolio, then TPE.** The search first evaluates a portfolio of configurations, then Optuna
+   TPE with feasibility-aware constraints continues from there.
+   - From a 15-minute budget up, it uses the 25 configurations learned across 100 OpenML datasets (see
+     [Learned portfolio](#learned-portfolio)), cheap and strong ones first.
+   - Below 15 minutes, it uses each family's library defaults, which measured slightly better at 5 minutes.
 
-Run the tests with `pytest -q tests` (needs scikit-learn, optuna, imbalanced-learn; lightgbm,
-xgboost and catboost are used when installed).
+   `warm_start=` adds your own configurations.
+4. **Parallel trials** (`n_parallel="auto"`). Up to 4 trials run at once when single trials are cheap, splitting
+   cores and memory between them. On big or many-class data one trial gets all the cores.
+5. **Stacking** (`stacking=True`). After the search, level-2 models are cross-fitted on the same folds over the
+   best trials' OOF predictions: logistic regression on their logits, and LightGBM on the columns plus logits.
+   Inputs are diverse, best of each family first. A stacker is just another candidate, so ensemble selection
+   decides whether it is used. It is skipped above 20 classes.
+6. **Greedy ensemble selection** (Caruana 2004) over all candidates' OOF predictions.
+7. **Threshold tuning** for binary label metrics (on by default for balanced accuracy / F1 / MCC).
+8. **Limits apply to what you deploy.** Ensemble selection only adds members while their summed size and latency
+   fit the limits. Then the saved predictor itself is serialized and timed end to end on one raw row, falling
+   back to the best single model that fits (`final_size_bytes_`, `final_latency_ms_`).
+9. **Time and memory safety.**
+   - A configuration whose family's history says it can't finish in time is skipped.
+   - A running trial stops between folds at the deadline, but only once a model exists, so a fit always returns
+     one.
+   - Kept models are pruned to a memory budget (`memory_limit_bytes`, default a quarter of the memory the
+     process may use, read from cgroups or Slurm), and freed memory is returned to the OS.
+   - BLAS/OpenMP pools are capped at `n_jobs`.
+10. **Columns are matched by name.** A model trained on a DataFrame looks columns up by label at prediction
+    time; missing or duplicate columns raise a `ValueError`.
+
+## Learned portfolio
+
+`automl_v2/portfolio.json` is built by [`benchmarks/portfolio`](../benchmarks/portfolio/README.md):
+1. 161 candidate configurations (random draws from the spaces in `spaces.py`, plus each family's defaults) are
+   scored by 3-fold CV on 100 OpenML classification datasets. None of them is in the AutoML Benchmark suite used
+   for evaluation.
+2. 25 configurations are selected greedily, for the best normalised score across datasets.
+3. They are ordered by gain per unit of run time.
+
+**Results**
+- **Training datasets:** leaving each one out of the selection, the portfolio beats the library defaults on 69
+  datasets and loses on 14.
+- **Held-out AMLB benchmark, 30 minutes:** better than the previous automl_v2 on 35 tasks and worse on 20
+  (p = 0.013).
+- **Held-out AMLB benchmark, 5 minutes:** slightly worse than library defaults (p = 0.10).
+
+So `portfolio="auto"` switches at 15 minutes. `"learned"` and `"defaults"` force either; a list of
+`{"model": ..., "params": ...}` sets your own.
+
+`evaluate_config(X, y, model, params, metric, n_folds)` scores one configuration with the same pipeline and folds
+the search uses.
+
+## Options at a glance
+
+| Option | Default | Meaning |
+|---|---|---|
+| `time_budget` | 300 | seconds for search, stacking and ensembling |
+| `metric` | `"roc_auc"` | optimised metric (greater is better internally; `log_loss` is negated) |
+| `models` | all installed | restrict to model families, e.g. `["lightgbm", "logreg"]` |
+| `max_model_bytes`, `max_predict_ms` | none | limits on the saved predictor |
+| `portfolio` | `"auto"` | learned from 15 min up, else defaults; or `"learned"`, `"defaults"`, a list of configurations |
+| `stacking` | `True` | level-2 stackers as ensemble candidates |
+| `n_parallel` | `"auto"` | trials at once |
+| `memory_limit_bytes` | ¼ of available | memory for kept models |
+| `callback` | none | called with each trial record (AutoML Studio uses it for live progress) |
+
+Run the tests with `pytest -q tests/test_automl_v2.py` (needs scikit-learn, optuna, imbalanced-learn;
+lightgbm, xgboost and catboost are used when installed).

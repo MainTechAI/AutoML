@@ -64,6 +64,48 @@ The 6-dataset pilot in the review (and in #70) reported automl_v2 slightly ahead
 4. **Refit-on-full-data or distillation** for deployment size and latency.
 5. **GPU foundation models as ensemble members** for small data.
 
+## automl_v2 improvements: stacking, parallel trials, learned portfolio
+
+**Setup:** the same 55 tasks, folds, seeds and resources as above. Each variant is the previous automl_v2 plus
+the listed changes. Ranks are among all systems in the comparison: 12 at 300 s, 7 at 1800 s. "vs old v2" is
+tasks won / lost and the two-sided Wilcoxon p on normalised scores. Raw results:
+`results/amlb_roihu_v2_variants.tgz`; summary: `results/summary_v2_variants.csv`.
+
+| Variant | 300 s rank | 300 s vs old v2 | 1800 s rank | 1800 s vs old v2 | Median model / latency (300 s) | Runs >10% over budget (300 s) |
+|---|---|---|---|---|---|---|
+| old v2 | 5.77 | n/a | 4.12 | n/a | 158 MB / 222 ms | 12.8% |
+| + parallel trials, time and memory fixes (no stacking) | 5.99 | 25 / 28, p = 0.37 | 4.45 | 22 / 31, p = 0.32 | **104 MB / 163 ms** | **7.9%** |
+| + stacking, library-default portfolio | **4.86** | 33 / 20, p = 0.084 | 4.44 | 25 / 30, p = 0.95 | 173 MB / 350 ms | 14.5% |
+| + stacking, learned portfolio (accuracy order) | 5.96 | 28 / 27, p = 0.64 | 3.69 | 32 / 23, p = 0.035 | 161 MB / 287 ms | 13.3% |
+| + stacking, learned portfolio (anytime order) | 5.64 | 34 / 21, p = 0.95 | **3.66** | **35 / 20, p = 0.013** | 102 MB / 299 ms | 17.0% |
+
+AutoGluon ranks 2.86 at 300 s and 2.44 at 1800 s in the same comparison.
+
+**Paired tests between variants**
+- Stacking vs no stacking (both with library defaults), 300 s: 33 / 20, **p = 0.039**.
+- Learned portfolio (anytime order) vs library defaults (both with stacking):
+  - 1800 s: 37 / 16, **p = 0.005**;
+  - 300 s: 25 / 30, p = 0.10.
+
+**Decisions shipped**
+- **Stacking on.** It helps at short budgets and is neutral at long ones. It costs latency, and ensemble
+  selection drops it when it doesn't help.
+- **Parallel trials plus the time and memory fixes.** Same accuracy, with smaller and faster models and fewer
+  overruns. They also removed the out-of-memory kills and "no model" failures found during these runs.
+- **`portfolio="auto"`:** the learned portfolio from 15 minutes up, library defaults below.
+  - The portfolio is significantly better at 1800 s and slightly worse at 300 s.
+  - The switch point between those two measured budgets is a judgement, not a measured optimum.
+
+**Learned portfolio:** 25 configurations, selected from 161 candidates evaluated by 3-fold CV on 100 OpenML
+datasets that are disjoint from this suite ([`benchmarks/portfolio`](portfolio/README.md)). Leave-one-dataset-out
+on those training datasets: 69 wins, 14 losses against library defaults.
+
+**Still open**
+- **Budget overruns:** 300 s runs still exceed the budget by more than 10% in 13–17% of cases with stacking, mostly
+  from the final ensemble measurement on large data.
+- **Latency:** stacking roughly doubles single-row latency.
+- Both are tracked in #79.
+
 ## Meta-learning warm start (52 held-out OpenML datasets)
 
 `metalearning_eval.py` holds out 25% of each dataset and computes meta-features on the rest only. The dataset itself and same-name versions are excluded from the neighbours. Values below are test-accuracy differences (Wilcoxon, Holm across 17 comparisons).

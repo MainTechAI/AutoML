@@ -1,5 +1,6 @@
 """Regression tests for the bugs found in the review (run: pytest -q tests)."""
 import os
+import time
 
 import numpy as np
 import pandas as pd
@@ -135,3 +136,63 @@ def test_memory_limit_stops_oversized_trials_and_bounds_kept_models():
     assert sum(r.size_bytes for r in kept) <= limit
     errors = [t.user_attrs.get("error", "") for t in clf.study_.trials]
     assert any("TrialTooLarge" in e for e in errors)
+
+def test_stacking_adds_cross_fitted_level2_candidates():
+    X, y = make_classification(600, 12, n_informative=6, flip_y=0.05, random_state=1)
+    clf = AutoMLClassifier(time_budget=25, n_folds=3, models=["hist_gb", "logreg", "random_forest"],
+                           random_state=0, n_jobs=2).fit(X, y)
+    stacks = {r.model for r in clf.stack_records_}
+    assert "stack_logreg" in stacks
+    assert all(r.oof is not None and r.oof.shape == (600, 2) for r in clf.stack_records_)
+    assert clf.ensemble_oof_score_ >= clf.best_single_score_ - 1e-9  # selection never makes OOF worse
+    assert clf.predict_proba(X[:5]).shape == (5, 2)
+    no_stack = AutoMLClassifier(time_budget=10, n_folds=3, models=["logreg"], stacking=False).fit(X, y)
+    assert no_stack.stack_records_ == []
+
+
+def test_parallel_trials_are_consistent():
+    X, y = load_breast_cancer(return_X_y=True)
+    clf = AutoMLClassifier(time_budget=20, n_folds=3, models=["hist_gb", "logreg", "random_forest"],
+                           n_jobs=4, n_parallel=2, random_state=0).fit(X, y)
+    numbers = [r.number for r in clf.records_]
+    assert clf.parallel_ == 2 and len(numbers) == len(set(numbers)) and len(numbers) >= 3
+
+
+def test_time_budget_is_respected_by_slow_models():
+    X, y = make_classification(4000, 30, random_state=0)
+    t0 = time.perf_counter()
+    clf = AutoMLClassifier(time_budget=15, n_folds=5, models=["svm", "random_forest"], random_state=0).fit(X, y)
+    assert time.perf_counter() - t0 < 15 * 1.6  # trials stop at the deadline instead of overrunning it
+    assert clf.records_
+
+def test_evaluate_config_scores_one_configuration():
+    from automl_v2 import evaluate_config
+    X, y = load_breast_cancer(return_X_y=True, as_frame=True)
+    r = evaluate_config(X, y, "logreg", {"C": 0.5}, metric="roc_auc", n_folds=3)
+    assert 0.9 < r["score"] <= 1 and r["fit_seconds"] > 0 and r["oof"].shape == (len(y), 2)
+    with pytest.raises(ValueError):
+        evaluate_config(X, y, "no_such_model")
+
+
+def test_portfolio_option_controls_the_first_trials():
+    X, y = load_breast_cancer(return_X_y=True)
+    custom = [dict(model="logreg", params={"C": 0.1}), dict(model="hist_gb", params={"max_iter": 50})]
+    clf = AutoMLClassifier(time_budget=8, n_folds=3, models=["logreg", "hist_gb"], portfolio=custom,
+                           stacking=False, random_state=0).fit(X, y)
+    first = sorted(clf.records_, key=lambda r: r.number)[:2]
+    assert [(r.model, r.params, r.source) for r in first] == [("logreg", {"C": 0.1}, "portfolio"),
+                                                              ("hist_gb", {"max_iter": 50}, "portfolio")]
+    defaults = AutoMLClassifier(time_budget=5, n_folds=3, models=["logreg"], portfolio="defaults",
+                                stacking=False).fit(X, y)
+    assert sorted(defaults.records_, key=lambda r: r.number)[0].params == {}
+
+def test_auto_portfolio_switches_with_the_budget():
+    from automl_v2.spaces import default_registry
+    reg = {k: v for k, v in default_registry().items() if k in ("logreg", "lightgbm")}
+    short, long = AutoMLClassifier(time_budget=300), AutoMLClassifier(time_budget=1800)
+    for clf in (short, long):
+        clf.registry_ = reg
+    assert short._portfolio(list(reg)) == [(n, p) for n in reg for p in reg[n].portfolio]  # library defaults
+    learned = long._portfolio(list(reg))
+    assert learned and all(n in reg for n, _ in learned) and learned != short._portfolio(list(reg))
+
