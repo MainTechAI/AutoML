@@ -12,7 +12,7 @@ import pandas as pd
 
 MAX_PROFILE_ROWS = 50_000   # checks run on a sample; enough for every statistic below
 LEAK_SCORE = 0.98           # one column alone predicting the target this well is almost never real
-FIX_ACTIONS = ("drop_column", "convert_datetime", "drop_rare_classes")
+FIX_ACTIONS = ("drop_column", "convert_datetime", "drop_rare_classes", "text_categories")
 
 
 def _kind(s: pd.Series) -> str:
@@ -33,7 +33,8 @@ def _kind(s: pd.Series) -> str:
         if sample.str.len().between(6, 40).mean() > 0.9 and \
                 pd.to_datetime(sample, errors="coerce", format="mixed").notna().mean() > 0.9:
             return "datetime"
-    if sample.str.len().mean() > 40 and non_null.nunique() > 0.5 * len(non_null):
+    from automl_v2.text import is_text
+    if is_text(s):  # the engine's own test, so the studio and the search agree on what is text
         return "text"
     return "categorical"
 
@@ -88,20 +89,24 @@ def profile(df: pd.DataFrame, target: str | None = None) -> dict:
                                  "Mostly empty columns rarely help and can hide data-collection problems.", c,
                                  dict(action="drop_column", column=c)))
         integerish = kind != "numeric" or bool((pd.to_numeric(s.dropna(), errors="coerce") % 1 == 0).all())
-        if nun > 50 and col["unique_ratio"] > 0.95 and integerish and kind in ("numeric", "categorical", "text"):
+        if nun > 50 and col["unique_ratio"] > 0.95 and integerish and kind in ("numeric", "categorical"):
             checks.append(_check("id_like", "warning", f"“{c}” looks like an ID",
                                  "Almost every row has its own value. IDs let a model memorise rows instead of "
                                  "learning patterns.", c, dict(action="drop_column", column=c)))
-        elif kind == "categorical" and nun > 100:
+        elif kind == "categorical" and nun > 64:
             checks.append(_check("high_cardinality", "info", f"“{c}” has {nun} different values",
-                                 "It is encoded as categories; if it is free text, a text feature would work better.", c))
+                                 "Models get how common each value is and how often each outcome occurs with it "
+                                 "(target encoding, computed inside each validation fold), instead of arbitrary "
+                                 "codes.", c))
         if kind == "datetime":
             checks.append(_check("datetime", "info", f"“{c}” contains dates",
                                  "Splitting dates into year, month, weekday and hour lets models use them.", c,
                                  dict(action="convert_datetime", column=c)))
         if kind == "text":
             checks.append(_check("text", "info", f"“{c}” looks like free text",
-                                 "Text columns are treated as categories for now.", c))
+                                 "It is turned into text features (word and character patterns, or a local "
+                                 "language model's embeddings; choose in the plan). You can also let an AI sort the "
+                                 "texts into categories that you review.", c))
 
     dup = float(sample.duplicated().mean())
     if dup > 0.01:
@@ -191,6 +196,8 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict]) -> tuple[pd.Da
             raise ValueError(f"unknown fix action {action!r}")
         if col not in df.columns:
             continue
+        if action == "text_categories":
+            continue  # applied inside the model (automl_v2 feature step), see runner
         if action == "drop_column" and col != target:
             df = df.drop(columns=[col])
             log.append(f"Dropped “{col}”")

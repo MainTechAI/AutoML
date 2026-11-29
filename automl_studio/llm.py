@@ -1,11 +1,11 @@
-"""One small interface over several LLM vendors: Anthropic, OpenAI, Google Gemini and local Ollama.
+"""One small interface over several LLM vendors: Anthropic, OpenAI, Google Gemini, and local Ollama or LM Studio.
 
 Every feature needs the same thing from a model: a JSON object that matches a schema. Each provider uses its
 vendor's native structured-output mode; the result is then validated with pydantic, and a failed validation is
 sent back once with the error so the model can correct itself.
 
 Vendor SDKs are optional imports: install only the ones you use (`anthropic`, `openai`, `google-genai`).
-Ollama is called over its local HTTP API with httpx.
+Ollama and LM Studio are called over their local HTTP APIs with httpx.
 """
 from __future__ import annotations
 
@@ -216,8 +216,45 @@ class OllamaProvider(Provider):
         return sorted(m["name"] for m in r.json().get("models", []))
 
 
+class LMStudioProvider(Provider):
+    """LM Studio's local server (OpenAI-compatible API, structured output through ``response_format``)."""
+    name, title, default_model, needs_key = "lmstudio", "LM Studio (local)", "", False
+
+    @property
+    def base(self):
+        return (self.cfg.base_url or os.environ.get("LMSTUDIO_HOST") or "http://localhost:1234").rstrip("/")
+
+    def complete_json(self, system, prompt, schema, max_tokens, effort):
+        import httpx
+        if not self.model:
+            raise LLMError("Choose an LM Studio model first (Settings).")
+        try:
+            r = httpx.post(f"{self.base}/v1/chat/completions", timeout=1800, json=dict(
+                model=self.model, max_tokens=max_tokens, temperature=0.2, stream=False,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                response_format={"type": "json_schema",
+                                 "json_schema": {"name": "result", "strict": True, "schema": schema}}))
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"Could not get an answer from LM Studio at {self.base}: {e}") from e
+        choice = r.json()["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise LLMError("The answer was cut off (max tokens).")
+        return choice["message"]["content"]
+
+    def list_models(self):
+        import httpx
+        try:
+            r = httpx.get(f"{self.base}/v1/models", timeout=10)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"LM Studio is not reachable at {self.base}. Start its local server "
+                           "(Developer tab, or `lms server start`).") from e
+        return sorted(m["id"] for m in r.json().get("data", []) if "embed" not in m["id"].lower())
+
+
 PROVIDERS: dict[str, type[Provider]] = {p.name: p for p in (AnthropicProvider, OpenAIProvider, GeminiProvider,
-                                                            OllamaProvider)}
+                                                            OllamaProvider, LMStudioProvider)}
 
 
 def make_provider(cfg: ProviderConfig) -> Provider:

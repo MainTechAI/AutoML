@@ -8,7 +8,8 @@ import stat
 from . import storage
 from .llm import PROVIDERS, ProviderConfig
 
-DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434", share_samples=False)
+DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434",
+                lmstudio_url="http://localhost:1234", share_samples=False)
 SERVICE = "automl-studio"
 
 
@@ -28,7 +29,7 @@ def load() -> dict:
 
 def save(update: dict) -> dict:
     data = load()
-    for k in ("provider", "ollama_url", "share_samples"):
+    for k in ("provider", "ollama_url", "lmstudio_url", "share_samples"):
         if k in update:
             data[k] = update[k]
     if "models" in update and isinstance(update["models"], dict):
@@ -97,4 +98,4 @@ def provider_config(name: str | None = None) -> ProviderConfig:
     data = load()
     name = name or data["provider"]
     return ProviderConfig(provider=name, model=data["models"].get(name, ""), api_key=get_key(name),
-                          base_url=data["ollama_url"] if name == "ollama" else None)
+                          base_url=data.get(f"{name}_url") if name in ("ollama", "lmstudio") else None)

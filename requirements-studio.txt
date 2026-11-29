@@ -8,6 +8,8 @@ pyarrow>=16
 openpyxl>=3.1
 # data connectors: databases (add your driver, e.g. psycopg or pymysql); cloud storage needs fsspec + s3fs/gcsfs/adlfs
 sqlalchemy>=2.0
+# local sentence embeddings for free-text columns (ONNX, no PyTorch; models download on first use)
+fastembed>=0.9
 # AI providers: install the ones you use
 anthropic>=2.14
 openai>=1.50

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, connectors, presets, profiling, runner, settings, storage
+from . import __version__, assistant, connectors, presets, profiling, runner, settings, storage, text_categories
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -160,6 +160,7 @@ class SettingsIn(BaseModel):
     provider: str | None = None
     models: dict | None = None
     ollama_url: str | None = None
+    lmstudio_url: str | None = None
     share_samples: bool | None = None
 
 
@@ -237,6 +238,102 @@ async def ai_plan(body: AskIn):
         _err(e, 502)
 
 
+# ----------------------------------------------------------------------------- AI categories for text columns
+class TextSampleIn(BaseModel):
+    dataset_id: str
+    column: str
+    n: int = 300
+    seed: int = 0
+
+
+class TaxonomyIn(BaseModel):
+    dataset_id: str
+    column: str
+    n_samples: int = 150
+    max_groups: int = 8
+    max_subgroups: int = 6
+    instructions: str = ""
+    allow_remote: bool = False
+
+
+class LabelIn(BaseModel):
+    taxonomy: dict
+    texts: list[str]
+    allow_remote: bool = False
+
+
+class TrainCategoriesIn(BaseModel):
+    dataset_id: str
+    column: str
+    taxonomy: dict
+    labels: list[dict]
+    method: str = "tfidf"
+    embedder: str | None = None
+
+
+def _text_df(ds_id: str, column: str):
+    df = storage.load_dataset(ds_id)
+    if column not in df.columns:
+        raise HTTPException(404, f"no column named {column!r}")
+    return df
+
+
+@app.post("/api/text-categories/sample")
+def text_sample(body: TextSampleIn):
+    df = _text_df(body.dataset_id, body.column)
+    return dict(texts=text_categories.sample_texts(df, body.column, max(1, min(body.n, 5000)), body.seed))
+
+
+@app.post("/api/text-categories/propose")
+async def text_propose(body: TaxonomyIn):
+    df = _text_df(body.dataset_id, body.column)
+    provider = _provider()
+    try:
+        text_categories.check_privacy(provider, body.allow_remote, _share())
+        texts = text_categories.sample_texts(df, body.column, max(20, min(body.n_samples, 400)))
+        tax = await asyncio.to_thread(text_categories.propose, provider, body.column, texts,
+                                      max(2, min(body.max_groups, 15)), max(1, min(body.max_subgroups, 10)),
+                                      body.instructions)
+    except LLMError as e:
+        _err(e, 502)
+    return dict(taxonomy=tax, provider=provider.name, model=provider.model)
+
+
+@app.post("/api/text-categories/label")
+async def text_label(body: LabelIn):
+    provider = _provider()
+    try:
+        text_categories.check_privacy(provider, body.allow_remote, _share())
+        texts = [str(t)[:2000] for t in body.texts[:200]]
+        ids = await asyncio.to_thread(text_categories.label, provider, body.taxonomy, texts)
+    except LLMError as e:
+        _err(e, 502)
+    except ValueError as e:
+        _err(e)
+    return dict(labels=[dict(text=t, subgroup_id=i, source="ai") for t, i in zip(texts, ids)])
+
+
+@app.post("/api/text-categories/train")
+async def text_train(body: TrainCategoriesIn):
+    df = _text_df(body.dataset_id, body.column)
+    method = "embedding" if body.method == "embedding" else "tfidf"
+    try:
+        out = await asyncio.to_thread(text_categories.train, df, body.column, body.taxonomy, body.labels, method,
+                                      body.embedder if method == "embedding" else None)
+        out["preview"] = await asyncio.to_thread(text_categories.preview, df, out["id"], 100)
+    except (ValueError, ImportError) as e:
+        _err(e)
+    return out
+
+
+@app.get("/api/text-categories/{model_id}")
+def text_model(model_id: str):
+    m = text_categories.meta(model_id)
+    if m is None:
+        raise HTTPException(404, "not found")
+    return m
+
+
 @app.post("/api/research")
 async def ai_research(body: ResearchIn):
     prof = _profile(body.dataset_id, body.target) if body.dataset_id else None
@@ -276,6 +373,10 @@ def create_run(body: RunIn):
     for fx in body.fixes:
         if fx.get("action") not in profiling.FIX_ACTIONS:
             raise HTTPException(400, f"unknown fix {fx.get('action')!r}")
+        if fx.get("action") == "text_categories":
+            m = text_categories.meta(str(fx.get("model_id") or "")) if fx.get("model_id") else None
+            if not m or m.get("column") != fx.get("column"):
+                raise HTTPException(400, f"unknown text categories for {fx.get('column')!r}")
     protocol = None
     if body.protocol and body.protocol.get("scheme") == "repeated_cv":
         if len(arms) < 2:

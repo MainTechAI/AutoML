@@ -1,10 +1,32 @@
 export type Severity = "info" | "warning" | "critical";
 
 export interface Fix {
-  action: "drop_column" | "convert_datetime" | "drop_rare_classes";
+  action: "drop_column" | "convert_datetime" | "drop_rare_classes" | "text_categories";
   column: string;
   min_count?: number;
+  model_id?: string;
 }
+
+export interface Taxonomy {
+  groups: { id: string; name: string; description: string; subgroups: { id: string; name: string; description: string }[] }[];
+  notes: string;
+}
+
+export interface TextLabel { text: string; subgroup_id: string; source: "ai" | "person" }
+
+export interface TrainedCategories {
+  id: string;
+  column: string;
+  agreement: { group: number; subgroup: number; n: number };
+  n_labels: number;
+  n_person: number;
+  groups: { name: string; rows: number }[];
+  output_columns: string[];
+  review: { text: string; label: string; predicted: string; confidence: number }[];
+  preview: { text: string; predicted: string; confidence: number }[];
+}
+
+export interface TextSettings { method: "tfidf" | "embedding" | "none"; embedder: string; categories: boolean }
 
 export interface Check {
   id: string;
@@ -62,6 +84,7 @@ export interface Plan {
   max_predict_ms: number | null;
   warm_start: { model: string; params: Record<string, unknown> }[];
   recommended?: boolean;
+  text?: TextSettings;
 }
 
 export interface Risk {
@@ -187,6 +210,7 @@ export interface Settings {
   provider: string;
   models: Record<string, string>;
   ollama_url: string;
+  lmstudio_url: string;
   share_samples: boolean;
   keys: Record<string, string | null>;
   keychain: boolean;

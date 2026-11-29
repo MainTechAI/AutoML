@@ -12,6 +12,13 @@ export const METRIC_NAMES: Record<string, string> = {
 };
 export const LOWER_IS_BETTER = new Set(["log_loss"]);
 
+/** An AI model is usable: a key is set, or the provider runs locally and needs none (Ollama, LM Studio). */
+export function aiReady(settings: { provider: string; keys: Record<string, string | null>; providers: { name: string; needs_key: boolean }[] } | null): boolean {
+  if (!settings) return false;
+  const p = settings.providers.find((x) => x.name === settings.provider);
+  return !!settings.keys[settings.provider] || p?.needs_key === false;
+}
+
 export function fmtMetric(metric: string, v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   return metric === "log_loss" ? v.toFixed(3) : v.toFixed(3);

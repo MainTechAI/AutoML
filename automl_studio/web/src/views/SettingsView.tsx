@@ -8,6 +8,7 @@ const KEY_HELP: Record<string, string> = {
   openai: "Create a key at platform.openai.com.",
   gemini: "Create a key in Google AI Studio.",
   ollama: "Runs models on this computer for free. Install Ollama and pull a model first.",
+  lmstudio: "Runs models on this computer for free. In LM Studio, download a model and start the local server (Developer tab).",
 };
 
 export default function SettingsView({ settings, onChange }: { settings: Settings | null; onChange: (s: Settings) => void }) {
@@ -89,8 +90,10 @@ export default function SettingsView({ settings, onChange }: { settings: Setting
           </div>
         ) : (
           <label className="field">
-            Ollama address
-            <input className="input" defaultValue={settings.ollama_url} onBlur={(e) => save({ ollama_url: e.target.value })} />
+            {prov.title.replace(" (local)", "")} address
+            {settings.provider === "lmstudio"
+              ? <input className="input" key="lmstudio" defaultValue={settings.lmstudio_url} onBlur={(e) => save({ lmstudio_url: e.target.value })} />
+              : <input className="input" key="ollama" defaultValue={settings.ollama_url} onBlur={(e) => save({ ollama_url: e.target.value })} />}
           </label>
         )}
 

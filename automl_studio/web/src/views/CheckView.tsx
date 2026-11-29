@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
 import { BarList } from "../components/charts";
-import { Button, ErrorNote, Head, METRIC_NAMES, SeverityBadge } from "../components/ui";
+import TextCategories from "../components/TextCategories";
+import { aiReady, Button, ErrorNote, Head, METRIC_NAMES, SeverityBadge } from "../components/ui";
 import type { Check, Fix, Profile, Review, Settings } from "../types";
 
 const FIX_LABEL: Record<string, string> = {
   drop_column: "Leave this column out",
   convert_datetime: "Split into date parts",
   drop_rare_classes: "Remove rows of rare outcomes",
+  text_categories: "Add AI categories",
 };
 
 const sameFix = (a: Fix, b: Fix) => a.action === b.action && a.column === b.column;
@@ -19,7 +21,14 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [categorise, setCategorise] = useState<string | null>(null);
   const prof = flow.profile;
+  const catFix = (column: string) => flow.fixes.find((f) => f.action === "text_categories" && f.column === column);
+  const useCategories = (column: string, model_id: string) => {
+    update({ fixes: [...flow.fixes.filter((f) => !(f.action === "text_categories" && f.column === column)),
+      { action: "text_categories", column, model_id }], arms: [] });
+    setCategorise(null);
+  };
 
   useEffect(() => {
     if (prof || !flow.dataset || !flow.target) return;
@@ -54,7 +63,7 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
   if (!prof) return <><Head title="Checking your data" /><ErrorNote message={error} />{!error && <p className="muted">Looking for problems that would make a model look better than it is…</p>}</>;
   const tgt = prof.target!;
   const blocking = prof.checks.some((c) => c.severity === "critical" && !c.fix);
-  const hasKey = settings && (settings.keys[settings.provider] || settings.provider === "ollama");
+  const hasKey = aiReady(settings);
   const counts = { critical: 0, warning: 0, info: 0 };
   prof.checks.forEach((c) => counts[c.severity]++);
 
@@ -90,11 +99,26 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
                   <input type="checkbox" checked={flow.fixes.some((f) => sameFix(f, c.fix!))} onChange={() => toggle(c.fix!)} />
                   <span className="small">{FIX_LABEL[c.fix.action]}</span>
                 </label>
+              ) : c.id === "text" && c.column ? (
+                <div className="stack" style={{ gap: 4, alignItems: "flex-end" }}>
+                  <Button onClick={() => setCategorise(c.column)}>{catFix(c.column) ? "Edit AI categories" : "Sort into categories with AI"}</Button>
+                  {catFix(c.column) && (
+                    <label className="toggle small">
+                      <input type="checkbox" checked onChange={() => update({ fixes: flow.fixes.filter((f) => f !== catFix(c.column!)), arms: [] })} />
+                      <span>AI categories added</span>
+                    </label>
+                  )}
+                </div>
               ) : <span />}
             </li>
           ))}
         </ul>
       </section>
+
+      {categorise && flow.dataset && (
+        <TextCategories datasetId={flow.dataset.id} column={categorise} settings={settings}
+          onUse={(id) => useCategories(categorise, id)} onClose={() => setCategorise(null)} />
+      )}
 
       <section className="panel stack">
         <div className="spread">

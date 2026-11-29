@@ -96,12 +96,26 @@ The app is five steps, plus Research and Settings:
 
 Before any model is trained, deterministic checks look for:
 - **Target leakage:** a column that predicts the outcome almost perfectly on its own, or whose *blank vs filled* pattern reveals it, like a cancellation date that only exists for customers who left.
-- **Columns that teach the wrong thing:** ID-like, constant, mostly empty, free text, high cardinality.
+- **Columns that teach the wrong thing:** ID-like, constant, mostly empty.
+- **Free text and many-valued categories,** which get their own treatment instead of being treated as plain categories (see below).
 - **Dates:** split into year, month, weekday and hour in one click.
 - **Target problems:** imbalance with metric advice, rare classes, missing labels, and continuous targets, which are not supported yet.
 - **Dataset problems:** duplicate rows and very small data.
 
 Critical fixes are on by default; everything else is your call. The AI assistant can add a second opinion (below).
+
+### Free text, with AI categories you review
+
+Comment, description and ticket columns carry real signal, and every distinct sentence used to be its own category.
+- **Text features, fitted inside each fold:** word and character patterns (TF-IDF reduced by SVD), or the meaning of each text from a **pretrained multilingual embedding model that runs on your computer** (fastembed/ONNX, no PyTorch: MiniLM, Qwen3-Embedding or static Model2Vec vectors; or an embedding model in Ollama or LM Studio).
+- **AI categories in two levels:** an AI proposes groups and subgroups from a sample of texts and labels a few hundred of them.
+  - You edit the scheme and correct labels in a review table that shows where a trained model disagrees.
+  - A small local classifier learns from your reviewed labels and sorts every row. It is saved inside the model, so **prediction never calls an AI**.
+  - The outcome you predict is never shown to the AI. Texts stay on your computer with Ollama or LM Studio, and go to a cloud provider only after you confirm it.
+- **Many-valued categories** (store, product or postcode IDs) get frequency and cross-fitted target encoding instead of arbitrary codes. It was better in 12 of 13 model and dataset pairs we measured (Amazon_employee_access: LightGBM AUC 0.812 to 0.844, logistic regression 0.743 to 0.828).
+- **Does it help?** Compare plans with and without text or categories in an experiment.
+
+<p align="center"><img src="docs/images/text-categories.webp" alt="Review table of AI-labelled texts with the category, who labelled it, and what the trained model says" width="720"></p>
 
 ### 3. Plan the search
 
@@ -117,6 +131,7 @@ Critical fixes are on by default; everything else is your call. The AI assistant
 
 - **Leak-free pipelines:** encoding, imputation, scaling and resampling are fitted inside each cross-validation fold.
 - **Stratified, shuffled k-fold** with out-of-fold predictions. The returned model is the bag of fold models that was validated.
+- **Text and high-cardinality columns:** text features (TF-IDF + SVD, or local sentence embeddings) and frequency + target encoding, all inside the folds; trusted feature steps such as reviewed AI categories travel inside the saved model.
 - **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets kept apart from the benchmark; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
 - **Parallel trials** when single trials are cheap (TPE with a constant liar), one trial with all cores on big data.
 - **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits, cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
@@ -141,12 +156,13 @@ Critical fixes are on by default; everything else is your call. The AI assistant
 
 ### 7. Optional AI assistant
 
-The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini** and **Ollama** (local and free), behind one structured-output layer with schema validation and a corrective retry.
+The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, and **Ollama** or **LM Studio** (local and free), behind one structured-output layer with schema validation and a corrective retry.
 
 | Feature | What it does | Guard-rails |
 |---|---|---|
 | **Review my problem** | Explains risks in plain language: leakage, label timing, sampling, metric choice. | Fixes may only use allowed actions on existing columns. |
 | **Propose a plan** | Model families, budget, metric, imbalance handling, limits and starting hyperparameters for *this* data. | Validated against the model registry; hyperparameters are checked by building the estimator; nothing is executed as code. Run it against the preset in an experiment to see if it really helps. |
+| **Text categories** | Proposes two-level categories for a free-text column and labels a sample of texts; you review both, and a local classifier learns from your labels. | The target is never shown; texts leave your computer only for a cloud provider you confirm; no AI at prediction time. |
 | **Research** | Searches OpenAlex and arXiv, summarises the evidence with citations, and writes a pre-registered experiment protocol (hypotheses, baselines, validation, test, minimum effect). | Citations to papers that were not retrieved are removed; "Set up this experiment" carries the protocol into the Plan step. |
 
 **Privacy:**
@@ -226,7 +242,7 @@ flowchart LR
     API["FastAPI<br/>localhost + session token"]
     PROF["Data checks<br/>leakage, IDs, imbalance"]
     CONN["Connectors<br/>files, Sheets, SQL, S3/GCS/Azure"]
-    AI["AI assistant<br/>Claude, GPT, Gemini, Ollama"]
+    AI["AI assistant<br/>Claude, GPT, Gemini, Ollama, LM Studio"]
     LIT["OpenAlex + arXiv"]
     RUN["Run process<br/>held-out test or repeated CV"]
   end
@@ -254,7 +270,8 @@ flowchart LR
 | Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
 | pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | 🗺️ planned next | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
 | Time-aware and grouped validation splits (dates, repeated customer IDs) | 🗺️ planned | [#95](https://github.com/MainTechAI/AutoML/issues/95) |
-| Text columns (TF-IDF + SVD), high-cardinality encodings, native categoricals in GBDTs | 🗺️ planned | [#96](https://github.com/MainTechAI/AutoML/issues/96) |
+| Text columns, AI categories with review, high-cardinality encodings | ✅ shipped; 🗺️ native categoricals in GBDTs | [#96](https://github.com/MainTechAI/AutoML/issues/96) |
+| Misuse guardrails for local models, EU AI Act support | 🗺️ planned | [#98](https://github.com/MainTechAI/AutoML/issues/98) |
 | Regression, time series, explainability and model cards, MLflow, deployment | 🗺️ planned | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
 
 ✅ available · 🚧 in progress · 🗺️ planned. Ideas and pull requests are welcome; open an issue first for larger changes.

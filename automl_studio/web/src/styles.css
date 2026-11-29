@@ -315,3 +315,16 @@ table.data td.n, table.data th.n { text-align: right; font-variant-numeric: tabu
 .bars .track { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bars .bar { height: 18px; background: var(--series); border-radius: 0 4px 4px 0; min-width: 2px; flex: none; }
 .bars .v { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* AI categories: taxonomy editor and label review */
+.taxonomy { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.taxonomy .input.group { font-weight: 700; max-width: 320px; }
+.chip.editable { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; }
+.chip.editable input { border: 0; background: transparent; color: inherit; font: inherit; min-width: 4ch; padding: 2px 0; }
+.chip.editable input:focus { outline: 2px solid var(--iris); outline-offset: 2px; border-radius: 4px; }
+.chip.editable button { border: 0; background: transparent; color: var(--ink-2); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 999px; }
+.chip.editable button:hover { background: var(--iris-soft); }
+table.data.review { width: 100%; }
+table.data.review td.wrap { white-space: normal; max-width: none; min-width: 200px; }
+table.data.review td { max-width: none; }
+table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8px; }
