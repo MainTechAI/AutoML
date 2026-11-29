@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" alt="" width="88"></p>
+
 <h1 align="center">AutoML Studio</h1>
 
 <p align="center">
@@ -259,22 +261,22 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["React UI<br/>Liquid Glass, no code"]
+    UI["React UI<br/>no code"]
   end
   subgraph Local server
-    API["FastAPI<br/>localhost + session token"]
-    PROF["Data checks<br/>leakage, IDs, imbalance"]
-    CONN["Connectors<br/>files, Sheets, SQL, S3/GCS/Azure"]
-    AI["AI assistant<br/>Claude, GPT, Gemini, Ollama, LM Studio"]
-    LIT["OpenAlex + arXiv"]
-    RUN["Run process<br/>held-out test or repeated CV"]
+    API["FastAPI<br/>localhost,<br/>session token"]
+    PROF["Data checks<br/>leakage, IDs,<br/>imbalance"]
+    CONN["Connectors<br/>files, Sheets,<br/>SQL, cloud"]
+    AI["AI assistant<br/>Claude, GPT,<br/>Gemini, local"]
+    LIT["OpenAlex<br/>+ arXiv"]
+    RUN["Run process<br/>held-out test<br/>or repeated CV"]
   end
-  CORE["automl_v2<br/>leak-free CV, portfolio + TPE,<br/>constraints, ensemble selection"]
-  UI <--> API
+  CORE["automl_v2<br/>leak-free CV,<br/>portfolio + TPE,<br/>ensembles"]
+  UI <-->|HTTP| API
   API --> PROF & CONN & AI & RUN
   AI --> LIT
   RUN --> CORE
-  RUN -- progress events --> API
+  RUN -.->|progress events, SSE| API
 ```
 
 ## Roadmap

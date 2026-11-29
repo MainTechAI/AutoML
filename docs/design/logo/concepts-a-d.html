@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+  .opt { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .opt h3 { margin: 0 0 2px; font-size: 15px; }
+  .opt p { margin: 0 0 12px; color: var(--muted-foreground); font-size: 12.5px; line-height: 1.4; }
+  .row { display: flex; align-items: flex-end; gap: 14px; padding: 10px 12px; border-radius: 8px; }
+  .dark { background: #1b1d22; } .light { background: #f3f4f6; margin-top: 6px; }
+  .row svg { display: block; flex: none; }
+  .lbl { font: 11px var(--font-mono); color: var(--muted-foreground); margin-top: 6px; display: flex; gap: 14px; padding: 0 12px; }
+  .lbl span { flex: none; text-align: center; }
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#15909a"/><stop offset="1" stop-color="#0b5a63"/></linearGradient>
+    <symbol id="A" viewBox="0 0 64 64">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+      <path d="M10 41 H25 V30 H38 V18 H54" fill="none" stroke="#e8f6f7" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" opacity=".5"/>
+      <circle cx="19" cy="41" r="6" fill="#e8f6f7"/><circle cx="31" cy="30" r="6" fill="#e8f6f7"/><circle cx="45" cy="18" r="7" fill="#7cf2c9"/>
+    </symbol>
+    <symbol id="B" viewBox="0 0 64 64">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+      <circle cx="25" cy="26" r="13" fill="#e8f6f7" opacity=".95"/>
+      <circle cx="39" cy="26" r="13" fill="#e8f6f7" opacity=".6"/>
+      <circle cx="32" cy="39" r="13" fill="#7cf2c9" opacity=".8"/>
+    </symbol>
+    <symbol id="C" viewBox="0 0 64 64">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+      <path d="M32 19 L19 44 M32 19 L45 44" stroke="#e8f6f7" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+      <circle cx="32" cy="18" r="8" fill="#e8f6f7"/><circle cx="19" cy="45" r="7" fill="#e8f6f7"/><circle cx="45" cy="45" r="7" fill="#7cf2c9"/>
+    </symbol>
+    <symbol id="D" viewBox="0 0 64 64">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+      <circle cx="32" cy="32" r="16" fill="none" stroke="#e8f6f7" stroke-width="7"/>
+      <circle cx="32" cy="32" r="6" fill="#7cf2c9"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="grid" id="g"></div>
+<script>
+  const opts = [
+    ["A", "A · Search climb", "Three trials climbing, with the best-so-far step line, like the live chart on the run screen. Says what the app does: it searches."],
+    ["B", "B · Ensemble", "Three overlapping models blend into one, like the final model the search builds. Soft and friendly."],
+    ["C", "C · Decision tree", "A split node and two leaves: the most recognisable ML shape. One leaf highlighted as the prediction."],
+    ["D", "D · Current mark, redrawn", "Keeps today's ring idea, but one thick ring and a dot, so it stays sharp at 16 px (fixes the artifact)."],
+  ];
+  const sizes = [96, 48, 32, 24, 16];
+  const g = document.getElementById("g");
+  for (const [id, title, desc] of opts) {
+    const icons = sizes.map(s => `<svg width="${s}" height="${s}"><use href="#${id}"/></svg>`).join("");
+    g.insertAdjacentHTML("beforeend", `<div class="opt"><h3>${title}</h3><p>${desc}</p>
+      <div class="row dark">${icons}</div><div class="row light">${icons}</div>
+      <div class="lbl">${sizes.map(s => `<span style="width:${s}px">${s}</span>`).join("")}</div></div>`);
+  }
+</script>
+</body></html>
