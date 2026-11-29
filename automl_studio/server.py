@@ -3,12 +3,18 @@
 Security for a local app that holds API keys: the server binds to 127.0.0.1, rejects requests whose Host header
 is not localhost (DNS rebinding), and every API call must carry a per-process token that is only embedded in the
 page the server itself serves (other websites cannot read it).
+
+The hosted interface (the same UI served from Vercel, see automl_studio/web/README.md) may also call this server:
+only origins in HOSTED_ORIGINS get CORS headers, and it still needs the token, which reaches it only through the
+URL fragment of the link this server opens (`python -m automl_studio --hosted`). Requests from any other web origin
+are refused.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import os
+from urllib.parse import urlparse
 import secrets
 import tempfile
 import time
@@ -25,10 +31,22 @@ from .llm import LLMError, make_provider
 STATIC = Path(__file__).parent / "static"
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+# The official hosted interface; more (e.g. a fork's deployment) via AUTOML_STUDIO_ORIGINS="https://a,https://b".
+DEFAULT_HOSTED_ORIGIN = "https://automl-studio.vercel.app"
+HOSTED_ORIGINS = {DEFAULT_HOSTED_ORIGIN} | {o.strip().rstrip("/") for o in
+                                           os.environ.get("AUTOML_STUDIO_ORIGINS", "").split(",") if o.strip()}
 MAX_UPLOAD = 500 * 1024 * 1024
 
 app = FastAPI(title="AutoML Studio", version=__version__, docs_url=None, redoc_url=None)
 _profile_cache: dict[tuple[str, str | None], dict] = {}
+
+
+def _cors_headers(origin: str) -> dict:
+    return {"Access-Control-Allow-Origin": origin, "Vary": "Origin",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+            "Access-Control-Allow-Headers": "x-studio-token, content-type",
+            "Access-Control-Allow-Private-Network": "true",  # Chrome: a public page calling a local server
+            "Access-Control-Max-Age": "600"}
 
 
 @app.middleware("http")
@@ -36,11 +54,27 @@ async def guard(request: Request, call_next):
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
     if host not in ALLOWED_HOSTS:
         return PlainTextResponse("forbidden host", status_code=403)
+    origin = request.headers.get("origin")
+    hosted = origin in HOSTED_ORIGINS
+    if origin and not hosted and (urlparse(origin).hostname or "") not in ALLOWED_HOSTS:
+        return PlainTextResponse("forbidden origin", status_code=403)  # another website calling this server
+    if request.method == "OPTIONS" and hosted:  # CORS preflight: no token on it, by design
+        return PlainTextResponse("", status_code=204, headers=_cors_headers(origin))
     token = request.headers.get("x-studio-token") or (
         request.query_params.get("token") if request.method == "GET" else None)  # EventSource/links send no headers
     if request.url.path.startswith("/api/") and not secrets.compare_digest(token or "", TOKEN):
-        return JSONResponse({"detail": "missing or wrong studio token; reload the page"}, status_code=401)
-    return await call_next(request)
+        response = JSONResponse({"detail": "missing or wrong studio token; reload the page"}, status_code=401)
+    else:
+        response = await call_next(request)
+    if hosted:
+        response.headers.update(_cors_headers(origin))
+    return response
+
+
+def hosted_link(port: int, origin: str = DEFAULT_HOSTED_ORIGIN) -> str:
+    """The hosted interface, paired with this server. The token travels in the fragment, which browsers never send
+    to the hosted site's server; the page keeps it for the tab only."""
+    return f"{origin}/#connect=http://127.0.0.1:{port}&token={TOKEN}"
 
 
 @app.exception_handler(storage.InvalidId)

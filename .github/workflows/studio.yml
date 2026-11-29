@@ -38,3 +38,10 @@ jobs:
         working-directory: automl_studio/web
       - name: Committed bundle is up to date
         run: git diff --exit-code --stat -- automl_studio/static || (echo "Run npm run build and commit automl_studio/static" && exit 1)
+      - name: Hosted (Vercel) build
+        run: npm run build:hosted
+        working-directory: automl_studio/web
+      - name: The local bundle has no demo data, the hosted one has
+        run: |
+          ! ls automl_studio/static/assets | grep -q '^demo-'
+          ls automl_studio/web/dist-hosted/assets | grep -q '^demo-'

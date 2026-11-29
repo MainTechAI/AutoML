@@ -7,7 +7,11 @@ statistics are sent by default.
 ```bash
 pip install -r requirements-v2.txt -r requirements-studio.txt
 python -m automl_studio          # opens http://127.0.0.1:8765/
+python -m automl_studio --hosted # or: the online interface, connected to this computer
 ```
+
+The online interface (Vercel) is the same UI served from the web; it talks to the studio on your computer, and
+has a recorded demo for visitors without an install. See [web/README.md](web/README.md#the-hosted-interface-vercel).
 
 ## The flow
 

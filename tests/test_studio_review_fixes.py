@@ -146,3 +146,29 @@ def test_learned_portfolio_falls_back_to_defaults_for_uncovered_families():
     clf_all = AutoMLClassifier(portfolio="learned")  # without models= the benchmarked portfolio is unchanged
     clf_all.registry_ = reg
     assert len(clf_all._portfolio(list(reg))) == sum(p["model"] in reg for p in portfolio)
+
+
+# ----------------------------------------------------------------------------- hosted interface (CORS)
+def test_hosted_origin_gets_cors_but_still_needs_the_token():
+    server, client, h = _client()
+    origin = server.DEFAULT_HOSTED_ORIGIN
+    pre = client.options("/api/health", headers={"origin": origin, "access-control-request-method": "GET",
+                                                 "access-control-request-private-network": "true"})
+    assert pre.status_code == 204 and pre.headers["access-control-allow-origin"] == origin
+    assert pre.headers["access-control-allow-private-network"] == "true"
+    no_token = client.get("/api/health", headers={"origin": origin})
+    assert no_token.status_code == 401 and no_token.headers["access-control-allow-origin"] == origin
+    ok = client.get("/api/health", headers=dict(h, origin=origin))
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == origin
+
+
+def test_other_websites_are_refused_and_get_no_cors():
+    server, client, h = _client()
+    r = client.get("/api/health", headers=dict(h, origin="https://evil.example"))
+    assert r.status_code == 403 and "access-control-allow-origin" not in r.headers
+    pre = client.options("/api/health", headers={"origin": "https://evil.example", "access-control-request-method": "GET"})
+    assert pre.status_code == 403
+    local = client.get("/api/health", headers=dict(h, origin="http://127.0.0.1:8765"))  # the studio's own page
+    assert local.status_code == 200 and "access-control-allow-origin" not in local.headers
+    link = server.hosted_link(8765)
+    assert link.startswith(server.DEFAULT_HOSTED_ORIGIN + "/#connect=http://127.0.0.1:8765&token=")
