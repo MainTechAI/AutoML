@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, withToken } from "../api";
+import { api, mode, withToken } from "../api";
 import { ArmCompare, BarList, Confusion } from "../components/charts";
 import { family, Swatch } from "../components/families";
 import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
@@ -36,6 +36,7 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
   const [arm, setArm] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [script, setScript] = useState<string | null>(null);
+  const [demoNote, setDemoNote] = useState(false);
 
   useEffect(() => {
     api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setArm(r.result?.best_arm ?? 0); }).catch((e) => setError(e.message));
@@ -93,9 +94,12 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
             <dt>Models tried</dt><dd>{a.n_trials} in {Math.round(a.fit_seconds)} s</dd>
           </dl>
           <div className="row">
-            <a className="btn primary" href={withToken(`/api/runs/${runId}/model/${arm}`)} download>Download the model</a>
+            {__HOSTED__ && mode() === "demo"
+              ? <Button kind="primary" onClick={() => setDemoNote(true)}>Download the model</Button>  // a recording has no model file
+              : <a className="btn primary" href={withToken(`/api/runs/${runId}/model/${arm}`)} download>Download the model</a>}
             <Button onClick={() => api.get<string>(`/api/runs/${runId}/script/${arm}`).then(setScript)}>Show how to use it</Button>
           </div>
+          {demoNote && <p className="small muted" role="status">The demo is a recording, so it has no model file to download. Install AutoML Studio to train on your own data and download the model.</p>}
         </section>
       </div>
       {script && (
@@ -127,7 +131,7 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
             <tbody>
               {a.leaderboard.slice(0, 15).map((r) => (
                 <tr key={r.trial}>
-                  <td className="n">{r.trial}</td><td><span className="families"><span><Swatch model={r.model} />{family(r.model).label}</span></span></td><td className="n">{fmtMetric(m, r.score)}</td>
+                  <td className="n">{r.trial >= 0 ? r.trial : "–"}</td><td><span className="families"><span><Swatch model={r.model} />{family(r.model).label}</span></span></td><td className="n">{fmtMetric(m, r.score)}</td>
                   <td className="n">{fmtBytes(r.size_kb * 1024)}</td><td className="n">{r.latency_ms.toFixed(1)} ms</td>
                   <td>{r.ensemble_weight > 0 ? `${(100 * r.ensemble_weight).toFixed(0)}%` : r.feasible ? "" : "breaks a limit"}</td>
                 </tr>

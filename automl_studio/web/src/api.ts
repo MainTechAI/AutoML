@@ -131,7 +131,7 @@ export const api = {
 };
 
 export function withToken(path: string): string {
-  if (__HOSTED__ && demo) return "#demo-download";
+  if (__HOSTED__ && demo) return "";  // the demo has no files to fetch (ResultsView explains instead)
   const token = connection?.token ?? "";
   return `${connection?.base ?? ""}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
