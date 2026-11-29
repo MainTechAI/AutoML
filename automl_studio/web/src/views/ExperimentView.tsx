@@ -2,17 +2,20 @@ import { ArmCompare } from "../components/charts";
 import { Button, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { ExperimentResult, Plan } from "../types";
 
+/** One sentence per plan compared with the first one. */
 function verdict(res: ExperimentResult): string {
-  const c = res.comparisons[0];
-  if (!c) return "";
+  return res.comparisons.map((c) => compareSentence(res, c)).join(" ");
+}
+
+function compareSentence(res: ExperimentResult, c: ExperimentResult["comparisons"][number]): string {
   if (c.p_holm === null || c.difference === null)
-    return `Not enough splits where both plans produced a model (${c.n_pairs}) to compare them. Check the failures below.`;
+    return `Not enough splits where “${res.arms[c.arm].title}” and “${res.arms[c.versus].title}” both produced a model (${c.n_pairs}) to compare them. Check the failures below.`;
   const a = res.arms[c.arm].title, b = res.arms[c.versus].title;
   const m = METRIC_NAMES[res.arms[0].metric] ?? res.arms[0].metric;
   const d = Math.abs(c.difference ?? 0).toFixed(3);
   if (!c.significant)
     return `No reliable difference: “${a}” and “${b}” differ by ${d} ${m} on average (p = ${c.p_holm.toFixed(2)}, ${c.wins} splits won, ${c.losses} lost). Pick either, or the cheaper one.`;
-  return `“${c.better ? a : b}” is reliably better, by ${d} ${m} on average across ${res.protocol.n_splits} splits (p = ${c.p_holm.toFixed(3)} after correction).`;
+  return `“${c.better ? a : b}” is reliably better, by ${d} ${m} on average across ${c.n_pairs} splits (p = ${c.p_holm.toFixed(3)} after correction).`;
 }
 
 export default function ExperimentView({ res, trainWinner }: { res: ExperimentResult; trainWinner: (p: Plan) => void }) {
@@ -57,7 +60,7 @@ export default function ExperimentView({ res, trainWinner }: { res: ExperimentRe
           </table>
         </div>
         {res.arms.filter((a) => a.failures > 0).map((a, i) => (
-          <p key={`f${i}`} className="small">“{a.title}” failed on {a.failures} of {a.scores.length} splits (for example, no model met its size or speed limits); those splits are left out of the comparison.</p>
+          <p key={`f${i}`} className="small">“{a.title}” failed on {a.failures} of {a.scores.length} splits (for example, no model met its size or speed limits); those splits are left out of the paired comparison, and count as a class-frequency guess when picking the best plan.</p>
         ))}
         {res.comparisons.filter((c) => c.difference !== null && c.p_holm !== null).map((c, i) => (
           <p key={i} className="small muted">

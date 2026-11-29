@@ -108,8 +108,20 @@ class UrlConnector(Connector):
             path.unlink(missing_ok=True)
 
     def source(self, cfg, table):
-        u = urlparse(cfg.get("url", ""))
-        return dict(connector=self.name, url=f"{u.scheme}://{u.netloc}{u.path}")
+        return dict(connector=self.name, url=public_url(cfg.get("url", "")))
+
+
+def public_url(url: str) -> str:
+    """The URL without credentials, query or fragment (they often carry tokens), for metadata shown in the UI."""
+    u = urlparse(url)
+    host = u.hostname or ""
+    if ":" in host:  # IPv6 literal
+        host = f"[{host}]"
+    try:
+        port = f":{u.port}" if u.port else ""
+    except ValueError:  # not a number
+        port = ""
+    return f"{u.scheme}://{host}{port}{u.path}"
 
 
 def sheets_csv_url(link: str) -> str:
@@ -266,7 +278,8 @@ class ObjectStoreConnector(Connector):
             Path(tmp.name).unlink(missing_ok=True)
 
     def source(self, cfg, table):
-        return dict(connector=self.name, path=cfg.get("path"))
+        path = cfg.get("path") or ""
+        return dict(connector=self.name, path=public_url(path) if "://" in path else path)
 
 
 CONNECTORS: dict[str, Connector] = {c.name: c for c in (UrlConnector(), SheetsConnector(), SqlConnector(),

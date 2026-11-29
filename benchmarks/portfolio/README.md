@@ -19,5 +19,7 @@ sbatch --export=ALL,ENV_BIN=...,POOL=0,POOLS=4 benchmarks/portfolio/collect_pool
 python benchmarks/portfolio/build.py --k 25
 ```
 
-`AutoMLClassifier(portfolio="learned")` is the default. `portfolio="defaults"` restores the library defaults, and a
-list of `{"model", "params"}` sets a custom portfolio.
+`AutoMLClassifier(portfolio="auto")`, the default, uses this portfolio from a 15-minute budget up and the library
+defaults below it (the learned one was better at 1800 s and slightly worse at 300 s). `portfolio="learned"` or
+`"defaults"` forces either, and a list of `{"model", "params"}` sets a custom portfolio. With `models=[...]`, families
+the learned portfolio has no entry for start from their defaults.
