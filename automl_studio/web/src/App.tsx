@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, memory } from "./api";
+import { api, disconnect, HOSTED, memory, mode } from "./api";
 import Backdrop from "./components/Backdrop";
 import { aiReady } from "./components/ui";
 import type { DatasetMeta, Fix, Plan, Profile, Settings, TrialEvent } from "./types";
@@ -10,6 +10,7 @@ import RunView from "./views/RunView";
 import ResultsView from "./views/ResultsView";
 import ResearchView from "./views/ResearchView";
 import SettingsView from "./views/SettingsView";
+import ConnectView from "./views/ConnectView";
 
 export type View = "data" | "check" | "plan" | "run" | "results" | "research" | "settings";
 
@@ -33,7 +34,29 @@ const STEPS: { id: View; label: string }[] = [
   { id: "results", label: "Results" },
 ];
 
+/** The hosted build first asks for a connection to the studio on this computer (or the demo). */
 export default function App() {
+  const [ready, setReady] = useState(mode() !== "none");
+  if (!ready) {
+    return (
+      <>
+        <Backdrop trials={[]} better="higher" />
+        <main className="stage glass connect-stage" id="main">
+          <ConnectView connected={async () => {
+            if (__HOSTED__ && mode() === "demo") {
+              const { DEMO_START } = await import("./demo");
+              history.replaceState(null, "", `#view=data&ds=${DEMO_START.ds}&target=${encodeURIComponent(DEMO_START.target)}`);
+            }
+            setReady(true);
+          }} />
+        </main>
+      </>
+    );
+  }
+  return <Studio leave={() => { disconnect(); history.replaceState(null, "", location.pathname); setReady(false); }} />;
+}
+
+function Studio({ leave }: { leave: () => void }) {
   const [view, setView] = useState<View>("data");
   const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
@@ -138,6 +161,14 @@ export default function App() {
           </p>
         </nav>
         <main className="stage glass" id="main">
+          {HOSTED && (
+            <div className={`notice ${mode() === "demo" ? "info" : ""} hosted-bar small`}>
+              <span>{mode() === "demo"
+                ? "Demo: a recorded session on a sample table. Uploads and AI features need AutoML Studio on your computer."
+                : `Connected to AutoML Studio on this computer. Your data stays there.`}</span>
+              <button className="btn quiet" onClick={leave}>{mode() === "demo" ? "Connect my own" : "Disconnect"}</button>
+            </div>
+          )}
           {view === "data" && <DataView flow={flow} update={update} next={() => setView("check")} />}
           {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
           {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}

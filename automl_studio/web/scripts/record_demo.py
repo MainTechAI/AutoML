@@ -1,0 +1,74 @@
+"""Record the demo used by the hosted build when no local studio is connected (src/demo/fixtures.json).
+
+    python -m automl_studio --no-browser --port 8765 &      # a studio with an empty AUTOML_STUDIO_HOME
+    python automl_studio/web/scripts/record_demo.py data.csv TARGET
+
+Uploads the table, profiles it, takes the presets, runs two plans (60 s each) and stores every response the
+UI needs plus the run's progress events, so the demo replays a real run. Use synthetic or public data only:
+the fixtures are published with the hosted site.
+"""
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+import httpx
+
+BASE = "http://127.0.0.1:8765"
+OUT = Path(__file__).resolve().parents[1] / "src" / "demo" / "fixtures.json"
+
+
+def main(csv_path: str, target: str, budget: int = 60):
+    tok = re.search(r'name="studio-token" content="([^"]+)"', httpx.get(BASE + "/").text).group(1)
+    c = httpx.Client(base_url=BASE, headers={"x-studio-token": tok}, timeout=300)
+    fx = {"health": c.get("/api/health").json(), "connectors": c.get("/api/connectors").json()}
+    s = c.get("/api/settings").json()
+    fx["settings"] = dict(s, keys={k: None for k in s["keys"]}, models={}, provider="anthropic")
+    ds = c.post("/api/datasets", files={"file": (Path(csv_path).name, Path(csv_path).read_bytes(), "text/csv")}).json()
+    fx["dataset"] = c.get(f"/api/datasets/{ds['id']}", params={"rows": 50}).json()
+    fx["target"] = target
+    prof = c.get(f"/api/datasets/{ds['id']}/profile", params={"target": target}).json()
+    fx["profile"] = prof
+    presets = c.get("/api/presets", params={"dataset_id": ds["id"], "target": target}).json()
+    fx["presets"] = presets
+    fixes = [ch["fix"] for ch in prof["checks"] if ch["fix"] and ch["severity"] != "info"]
+    fixes += [ch["fix"] for ch in prof["checks"] if ch["fix"] and ch["id"] == "datetime"]
+    bal = next(p for p in presets if p["id"] == "balanced")
+    quick = next(p for p in presets if p["id"] == "quick")
+    arms = [dict(bal, time_budget=budget), dict(quick, time_budget=budget, title=f"{quick['title']} (preset)")]
+    run_id = c.post("/api/runs", json=dict(dataset_id=ds["id"], target=target, fixes=fixes, arms=arms)).json()["id"]
+    print("run", run_id, flush=True)
+    while c.get(f"/api/runs/{run_id}").json()["status"].get("state") not in ("done", "failed"):
+        time.sleep(3)
+    fx["run"] = c.get(f"/api/runs/{run_id}").json()
+    assert fx["run"]["status"]["state"] == "done", fx["run"]["status"]
+    fx["script"] = c.get(f"/api/runs/{run_id}/script/0").text
+    events, offset = [], 0
+    with c.stream("GET", f"/api/runs/{run_id}/events") as r:
+        for line in r.iter_lines():
+            if line.startswith("data: ") and not line.startswith("data: {\"state\""):
+                e = json.loads(line[6:])
+                if "type" in e:
+                    events.append(e)
+            if line.startswith("event: end"):
+                break
+    t0 = events[0]["t"]
+    for e in events:
+        e["t"] = round(e["t"] - t0, 2)  # seconds from the start; the demo replays them
+    fx["events"] = events
+    fx["runs"] = c.get("/api/runs").json()
+    fx = _without(fx, "pid")  # nothing about the recording machine
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(fx, separators=(",", ":")), encoding="utf-8")
+    print(f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB, {len(events)} events)")
+
+
+def _without(o, key):
+    if isinstance(o, dict):
+        return {k: _without(v, key) for k, v in o.items() if k != key}
+    return [_without(v, key) for v in o] if isinstance(o, list) else o
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

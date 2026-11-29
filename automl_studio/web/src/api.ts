@@ -1,9 +1,97 @@
-// Thin client for the studio's JSON API. The per-session token is embedded in the page by the server.
-const token = document.querySelector<HTMLMetaElement>('meta[name="studio-token"]')?.content ?? "";
+// Thin client for the studio's JSON API.
+//
+// Three ways to run the same UI:
+// * local: served by the studio server itself, which embeds the per-session token in the page;
+// * hosted: the Vercel build (`npm run build:hosted`) talking to the studio server on the user's computer. The link the
+//   server opens (`python -m automl_studio --hosted`) carries `#connect=<local URL>&token=<token>` in the fragment,
+//   which never reaches Vercel; it is kept for this tab only (sessionStorage) and removed from the address bar;
+// * demo: the hosted build with no local server: recorded responses (demo.ts), nothing leaves the browser.
+
+export const HOSTED = __HOSTED__;
+const KEY = "studio.connection";
+
+interface Connection { base: string; token: string }
+
+function readConnection(): Connection | null {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="studio-token"]')?.content;
+  if (!HOSTED) return { base: "", token: meta ?? "" };
+  const link = new URLSearchParams(location.hash.slice(1));
+  const base = link.get("connect"), tok = link.get("token");
+  if (base && tok && isLocal(base)) {
+    link.delete("connect");
+    link.delete("token");
+    history.replaceState(null, "", `${location.pathname}${location.search}${link.toString() ? `#${link}` : ""}`);
+    save({ base: base.replace(/\/$/, ""), token: tok });
+  }
+  try {
+    const saved = sessionStorage.getItem(KEY);
+    return saved ? (JSON.parse(saved) as Connection) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Only this computer: the hosted page must never be pointed at another machine. */
+export function isLocal(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+  } catch {
+    return false;
+  }
+}
+
+function save(c: Connection | null) {
+  try {
+    if (c) sessionStorage.setItem(KEY, JSON.stringify(c));
+    else sessionStorage.removeItem(KEY);
+  } catch {
+    /* storage unavailable: the connection lasts until reload */
+  }
+}
+
+let connection = readConnection();
+let demo = false;
+
+export const mode = () => (demo ? "demo" : connection ? (HOSTED ? "hosted" : "local") : "none");
+
+/** Pair with a local studio from a pasted link (the one `--hosted` prints). Returns an error message or null. */
+export async function connectWith(link: string): Promise<string | null> {
+  const hash = link.includes("#") ? link.slice(link.indexOf("#") + 1) : link;
+  const p = new URLSearchParams(hash);
+  const base = (p.get("connect") ?? "").replace(/\/$/, ""), tok = p.get("token") ?? "";
+  if (!isLocal(base) || !tok) return "Paste the whole link that AutoML Studio printed (it starts with this page's address).";
+  try {
+    const r = await fetch(`${base}/api/health`, { headers: { "x-studio-token": tok } });
+    if (!r.ok) return r.status === 401 ? "The link is from an earlier session; start AutoML Studio again and use the new link." : `The studio answered ${r.status}.`;
+  } catch {
+    return "No AutoML Studio is answering on this computer, or the browser blocked the connection (allow it if asked).";
+  }
+  connection = { base, token: tok };
+  save(connection);
+  demo = false;
+  return null;
+}
+
+export function startDemo() {
+  demo = true;
+}
+
+export function disconnect() {
+  connection = null;
+  demo = false;
+  save(null);
+}
 
 export class ApiError extends Error {}
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (__HOSTED__ && demo) {
+    const { demoRequest } = await import("./demo");
+    return demoRequest<T>(method, path, body);
+  }
+  const token = connection?.token ?? "";
+  const base = connection?.base ?? "";
   const init: RequestInit = { method, headers: { "x-studio-token": token } };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
@@ -12,7 +100,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   let res: Response;
   try {
-    res = await fetch(path, init);
+    res = await fetch(`${base}${path}`, init);
   } catch {
     throw new ApiError("The studio server is not responding. Is it still running?");
   }
@@ -37,10 +125,17 @@ export const api = {
 };
 
 export function withToken(path: string): string {
-  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+  if (__HOSTED__ && demo) return "#demo-download";
+  const token = connection?.token ?? "";
+  return `${connection?.base ?? ""}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
 
 export function events(runId: string, onEvent: (e: any) => void, onEnd: (status: any) => void): () => void {
+  if (__HOSTED__ && demo) {
+    let stop = () => {};
+    import("./demo").then(({ demoEvents }) => { stop = demoEvents(runId, onEvent, onEnd); });
+    return () => stop();
+  }
   const src = new EventSource(withToken(`/api/runs/${runId}/events`));
   src.onmessage = (m) => onEvent(JSON.parse(m.data));
   src.addEventListener("end", (m) => {

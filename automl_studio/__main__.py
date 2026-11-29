@@ -1,4 +1,4 @@
-"""python -m automl_studio [--port 8765] [--no-browser] [--desktop]"""
+"""python -m automl_studio [--port 8765] [--no-browser] [--desktop] [--hosted [ORIGIN]]"""
 import argparse
 import socket
 import threading
@@ -21,17 +21,30 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--desktop", action="store_true", help="open in a native window (pip install pywebview)")
+    ap.add_argument("--hosted", nargs="?", const="default", metavar="ORIGIN",
+                    help="open the online interface (Vercel), connected to this computer")
     args = ap.parse_args()
     if args.desktop:
         from .desktop import main as desktop_main
         raise SystemExit(desktop_main(["--port", str(args.port)]))
+    import os
+
     import uvicorn
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
+    if args.hosted and args.hosted != "default":
+        os.environ["AUTOML_STUDIO_ORIGINS"] = ",".join(filter(None, [os.environ.get("AUTOML_STUDIO_ORIGINS"),
+                                                                     args.hosted.rstrip("/")]))
+    from . import server  # after AUTOML_STUDIO_ORIGINS is final
     print(f"AutoML Studio is running at {url}  (Ctrl+C to stop)")
+    if args.hosted:
+        link = server.hosted_link(port, server.DEFAULT_HOSTED_ORIGIN if args.hosted == "default"
+                                  else args.hosted.rstrip("/"))
+        print(f"Online interface, connected to this computer: {link}")
+        url = link
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run("automl_studio.server:app", host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(server.app, host="127.0.0.1", port=port, log_level="warning")
 
 
 if __name__ == "__main__":
