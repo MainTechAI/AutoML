@@ -30,7 +30,7 @@ The demo code and fixtures are only in the hosted build: `__HOSTED__` is a build
 
 **Deploying (Vercel Hobby, free for non-commercial and academic use):**
 1. In Vercel, choose *Add New → Project*, import `MainTechAI/AutoML`, and set **Root Directory** to `automl_studio/web`. `vercel.json` sets the build command, the output folder and strict security headers: the CSP allows connections only to the site itself and to `127.0.0.1`/`localhost`, no framing, and no referrer.
-2. **If the project gets a URL other than `https://automl-studio.vercel.app`,** put it in `DEFAULT_HOSTED_ORIGIN` in `automl_studio/server.py`. Users can also allow it locally with `AUTOML_STUDIO_ORIGINS=https://your-url python -m automl_studio --hosted https://your-url`.
+2. The official deployment is `https://auto-ml-six.vercel.app` (Vercel project `auto-ml`). **If the production URL changes,** put the new one in `DEFAULT_HOSTED_ORIGIN` in `automl_studio/server.py`. (`automl-studio.vercel.app` belongs to an unrelated site, so it must never be an allowed origin.) Users can also allow it locally with `AUTOML_STUDIO_ORIGINS=https://your-url python -m automl_studio --hosted https://your-url`.
 3. Every push to `master` redeploys; pull requests get preview URLs. Previews aren't allowed origins unless listed in `AUTOML_STUDIO_ORIGINS`.
 
 **Updating the demo:** start a studio with an empty `AUTOML_STUDIO_HOME`, then run `python automl_studio/web/scripts/record_demo.py data.csv TARGET` (synthetic or public data only: the fixtures are published).
