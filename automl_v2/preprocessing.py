@@ -77,6 +77,31 @@ def _target_encoder(random_state: int, y) -> TargetEncoder:
     return TargetEncoder(target_type="auto", cv=5, shuffle=True, random_state=random_state)
 
 
+class FillEmptyColumns(BaseEstimator, TransformerMixin):
+    """Numeric columns that are entirely missing in the training rows become a constant 0 (same shape).
+
+    They carry no information, and scikit-learn 1.9's HistGradientBoosting crashes on them while binning
+    ("window shape cannot be larger than input array shape"); seen on KDDCup09_appetency. Other models ignore
+    a constant column. Missing values elsewhere stay missing for the models that handle them natively.
+    """
+
+    def fit(self, X, y=None):
+        a = np.asarray(X, dtype=np.float64)
+        self.empty_ = np.isnan(a).all(axis=0) if a.size else np.zeros(a.shape[1], bool)
+        self.n_features_in_ = a.shape[1]
+        return self
+
+    def transform(self, X):
+        a = np.array(X, dtype=np.float64, copy=True)
+        if self.empty_.any():
+            a[:, self.empty_] = 0.0
+        return a
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(input_features if input_features is not None else
+                          [f"x{j}" for j in range(self.n_features_in_)], dtype=object)
+
+
 def high_cardinality_columns(X: pd.DataFrame, cat: list[str], threshold: int = HIGH_CARDINALITY) -> list[str]:
     return [c for c in cat if X[c].nunique(dropna=True) > threshold]
 
@@ -131,7 +156,7 @@ def _blocks(kind: str, num: list[str], cat: list[str]) -> list:
     ordinal = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1,
                              encoded_missing_value=-1, dtype=np.float64)
     if kind == "native":
-        return [("cat", ordinal, cat), ("num", "passthrough", num)]
+        return [("cat", ordinal, cat), ("num", FillEmptyColumns(), num)]
     if kind == "tree":
         return [("cat", ordinal, cat), ("num", SimpleImputer(strategy="median", keep_empty_features=True), num)]
     if kind == "dense":

@@ -1,0 +1,65 @@
+// Model families: one fixed colour + marker shape each (identity follows the family, never its rank).
+// A scatter can only keep ~3 hues apart for colour-blind readers, so each shape group uses one of the
+// palette's all-pairs-validated triples (light and dark): ● boosting, ■ other tree ensembles,
+// ▲ linear / kernel / neighbours, ◆ neural network and stackers. Every family is a unique colour + shape,
+// and the legend and tooltips name it, so identity never rests on colour alone.
+
+export type Shape = "circle" | "square" | "triangle" | "diamond";
+
+export const FAMILIES: Record<string, { label: string; shape: Shape; color: string }> = {
+  lightgbm: { label: "LightGBM", shape: "circle", color: "var(--fam-blue)" },
+  xgboost: { label: "XGBoost", shape: "circle", color: "var(--fam-orange)" },
+  catboost: { label: "CatBoost", shape: "circle", color: "var(--fam-aqua)" },
+  hist_gb: { label: "Histogram boosting", shape: "square", color: "var(--fam-yellow)" },
+  random_forest: { label: "Random forest", shape: "square", color: "var(--fam-magenta)" },
+  extra_trees: { label: "Extra trees", shape: "square", color: "var(--fam-violet)" },
+  logreg: { label: "Logistic regression", shape: "triangle", color: "var(--fam-aqua)" },
+  svm: { label: "SVM", shape: "triangle", color: "var(--fam-violet)" },
+  knn: { label: "k-nearest neighbours", shape: "triangle", color: "var(--fam-red)" },
+  mlp: { label: "Neural network", shape: "diamond", color: "var(--fam-blue)" },
+  stack_logreg: { label: "Stack (logistic)", shape: "diamond", color: "var(--fam-magenta)" },
+  stack_lgbm: { label: "Stack (LightGBM)", shape: "diamond", color: "var(--fam-green)" },
+};
+
+const ORDER = Object.keys(FAMILIES);
+
+export function family(model: string) {
+  return FAMILIES[model] ?? { label: model, shape: "circle" as Shape, color: "var(--ink-3)" };
+}
+
+export function sortFamilies(models: string[]): string[] {
+  return [...new Set(models)].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
+}
+
+/** A marker of the family's shape, centred on (x, y), with a surface ring so overlapping marks stay apart. */
+export function Marker({ model, x, y, r = 5, hollow = false, opacity = 1 }: {
+  model: string; x: number; y: number; r?: number; hollow?: boolean; opacity?: number;
+}) {
+  const f = family(model);
+  const paint = hollow
+    ? { fill: "none", stroke: f.color, strokeWidth: 1.6 }
+    : { fill: f.color, stroke: "var(--chart-surface)", strokeWidth: 1.5 };
+  const common = { ...paint, opacity };
+  if (f.shape === "square") {
+    const s = r * 0.9;
+    return <rect x={x - s} y={y - s} width={2 * s} height={2 * s} rx={1.5} {...common} />;
+  }
+  if (f.shape === "triangle") {
+    const s = r * 1.25;
+    return <path d={`M${x},${y - s} L${x + s * 0.94},${y + s * 0.62} L${x - s * 0.94},${y + s * 0.62} Z`} strokeLinejoin="round" {...common} />;
+  }
+  if (f.shape === "diamond") {
+    const s = r * 1.2;
+    return <path d={`M${x},${y - s} L${x + s},${y} L${x},${y + s} L${x - s},${y} Z`} strokeLinejoin="round" {...common} />;
+  }
+  return <circle cx={x} cy={y} r={r} {...common} />;
+}
+
+/** Inline legend swatch: the family's marker in a 14 px box. */
+export function Swatch({ model, hollow = false }: { model: string; hollow?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <Marker model={model} x={7} y={7.4} r={4.6} hollow={hollow} />
+    </svg>
+  );
+}

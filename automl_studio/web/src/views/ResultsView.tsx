@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, withToken } from "../api";
 import { ArmCompare, BarList, Confusion } from "../components/charts";
+import { family, Swatch } from "../components/families";
 import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { ArmResult, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
@@ -15,14 +16,19 @@ function verdict(r: RunResult, metric: string): string {
   return `“${c.better ? a : b}” is better by ${d} ${METRIC_NAMES[metric]} (p = ${c.p_holm.toFixed(3)} after correction), a difference unlikely to be chance.`;
 }
 
-function ensembleText(a: ArmResult): string {
+function Ensemble({ a }: { a: ArmResult }) {
   const by = new Map<string, { w: number; n: number }>();
   for (const e of a.ensemble) {
     const cur = by.get(e.model) ?? { w: 0, n: 0 };
     by.set(e.model, { w: cur.w + e.weight, n: cur.n + 1 });
   }
-  return [...by.entries()].sort((x, y) => y[1].w - x[1].w)
-    .map(([model, { w, n }]) => `${model} ${(100 * w).toFixed(0)}%${n > 1 ? ` (${n} settings)` : ""}`).join(", ");
+  return (
+    <span className="families">
+      {[...by.entries()].sort((x, y) => y[1].w - x[1].w).map(([model, { w, n }]) => (
+        <span key={model}><Swatch model={model} />{family(model).label} {(100 * w).toFixed(0)}%{n > 1 ? ` (${n} settings)` : ""}</span>
+      ))}
+    </span>
+  );
 }
 
 export default function ResultsView({ runId, again, trainWinner }: { runId: string; again: () => void; trainWinner: (p: Plan) => void }) {
@@ -79,7 +85,7 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
         <section className="panel stack">
           <h2>The model you get</h2>
           <dl className="kv">
-            <dt>Made of</dt><dd>{ensembleText(a)}</dd>
+            <dt>Made of</dt><dd><Ensemble a={a} /></dd>
             <dt>File size</dt><dd>{fmtBytes(a.size_bytes)}{plan.max_model_bytes ? ` (limit ${fmtBytes(plan.max_model_bytes)})` : ""}</dd>
             <dt>One prediction</dt><dd>{a.latency_ms.toFixed(1)} ms{plan.max_predict_ms ? ` (limit ${plan.max_predict_ms} ms)` : ""}</dd>
             {a.threshold !== null && a.threshold !== undefined && <><dt>Says “{a.classes[1]}” when</dt>
@@ -121,7 +127,7 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
             <tbody>
               {a.leaderboard.slice(0, 15).map((r) => (
                 <tr key={r.trial}>
-                  <td className="n">{r.trial}</td><td>{r.model}</td><td className="n">{fmtMetric(m, r.score)}</td>
+                  <td className="n">{r.trial}</td><td><span className="families"><span><Swatch model={r.model} />{family(r.model).label}</span></span></td><td className="n">{fmtMetric(m, r.score)}</td>
                   <td className="n">{fmtBytes(r.size_kb * 1024)}</td><td className="n">{r.latency_ms.toFixed(1)} ms</td>
                   <td>{r.ensemble_weight > 0 ? `${(100 * r.ensemble_weight).toFixed(0)}%` : r.feasible ? "" : "breaks a limit"}</td>
                 </tr>

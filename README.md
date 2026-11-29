@@ -26,6 +26,13 @@
   <img src="docs/images/hero.webp" alt="AutoML Studio results: test ROC AUC with a 95% interval, two plans compared on the same test rows, all test scores and the saved model's size and latency" width="900">
 </p>
 
+## Key results
+
+- **Second of 14 systems** on 55 AutoML Benchmark tasks at a 5-minute budget, behind AutoGluon, and **significantly better than every other system tested** (FLAML, LightAutoML, H2O, auto-sklearn, mljar, TPOT, and TabPFN and TabICL on CPU), Holm-corrected. Second of three at 30 minutes, significantly ahead of FLAML. [Details](#how-it-compares).
+- **Each improvement was measured before it became the default:** stacking, a zero-shot portfolio learned on 100 OpenML datasets kept apart from the benchmark, parallel trials and time-aware search were each benchmarked against the previous version on the same tasks, folds and seeds. A meta-learning warm start that showed no benefit was kept experimental.
+- **A no-code app built around trustworthy evaluation:** leakage checks before training, a held-out test with confidence intervals, repeated cross-validation experiments with the corrected resampled t-test, and limits on model size and prediction time.
+- **Runs on a laptop or a supercomputer:** a desktop app for Windows, macOS and Linux, and Slurm scripts used on CSC Roihu (384-core nodes).
+
 ## Why this project
 
 - **Honest numbers.** Every score comes from rows the search never saw, with a 95% confidence interval. Comparisons use paired tests and say plainly when a difference is just noise.
@@ -62,7 +69,7 @@ clf.leaderboard_                   # every trial with its score, size, latency a
 clf.save("model.joblib")           # the fitted predictor only; joblib.load() it anywhere
 ```
 
-**Desktop GUI (the original 2020 app)**
+**The original 2020 PyQt GUI (legacy)**
 
 ```bash
 conda env create --name automl --file=requirements.yml && conda activate automl
@@ -118,7 +125,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
   - You edit the scheme and correct labels in a review table that shows where a trained model disagrees.
   - A small local classifier learns from your reviewed labels and sorts every row. It is saved inside the model, so **prediction never calls an AI**.
   - The outcome you predict is never shown to the AI. Texts stay on your computer with Ollama or LM Studio, and go to a cloud provider only after you confirm it.
-- **Many-valued categories** (store, product or postcode IDs) get frequency and cross-fitted target encoding instead of arbitrary codes. It was better in 12 of 13 model and dataset pairs we measured (Amazon_employee_access: LightGBM AUC 0.812 to 0.844, logistic regression 0.743 to 0.828).
+- **Many-valued categories** (store, product or postcode IDs) get frequency and cross-fitted target encoding instead of arbitrary codes. It was better in 13 of 14 model and dataset pairs we measured (Amazon_employee_access: logistic regression AUC 0.743 to 0.828; KDDCup09_appetency: histogram boosting 0.749 to 0.807).
 - **Does it help?** Compare plans with and without text or categories in an experiment.
 
 <p align="center"><img src="docs/images/text-categories.webp" alt="Review table of AI-labelled texts with the category, who labelled it, and what the trained model says" width="720"></p>
@@ -205,7 +212,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
     <td><img src="docs/images/plan.webp" alt="Plan step with presets, settings and the experiment option"><br><sub><b>Plan.</b> Presets, limits, model families, and quick or rigorous comparison.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/run.webp" alt="Live search with the score of every trial"><br><sub><b>Run.</b> Every trial as it finishes, with the best so far.</sub></td>
+    <td><img src="docs/images/run.webp" alt="Live search with the score of every trial"><br><sub><b>Run.</b> Every trial as it finishes, coloured and shaped by model family, with the best so far.</sub></td>
     <td><img src="docs/images/experiment.webp" alt="Experiment result with means, intervals and per-split scores"><br><sub><b>Experiment.</b> Repeated cross-validation with the corrected t-test.</sub></td>
   </tr>
   <tr>
@@ -220,22 +227,32 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 
 ## How it compares
 
-55 classification tasks from the AutoML Benchmark (OpenML suite 271), 8 cores and 16 GB per run, run on the CSC Roihu supercomputer. Mean rank over tasks, lower is better. Full tables, protocol and raw results: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+55 classification tasks from the AutoML Benchmark (OpenML suite 271), 8 cores and 16 GB per run, on the CSC Roihu supercomputer. Each system is compared with automl_v2 task by task (Wilcoxon signed-rank test, Holm-corrected). Full tables, protocol and raw results: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
-| System | 5-minute budget, 14 systems | 30-minute budget |
-|---|---|---|
-| AutoGluon 1.6 (best quality) | **2.6** | **1.4** |
-| **automl_v2 (this project)** | **4.5** | **2.0** |
-| FLAML 2.8 | 5.9 | 2.5 |
-| LightAutoML, H2O 3.46, auto-sklearn, mljar | 6.2–6.6 | n/a |
-| CatBoost (defaults, no tuning) | 7.0 | n/a |
-| TPOT 1.1, LightGBM and RF defaults | 9.5–10.8 | n/a |
-| original `auto_ml` (2020) | 11.4 | n/a |
+**5-minute budget, 14 systems**
+
+| System | Mean rank (lower is better) | Best of all systems on | Head-to-head with automl_v2 (tasks won / lost) |
+|---|---|---|---|
+| AutoGluon 1.6 (best quality) | **2.65** | 14 tasks | AutoGluon wins, 40 / 15 (significant) |
+| **automl_v2 (this project)** | **4.08** | 5 tasks | *reference* |
+| FLAML 2.8 | 6.00 | 0 | automl_v2 wins, 41 / 14 (significant) |
+| LightAutoML 0.4 | 6.16 | 3 | automl_v2 wins, 39 / 16 (significant) |
+| H2O AutoML 3.46 | 6.47 | 2 | automl_v2 wins, 46 / 9 (significant) |
+| auto-sklearn 0.15 | 6.48 | 4 | automl_v2 wins, 39 / 16 (significant) |
+| mljar-supervised 1.3 | 6.65 | 0 | automl_v2 wins, 41 / 14 (significant) |
+| CatBoost (defaults, no tuning) | 6.98 | 2 | automl_v2 wins, 44 / 11 (significant) |
+| TabICL (foundation model, CPU) | 7.52 | **18** | automl_v2 wins, 30 / 25 (significant) |
+| TabPFN v2 (foundation model, CPU) | 10.06 | 5 | automl_v2 wins, 40 / 15 (significant) |
+| LightGBM and random forest defaults, TPOT 1.1 | 9.55–10.77 | 0–1 | automl_v2 wins, 52–53 / 2–3 (significant) |
+| original `auto_ml` (2020) | 11.40 | 0 | automl_v2 wins, 53 / 2 (significant) |
+
+**30-minute budget:** AutoGluon 1.40, **automl_v2 2.08**, FLAML 2.52 (mean rank among three). automl_v2 beats FLAML on 39 of 55 tasks and loses to AutoGluon on 42; both differences are significant.
 
 **How to read it:**
-- AutoGluon is clearly ahead.
-- automl_v2 is significantly better than H2O, CatBoost defaults, TPOT and the original engine. It is level with FLAML, LightAutoML, auto-sklearn and mljar after correction for multiple comparisons at 5 minutes, and significantly better than FLAML at 30 minutes.
-- What automl_v2 adds on top is what the app is built around: constraints on the deployed model, leak checks and honest evaluation.
+- **AutoGluon is clearly ahead,** with larger and slower models: at 5 minutes, 364 MB and 0.5 s per row, against 173 MB and 0.35 s for automl_v2.
+- **automl_v2 is second, and significantly better than every other system,** including the other open-source AutoML frameworks.
+- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. GPU runs are next ([#80](https://github.com/MainTechAI/AutoML/issues/80)).
+- **What automl_v2 adds is what the app is built around:** limits on the deployed model, leak checks and honest evaluation.
 
 ## Architecture
 
@@ -271,8 +288,10 @@ flowchart LR
 | Stacking, parallel trials, time-aware search | ✅ shipped, benchmarked on CSC | [#79](https://github.com/MainTechAI/AutoML/issues/79) |
 | Faster prediction (refit on all data, distillation, ONNX), hard trial deadlines | 🗺️ planned | [#79](https://github.com/MainTechAI/AutoML/issues/79) |
 | Spark, Ray, Dask, Slurm, Kubernetes, warehouses | 🗺️ planned | [#77](https://github.com/MainTechAI/AutoML/issues/77) |
-| More HPO samplers through Optuna/OptunaHub (CMA-ES, GP, NSGA-II, SMAC, HEBO) | 🗺️ planned | [#78](https://github.com/MainTechAI/AutoML/issues/78) |
-| Benchmark: GPU runs for TabPFN/TabICL, 1-hour budgets, regression tasks | 🚧 14 systems done | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
+| More HPO samplers through Optuna/OptunaHub, and a benchmark of HPO algorithms (TPE, CMA-ES, GP-BO, SMAC, HEBO, BOHB/DEHB) | 🗺️ planned | [#78](https://github.com/MainTechAI/AutoML/issues/78), [#104](https://github.com/MainTechAI/AutoML/issues/104) |
+| AutoGluon as an optional engine in Studio | 🗺️ planned | [#103](https://github.com/MainTechAI/AutoML/issues/103) |
+| Meta-learning: literature review and a state-of-the-art approach | 🚧 in progress | |
+| Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems done; GPU runs next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
 | Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
 | pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | 🗺️ planned next | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
 | Time-aware and grouped validation splits (dates, repeated customer IDs) | 🗺️ planned | [#95](https://github.com/MainTechAI/AutoML/issues/95) |

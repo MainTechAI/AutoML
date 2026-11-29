@@ -5,7 +5,7 @@ This report has three parts:
 - what it changed relative to the earlier pilot;
 - the meta-learning warm-start evaluation on 52 held-out datasets.
 
-Raw results: `results/amlb_roihu_2026-11.tgz`, one JSON per run. Summary table: `results/summary.csv`. Re-aggregate with `python benchmarks/aggregate.py <results dir>`.
+Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv`. Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
 
 **Protocol** (details in `README.md`):
 - OpenML task folds as the outer split; 300 s budget × 3 folds; 1800 s × 2 folds.
@@ -18,40 +18,45 @@ Raw results: `results/amlb_roihu_2026-11.tgz`, one JSON per run. Summary table: 
 
 ## 300 s, 55 tasks
 
-| Rank | System | Mean rank (95% CI) | Failures / 165 | Tasks won by it / by automl_v2, Holm p | Saved model, median | One row, median |
-|---|---|---|---|---|---|---|
-| 1 | AutoGluon 1.6.3 best_quality | **2.62** (2.22–3.04) | 0 | 43 / 12, **3×10⁻⁵** | 364 MB | 522 ms |
-| 2 | **automl_v2** | **4.52** (3.87–5.26) | 1 | n/a | 158 MB | 222 ms |
-| 3 | FLAML 2.8 | 5.91 (5.25–6.58) | 0 | 19 / 36, 0.068 | 3 MB | 17 ms |
-| 4 | LightAutoML 0.4 | 6.16 (5.38–6.95) | 0 | 16 / 39, 0.071 | 27 MB | 46 ms |
-| 5 | H2O AutoML 3.46 | 6.36 (5.62–7.11) | 7 | 14 / 41, **0.0002** | 5 MB | 436 ms |
-| 6 | auto-sklearn 0.15 | 6.46 (5.67–7.29) | 0 | 18 / 37, 0.071 | 45 MB | 82 ms |
-| 7 | mljar-supervised 1.3 (Compete) | 6.56 (5.66–7.51) | 7 | 19 / 36, 0.071 | 99 MB | 159 ms |
-| 8 | CatBoost defaults (no tuning) | 6.97 (6.22–7.76) | 0 | 12 / 43, **0.002** | 2 MB | 0.9 ms |
-| 9 | TabICL (CPU) | 7.52 (5.99–9.05) | 81 | 24 / 31, **0.006** | 1 MB | 17.6 s |
-| 10 | LightGBM defaults | 9.53 (8.80–10.24) | 0 | 4 / 51, **3×10⁻⁸** | 0.5 MB | 4 ms |
-| 11 | TabPFN v2 (CPU) | 10.06 (8.69–11.38) | 107 | 14 / 41, **2×10⁻⁶** | 33 MB | 17.9 s |
-| 12 | Random forest defaults | 10.20 (9.49–10.80) | 0 | 3 / 52, **5×10⁻⁸** | 7 MB | 17 ms |
-| 13 | TPOT 1.1 | 10.75 (10.18–11.30) | 5 | 2 / 53, **2×10⁻⁸** | 2 MB | 10 ms |
-| 14 | original auto_ml (GUI backend) | 11.38 (10.76–11.91) | 42 | 3 / 52, **2×10⁻⁸** | 1.5 MB | 4 ms |
+| Rank | System | Mean rank (95% CI) | Best of all systems on (tasks) | Failures / 165 | Tasks won by it / by automl_v2 | Holm p | Head-to-head winner | Saved model, median | One row, median |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | AutoGluon 1.6.3 best_quality | **2.65** (2.27–3.04) | 14 | 0 | 40 / 15 | **2×10⁻⁴** | AutoGluon | 364 MB | 522 ms |
+| 2 | **automl_v2** | **4.08** (3.49–4.71) | 5 | 0 | *reference* |  | *reference* | 173 MB | 350 ms |
+| 3 | FLAML 2.8 | 6.00 (5.36–6.69) | 0 | 0 | 14 / 41 | **0.004** | automl_v2 | 3.1 MB | 17 ms |
+| 4 | LightAutoML 0.4 | 6.16 (5.40–6.93) | 3 | 0 | 16 / 39 | **0.01** | automl_v2 | 27 MB | 46 ms |
+| 5 | H2O AutoML 3.46 | 6.47 (5.73–7.22) | 2 | 7 | 9 / 46 | **2×10⁻⁶** | automl_v2 | 5.1 MB | 436 ms |
+| 6 | auto-sklearn 0.15 | 6.48 (5.68–7.34) | 4 | 0 | 16 / 39 | **0.01** | automl_v2 | 45 MB | 82 ms |
+| 7 | mljar-supervised 1.3 (Compete) | 6.65 (5.76–7.61) | 0 | 7 | 14 / 41 | **0.009** | automl_v2 | 99 MB | 159 ms |
+| 8 | CatBoost defaults (no tuning) | 6.98 (6.22–7.78) | 2 | 0 | 11 / 44 | **3×10⁻⁴** | automl_v2 | 2.2 MB | 0.9 ms |
+| 9 | TabICL (CPU) | 7.52 (5.99–9.05) | 18 | 81 | 25 / 30 | **0.006** | automl_v2 | 1.2 MB | 17.6 s |
+| 10 | LightGBM defaults | 9.55 (8.82–10.25) | 1 | 0 | 3 / 52 | **4×10⁻⁹** | automl_v2 | 0.5 MB | 4.0 ms |
+| 11 | TabPFN v2 (CPU) | 10.06 (8.69–11.38) | 5 | 107 | 15 / 40 | **2×10⁻⁶** | automl_v2 | 33 MB | 17.9 s |
+| 12 | Random forest defaults | 10.22 (9.51–10.80) | 1 | 0 | 2 / 53 | **5×10⁻⁹** | automl_v2 | 7.0 MB | 17 ms |
+| 13 | TPOT 1.1 | 10.77 (10.19–11.31) | 0 | 5 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 2.0 MB | 9.9 ms |
+| 14 | original auto_ml (GUI backend) | 11.40 (10.80–11.93) | 0 | 42 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 1.5 MB | 3.8 ms |
+
+**Columns**
+- **Best of all systems on:** the number of tasks where this system had the single best score. A tie for first splits the task.
+- **Tasks won by it / by automl_v2, Holm p, head-to-head winner:** a paired comparison with automl_v2 on every task (Wilcoxon signed-rank on normalised scores, Holm-corrected). The automl_v2 row is the reference the others are compared with, so it has no entry.
 
 **How to read it**
-- **AutoGluon** is clearly best at 5 minutes.
-- **automl_v2** is a clear second. It beats H2O, CatBoost defaults, TabICL, TabPFN, TPOT, the plain library defaults and the original `auto_ml` with significance after correction.
-- **FLAML, LightAutoML, auto-sklearn and mljar:** automl_v2 wins on about two thirds of the tasks, but those differences are *not* significant after Holm correction (p ≈ 0.07). Treat these five as one group behind AutoGluon.
-- **Foundation models:** TabPFN and TabICL failed mostly by timing out. They are in-context models, and CPU inference on test folds of up to 11k rows didn't finish within 20 minutes. TabPFN also can't run on 27 runs (>500 features or >10 classes). Where they finish, their scores are strong: TabICL has the highest mean binary AUC over its completed runs, 0.932, but those are mostly small datasets. They need GPU runs (Roihu GH200 nodes) before they can be judged.
+- **AutoGluon** is clearly best at 5 minutes: it beats automl_v2 on 40 of 55 tasks.
+- **automl_v2** is a clear second, and **significantly better than every other system**: FLAML, LightAutoML, H2O, auto-sklearn, mljar, CatBoost, the foundation models, the plain library defaults, TPOT and the original `auto_ml`. Stacking moved it from 4.52 (the first run, before stacking) to 4.08 and made the FLAML, LightAutoML, auto-sklearn and mljar differences significant.
+- **Foundation models:** TabPFN and TabICL failed mostly by timing out. They are in-context models, and CPU inference on test folds of up to 11k rows didn't finish within 20 minutes. TabPFN also can't run on 27 runs (>500 features or >10 classes). Where they finish, they are very strong: **TabICL has the single best score on 18 of the 55 tasks**, more than any other system, despite failing 81 of its 165 runs. They need GPU runs (Roihu GH200 nodes) before they can be ranked fairly, and they are natural ensemble members for small data.
 - **The original `auto_ml`:** it overran the time limit on 42 of 165 runs. Its `duration` is only checked between trials, so the median fit took 1.9 × the budget. Even where it finished, it ranks last.
-- **automl_v2 cost:** it exceeded its budget by more than 10% in 13% of runs (the same between-trial check) and keeps 5-fold bags, which makes its models large and slow next to FLAML's single refitted model. Both are tracked in #79.
+- **automl_v2 cost:** stacking doubles the single-row latency (350 ms median), and 14.5% of runs exceed the budget by more than 10%, mostly from measuring the final ensemble on large data. Its 5-fold bags make models large next to FLAML's single refitted model. Refit and distillation are tracked in #79.
 
 ## 1800 s, 55 tasks
 
-| System | Mean rank (95% CI) | Failures / 110 | Tasks won by it / by automl_v2, Holm p | Saved model | One row |
-|---|---|---|---|---|---|
-| AutoGluon best_quality | **1.44** (1.27–1.60) | 1 | 40 / 15, **6×10⁻⁵** | 1.5 GB | 858 ms |
-| **automl_v2** | **2.02** (1.84–2.20) | 1 | n/a | 129 MB | 139 ms |
-| FLAML | 2.55 (2.36–2.71) | 2 | 16 / 39, **0.0007** | 5 MB | 22 ms |
+| Rank | System | Mean rank (95% CI) | Best of all systems on (tasks) | Failures / 110 | Tasks won by it / by automl_v2 | Holm p | Head-to-head winner | Saved model, median | One row, median |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | AutoGluon 1.6.3 best_quality | **1.40** (1.24–1.56) | 39 | 1 | 42 / 13 | **4×10⁻⁵** | AutoGluon | 1.5 GB | 858 ms |
+| 2 | **automl_v2** | **2.08** (1.92–2.26) | 9.5 | 0 | *reference* |  | *reference* | 173 MB | 379 ms |
+| 3 | FLAML 2.8 | 2.52 (2.33–2.69) | 6.5 | 2 | 16 / 39 | **0.001** | automl_v2 | 5.2 MB | 22 ms |
 
-With 30 minutes, automl_v2 is significantly better than FLAML and significantly worse than AutoGluon.
+With 30 minutes, automl_v2 (now with the learned portfolio) is significantly better than FLAML and significantly worse than AutoGluon, which has the best score on 39 of the 55 tasks.
+
+The automl_v2 rows are the current default (`portfolio="auto"`, stacking on): the variant runs with stacking and library defaults at 300 s, and with the learned anytime portfolio at 1800 s. All other systems are unchanged from the main run, on the same tasks, folds, seeds and resources. `python benchmarks/current_results.py OUT_DIR` rebuilds these tables from the two archives (`results/summary_current.csv`). The first run's automl_v2 is the "old v2" row in the improvements section below.
 
 ## Correction to the earlier pilot
 

@@ -196,3 +196,13 @@ def test_auto_portfolio_switches_with_the_budget():
     learned = long._portfolio(list(reg))
     assert learned and all(n in reg for n, _ in learned) and learned != short._portfolio(list(reg))
 
+
+
+def test_hist_gb_survives_a_column_missing_in_every_training_row():
+    """scikit-learn 1.9's HistGradientBoosting crashes when binning an all-missing column (KDDCup09_appetency)."""
+    rng = np.random.RandomState(0)
+    X = pd.DataFrame(dict(a=rng.randn(200), empty=np.full(200, np.nan), b=rng.randn(200)))
+    y = (X.a + rng.randn(200) * 0.3 > 0).astype(int)
+    from automl_v2 import evaluate_config
+    r = evaluate_config(X, y, "hist_gb", {}, metric="roc_auc", n_folds=3)
+    assert r["score"] > 0.8
