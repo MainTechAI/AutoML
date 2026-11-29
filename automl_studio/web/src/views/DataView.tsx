@@ -3,7 +3,7 @@ import type { Flow } from "../App";
 import { api, memory } from "../api";
 import ConnectorForm, { type ConnectorInfo } from "../components/ConnectorForm";
 import { Button, ErrorNote, Head } from "../components/ui";
-import type { DatasetMeta } from "../types";
+import type { DatasetMeta, Workbook } from "../types";
 
 export default function DataView({ flow, update, next }: { flow: Flow; update: (p: Partial<Flow>) => void; next: () => void }) {
   const [over, setOver] = useState(false);
@@ -12,6 +12,8 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
   const [recent, setRecent] = useState<DatasetMeta[]>([]);
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
   const [source, setSource] = useState("file");
+  const [workbook, setWorkbook] = useState<Workbook | null>(null);
+  const [sheet, setSheet] = useState<string>("");
   const input = useRef<HTMLInputElement>(null);
   const ds = flow.dataset;
 
@@ -29,8 +31,29 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
     const form = new FormData();
     form.append("file", file);
     try {
-      const meta = await api.post<DatasetMeta>("/api/datasets", form);
-      await open(meta.id);
+      const r = await api.post<DatasetMeta | Workbook>("/api/datasets", form);
+      if ("needs_sheet" in r) {
+        setWorkbook(r);
+        setSheet(r.sheets[0]?.name ?? "");
+      } else {
+        await open(r.id);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importSheets() {
+    if (!workbook) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<{ datasets: DatasetMeta[] }>(`/api/uploads/${workbook.upload_id}/import`, { sheet });
+      setWorkbook(null);
+      setRecent((old) => [...r.datasets, ...old]);
+      await open(r.datasets[0].id);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -85,6 +108,39 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
       </button>}
       <input ref={input} type="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.parquet,.json"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+      {workbook && (
+        <section className="panel stack" aria-label="Choose a sheet">
+          <div>
+            <h2>“{workbook.filename}” has {workbook.sheets.length} sheets with data</h2>
+            <p className="muted small">Choose what to use. Sheets without data are left out.</p>
+          </div>
+          <div className="stack" role="radiogroup" aria-label="Sheets" style={{ gap: 8 }}>
+            {workbook.sheets.map((s) => (
+              <label key={s.name} className="toggle">
+                <input type="radio" name="sheet" checked={sheet === s.name} onChange={() => setSheet(s.name)} />
+                <span><strong>{s.name}</strong> · {s.n_rows.toLocaleString()} rows, {s.n_cols} columns
+                  <span className="small muted" style={{ display: "block" }}>{s.columns.join(", ")}{s.n_cols > s.columns.length ? ", …" : ""}</span></span>
+              </label>
+            ))}
+            {workbook.stackable.length > 1 && (
+              <label className="toggle">
+                <input type="radio" name="sheet" checked={sheet === "__stack__"} onChange={() => setSheet("__stack__")} />
+                <span><strong>Stack {workbook.stackable.length} sheets with the same columns</strong>
+                  <span className="small muted" style={{ display: "block" }}>{workbook.stackable.join(", ")}: one table, with a “sheet” column saying where each row came from.</span></span>
+              </label>
+            )}
+            <label className="toggle">
+              <input type="radio" name="sheet" checked={sheet === "__each__"} onChange={() => setSheet("__each__")} />
+              <span><strong>Import each sheet as its own table</strong>
+                <span className="small muted" style={{ display: "block" }}>They appear under Recent tables; the first one opens.</span></span>
+            </label>
+          </div>
+          <div className="row">
+            <Button kind="primary" onClick={importSheets} busy={busy} disabled={!sheet}>Import</Button>
+            <Button onClick={() => setWorkbook(null)}>Cancel</Button>
+          </div>
+        </section>
+      )}
       <ErrorNote message={error} />
 
       {!ds && recent.length > 0 && (

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import secrets
 import tempfile
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -73,27 +75,86 @@ def health():
     return dict(ok=True, version=__version__, models=presets.available_models())
 
 
+def _uploads() -> Path:
+    folder = storage.home() / "uploads"
+    folder.mkdir(exist_ok=True)
+    for old in folder.iterdir():  # workbooks waiting for a sheet choice are kept for a day
+        if old.stat().st_mtime < time.time() - 86400:
+            old.unlink(missing_ok=True)
+    return folder
+
+
+def _save_tables(tables, filename: str) -> list[dict]:
+    out = []
+    for label, df in tables:
+        if df.empty or df.shape[1] < 2:
+            continue
+        name = f"{filename} · {label}" if label else filename
+        out.append(storage.save_dataset(df, name, source=dict(connector="file", file=filename, sheet=label)))
+    if not out:
+        raise HTTPException(400, "The table needs at least two columns and one row.")
+    return out
+
+
 @app.post("/api/datasets")
-async def upload(file: UploadFile = File(...)):
-    suffix = Path(file.filename or "data.csv").suffix.lower()
+async def upload(file: UploadFile = File(...), sheet: str | None = Form(None)):
+    """Import a file. An Excel workbook with several table sheets and no ``sheet`` choice is kept for a moment
+    and answered with its sheets (``needs_sheet``); the choice is then sent to /api/uploads/{id}/import."""
+    filename = file.filename or "data.csv"
+    suffix = Path(filename).suffix.lower()
     if suffix not in (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".xls", ".parquet", ".json"):
         raise HTTPException(400, "Use a CSV, Excel, Parquet or JSON file.")
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        size = 0
-        while chunk := await file.read(1 << 20):
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                raise HTTPException(413, "Files over 500 MB are not supported yet.")
-            tmp.write(chunk)
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    keep = False
     try:
-        df = storage.read_table(Path(tmp.name), file.filename or "data.csv")
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(400, f"Could not read the file: {e}") from e
+        with tmp:
+            size = 0
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, "Files over 500 MB are not supported yet.")
+                tmp.write(chunk)
+        path = Path(tmp.name)
+        try:
+            if storage.is_excel(filename):
+                if sheet is None:
+                    info = await asyncio.to_thread(storage.excel_sheets, path)
+                    if len(info["sheets"]) > 1:
+                        upload_id = storage.new_id("upload")
+                        os.replace(path, _uploads() / f"{upload_id}{suffix}")
+                        storage.write_json(_uploads() / f"{upload_id}.json", dict(filename=filename))
+                        keep = True
+                        return dict(needs_sheet=True, upload_id=upload_id, filename=filename, **info)
+                tables = await asyncio.to_thread(storage.read_excel, path, sheet)
+            else:
+                tables = [(None, await asyncio.to_thread(storage.read_table, path, filename))]
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"Could not read the file: {e}") from e
+        return _save_tables(tables, filename)[0]
     finally:
-        Path(tmp.name).unlink(missing_ok=True)
-    if df.empty or df.shape[1] < 2:
-        raise HTTPException(400, "The table needs at least two columns and one row.")
-    return storage.save_dataset(df, file.filename or "data")
+        if not keep:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+class SheetIn(BaseModel):
+    sheet: str
+
+
+@app.post("/api/uploads/{upload_id}/import")
+async def import_upload(upload_id: str, body: SheetIn):
+    """The sheet choice for a workbook: a sheet name, "__stack__" or "__each__". Returns the new datasets."""
+    meta = storage.read_json(_uploads() / f"{storage.safe_id(upload_id)}.json")
+    files = [p for p in _uploads().glob(f"{storage.safe_id(upload_id)}.*") if p.suffix != ".json"]
+    if meta is None or not files:
+        raise HTTPException(404, "That upload has expired; drop the file again.")
+    try:
+        tables = await asyncio.to_thread(storage.read_excel, files[0], body.sheet)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    saved = _save_tables(tables, meta["filename"])
+    return dict(datasets=saved)
 
 
 class ConnectorIn(BaseModel):

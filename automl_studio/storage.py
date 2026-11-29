@@ -70,10 +70,75 @@ def read_json(path: Path, default=None):
 
 
 # ----------------------------------------------------------------------------- datasets
-def read_table(path: Path, original_name: str) -> pd.DataFrame:
+EXCEL_SUFFIXES = (".xlsx", ".xlsm", ".xls")
+STACK_SHEETS = "__stack__"   # one table: sheets with the same columns, one under the other, plus a "sheet" column
+EACH_SHEET = "__each__"      # one table per sheet
+
+
+def is_excel(name: str) -> bool:
+    return str(name).lower().endswith(EXCEL_SUFFIXES)
+
+
+def _excel_tables(path: Path) -> dict[str, pd.DataFrame]:
+    """Every sheet that holds a table (empty sheets and cover pages without data are skipped)."""
+    sheets = pd.read_excel(path, sheet_name=None)
+    out = {}
+    for name, df in sheets.items():
+        df = df.dropna(how="all").dropna(axis=1, how="all")
+        if not df.empty and df.shape[1] >= 1:
+            out[str(name)] = df.reset_index(drop=True)
+    return out
+
+
+def _column_key(df: pd.DataFrame) -> tuple:
+    return tuple(sorted(str(c).strip().lower() for c in df.columns))
+
+
+def excel_sheets(path: Path) -> dict:
+    """What an Excel file holds: each table sheet's size and columns, and which sheets can be stacked."""
+    tables = _excel_tables(path)
+    groups: dict[tuple, list[str]] = {}
+    for name, df in tables.items():
+        groups.setdefault(_column_key(df), []).append(name)
+    stack = max(groups.values(), key=len) if groups else []
+    return dict(sheets=[dict(name=n, n_rows=int(len(df)), n_cols=int(df.shape[1]),
+                             columns=[str(c) for c in df.columns[:12]]) for n, df in tables.items()],
+                stackable=stack if len(stack) > 1 else [])
+
+
+def read_excel(path: Path, sheet: str | None = None) -> list[tuple[str | None, pd.DataFrame]]:
+    """[(sheet label, table)]: the first table sheet, a named sheet, all stackable sheets (STACK_SHEETS) or each
+    sheet (EACH_SHEET)."""
+    tables = _excel_tables(path)
+    if not tables:
+        raise ValueError("the workbook has no sheet with data")
+    if sheet in (None, ""):
+        name = next(iter(tables))
+        return [(name if len(tables) > 1 else None, tables[name])]
+    if sheet == EACH_SHEET:
+        return list(tables.items())
+    if sheet == STACK_SHEETS:
+        names = excel_sheets(path)["stackable"]
+        if not names:
+            raise ValueError("no two sheets have the same columns, so they can't be stacked")
+        first = tables[names[0]]
+        order = {str(c).strip().lower(): c for c in first.columns}
+        parts = []
+        for n in names:
+            df = tables[n].rename(columns=lambda c: order[str(c).strip().lower()])[list(first.columns)]
+            parts.append(df.assign(sheet=n))
+        return [("all sheets", pd.concat(parts, ignore_index=True))]
+    if sheet not in tables:
+        raise ValueError(f"no sheet named {sheet!r} with data; sheets: {', '.join(tables)}")
+    return [(sheet, tables[sheet])]
+
+
+def read_table(path: Path, original_name: str, sheet: str | None = None) -> pd.DataFrame:
     name = original_name.lower()
-    if name.endswith((".xlsx", ".xlsm", ".xls")):
-        return pd.read_excel(path)
+    if is_excel(name):
+        if sheet == EACH_SHEET:
+            raise ValueError("choose one sheet, or stack them")
+        return read_excel(path, sheet)[0][1]
     if name.endswith(".parquet"):
         return pd.read_parquet(path)
     if name.endswith(".json"):
