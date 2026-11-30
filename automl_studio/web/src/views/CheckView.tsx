@@ -92,7 +92,7 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
           <div className="chips">
             {([["regression", "A number (regression)"], ["classification", "Categories (classification)"]] as const).map(([k, label]) => (
               <button key={k} className="chip" aria-pressed={(tgt.task === "regression") === (k === "regression")}
-                onClick={() => (tgt.task === "regression") !== (k === "regression") && update({ task: k, profile: null, fixes: [], arms: [] })}>
+                onClick={() => (tgt.task === "regression") !== (k === "regression") && update({ task: k, profile: null, fixes: [], arms: [], draft: null })}>
                 {label}{tgt.suggested_task === k ? " · suggested" : ""}</button>
             ))}
           </div>

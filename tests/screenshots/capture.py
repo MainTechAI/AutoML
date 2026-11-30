@@ -158,6 +158,15 @@ def regression_walk(p, url: str, shots: Shots) -> None:
     heading(page, "How should the search run?")
     page.get_by_text("Quick look", exact=True).click()
     shots.take(page, "regression-plan")
+
+    page.get_by_role("button", name="What are they? Open the model guide").click()
+    heading(page, "Model guide")
+    page.get_by_role("button", name="LightGBM").first.click()
+    expect(page.get_by_role("heading", name="Strengths").first).to_be_visible()
+    shots.take(page, "guide", full_page=False)
+    page.get_by_role("button", name="Plan", exact=True).click()
+    heading(page, "How should the search run?")
+    expect(page.get_by_role("button", name="Quick look")).to_have_attribute("aria-pressed", "true")  # kept
     page.get_by_role("button", name="Start the search").click()
     heading(page, "Test RMSE", timeout=240_000)
     expect(page.get_by_role("heading", name="How close the predictions are")).to_be_visible()
