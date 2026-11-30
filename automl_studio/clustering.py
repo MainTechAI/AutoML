@@ -3,7 +3,8 @@
 k-means on the usable columns (numbers standardised, categories one-hot), the number of groups chosen by the
 silhouette score unless the user picks it, a 2-D map from PCA, and for each group what sets it apart and how
 often each outcome occurs in it. The target and the other columns to predict are never inputs: the groups are
-found without looking at the outcome, which is only described afterwards. Nothing here feeds the models.
+found without looking at the outcome, which is only described afterwards (how often each class occurs in a
+group, or for a numeric target its average and median there). Nothing here feeds the models.
 """
 from __future__ import annotations
 
@@ -91,7 +92,8 @@ def _fmt(v: float) -> str:
 
 
 def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | None = None,
-             k: int | None = None, seed: int = 0) -> dict:
+             k: int | None = None, seed: int = 0, task: str = "classification") -> dict:
+    """``task="regression"``: describe a numeric target by its average and median per group."""
     from sklearn.cluster import KMeans
     from sklearn.decomposition import PCA
     from sklearn.metrics import silhouette_score
@@ -130,7 +132,11 @@ def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | N
     xy = pca.transform(M)
     rng = np.random.default_rng(seed)
     shown = rng.choice(len(M), size=min(MAP_POINTS, len(M)), replace=False)
-    y = sample[target].astype(str).where(sample[target].notna()) if target else None
+    numeric = bool(target) and task == "regression"
+    y = None
+    if target and not numeric:
+        y = sample[target].astype(str).where(sample[target].notna())
+    yn = pd.to_numeric(sample[target], errors="coerce") if numeric else None
     points = [dict(x=round(float(xy[i, 0]), 3), y=round(float(xy[i, 1]), 3), c=int(labels[i]),
                    **({"t": None if pd.isna(y.iloc[i]) else y.iloc[i]} if y is not None else {})) for i in shown]
 
@@ -167,6 +173,9 @@ def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | N
             yt = y[m].value_counts(normalize=True)
             out["outcomes"] = [dict(value=str(v), share=float(yt.get(v, 0.0)), overall=float(overall_target[v]))
                                for v in overall_target.index[:6]]
+        if yn is not None and yn[m].notna().any():
+            out["target_numbers"] = dict(mean=float(yn[m].mean()), median=float(yn[m].median()),
+                                         overall_mean=float(yn.mean()), overall_median=float(yn.median()))
         groups.append(out)
 
     return dict(

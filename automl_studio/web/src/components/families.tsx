@@ -14,7 +14,7 @@ export const FAMILIES: Record<string, { label: string; shape: Shape; color: stri
   random_forest: { label: "Random forest", shape: "square", color: "var(--fam-magenta)" },
   extra_trees: { label: "Extra trees", shape: "square", color: "var(--fam-violet)" },
   logreg: { label: "Logistic regression", shape: "triangle", color: "var(--fam-aqua)" },
-  svm: { label: "SVM", shape: "triangle", color: "var(--fam-violet)" },
+  svm: { label: "SVM", shape: "triangle", color: "var(--fam-violet)" },  // SVR for regression
   knn: { label: "k-nearest neighbours", shape: "triangle", color: "var(--fam-red)" },
   mlp: { label: "Neural network", shape: "diamond", color: "var(--fam-blue)" },
   stack_logreg: { label: "Stack (logistic)", shape: "diamond", color: "var(--fam-magenta)" },
@@ -32,6 +32,12 @@ export const FAMILIES: Record<string, { label: string; shape: Shape; color: stri
   gaussian_process: { label: "Gaussian process", shape: "cross", color: "var(--fam-blue)" },
   nearest_centroid: { label: "Nearest centroid", shape: "cross", color: "var(--fam-magenta)" },
   dummy: { label: "Baseline", shape: "cross", color: "var(--fam-green)" },
+  // regression-only families reuse the marks of classification-only ones: the two never share a chart
+  lasso: { label: "Lasso", shape: "star", color: "var(--fam-yellow)" },
+  elastic_net: { label: "Elastic net", shape: "star", color: "var(--fam-magenta)" },
+  huber: { label: "Huber", shape: "star", color: "var(--fam-violet)" },
+  linear_svr: { label: "Linear SVR", shape: "hexagon", color: "var(--fam-violet)" },
+  stack_ridge: { label: "Stack (ridge)", shape: "diamond", color: "var(--fam-magenta)" },
 };
 
 const ORDER = Object.keys(FAMILIES);

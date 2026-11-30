@@ -4,8 +4,9 @@
     python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --out screenshots
     python tests/screenshots/capture.py --hosted http://127.0.0.1:4173/ --out screenshots   # the Vercel build
 
-The local walk: upload a table, pick the target, the data checks, groups of similar rows, the plan, a live search, pause, resume and the
-results, then the results on a phone and in the light theme. The hosted walk: the connect page and the demo.
+The local walk: upload a table, pick the target, the data checks, groups of similar rows, the plan, a live search,
+pause, resume and the results, then the results on a phone and in the light theme; then a regression (a numeric
+target): its checks, plan and results. The hosted walk: the connect page and the demo.
 Any error in the browser console, a failed request or a step that does not appear fails the script, so this is
 also an end-to-end test. Screenshots are named NN-step.png in the order taken.
 """
@@ -122,6 +123,48 @@ def local_walk(p, url: str, shots: Shots) -> None:
     browser.close()
 
 
+def price_table(path: Path) -> Path:
+    """A small housing-like table with a numeric target, for the regression walk."""
+    rng = np.random.RandomState(1)
+    n = 500
+    size = rng.uniform(30, 200, n).round(1)
+    rooms = rng.randint(1, 6, n)
+    area = rng.choice(["centre", "suburb", "village"], n)
+    price = 2000 * size + 15000 * rooms + np.where(area == "centre", 80000, 0) + rng.normal(0, 25000, n)
+    pd.DataFrame(dict(size_m2=size, rooms=rooms, area=area, price=price.round(-2))).to_csv(path, index=False)
+    return path
+
+
+def regression_walk(p, url: str, shots: Shots) -> None:
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme="dark", device_scale_factor=1)
+    page = ctx.new_page()
+    shots.watch(page, "regression")
+    page.set_default_timeout(TIMEOUT)
+    page.goto(url + "#view=data")
+    heading(page, "What do you want to predict?")
+    page.locator("input[type=file]").set_input_files(str(price_table(Path(tempfile.mkdtemp()) / "homes.csv")))
+    target = page.locator("select.input").first
+    expect(target).to_be_visible()
+    target.select_option("price")
+    page.get_by_role("button", name="Check the data").click()
+    heading(page, "Predicting")
+    expect(page.get_by_role("heading", name="How the values are spread")).to_be_visible()
+    shots.take(page, "regression-check")
+    page.get_by_role("button", name="Look for groups").click()
+    expect(page.get_by_text("on average here vs").first).to_be_visible()
+
+    page.get_by_role("button", name="Choose a plan").click()
+    heading(page, "How should the search run?")
+    page.get_by_text("Quick look", exact=True).click()
+    shots.take(page, "regression-plan")
+    page.get_by_role("button", name="Start the search").click()
+    heading(page, "Test RMSE", timeout=240_000)
+    expect(page.get_by_role("heading", name="How close the predictions are")).to_be_visible()
+    shots.take(page, "regression-results")
+    browser.close()
+
+
 def hosted_walk(p, url: str, shots: Shots) -> None:
     browser = p.chromium.launch()
     ctx = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme="dark")
@@ -148,6 +191,8 @@ def main() -> int:
         if args.url:
             print("local studio:", flush=True)
             local_walk(p, args.url, shots)
+            print("regression:", flush=True)
+            regression_walk(p, args.url, shots)
         if args.hosted:
             print("hosted interface:", flush=True)
             hosted_walk(p, args.hosted, shots)

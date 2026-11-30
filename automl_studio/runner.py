@@ -2,7 +2,8 @@
 
 Protocol for every run:
 * rows with a missing target are dropped, the chosen fixes are applied, then a stratified test split is set
-  aside before any search; the search (with its own internal cross-validation) only sees the training rows;
+  aside before any search (for a numeric target, stratified on quantile bins of it); the search (with its own
+  internal cross-validation) only sees the training rows;
 * each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
   first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons.
@@ -280,7 +281,30 @@ def _emit(folder: Path, kind: str, **data) -> None:
 
 # ----------------------------------------------------------------------------- scoring helpers
 def _display(metric: str, value: float) -> float:
-    return -value if metric == "log_loss" else value  # score_proba returns greater-is-better
+    from automl_v2.search import LOWER_IS_BETTER
+    return -value if metric in LOWER_IS_BETTER else value  # scores are greater-is-better inside the search
+
+
+def _higher_is_better(metric: str) -> bool:
+    from automl_v2.search import LOWER_IS_BETTER
+    return metric not in LOWER_IS_BETTER
+
+
+def _model(task: str, plan: dict, **kw):
+    """The AutoML estimator for a plan: AutoMLRegressor for a numeric target, else AutoMLClassifier."""
+    from automl_v2 import AutoMLClassifier, AutoMLRegressor
+    common = dict(time_budget=plan["time_budget"], metric=plan["metric"], models=plan.get("models"),
+                  max_model_bytes=plan.get("max_model_bytes"), max_predict_ms=plan.get("max_predict_ms"),
+                  warm_start=plan.get("warm_start") or [], **kw)
+    if task == "regression":
+        return AutoMLRegressor(**common)
+    return AutoMLClassifier(imbalance=plan.get("imbalance"), **common)
+
+
+def _bins(y: np.ndarray, n: int = 10):
+    """Quantile bins of a numeric target, to stratify splits on (None when too few rows for that)."""
+    b = pd.qcut(pd.Series(y).rank(method="first"), min(n, max(2, len(y) // 10)), labels=False).to_numpy()
+    return b if np.bincount(b).min() >= 2 else None
 
 
 def _boot_ci(fn, n: int, rng) -> tuple[float | None, float | None]:
@@ -320,6 +344,21 @@ def _choose_threshold(clf, ytr) -> str | None:
     return f"chosen to maximise F1 for “{clf.classes_[1]}” on the search's validation predictions"
 
 
+def _evaluate_regression(clf, Xte, yte, metric, rng):
+    """Test scores of predicted numbers, a bootstrap interval of the chosen metric, and what the results page
+    plots: predicted against actual values and the size of the errors."""
+    from automl_v2.search import REGRESSION_METRICS, score_regression
+    pred = np.asarray(clf.predict(Xte), dtype=float)
+    metrics = {m: _display(m, score_regression(m, yte, pred)) for m in [metric] + sorted(REGRESSION_METRICS - {metric})}
+    lo, hi = _boot_ci(lambda idx: _display(metric, score_regression(metric, yte[idx], pred[idx])), len(yte), rng)
+    err = np.abs(pred - yte)
+    shown = rng.choice(len(yte), size=min(800, len(yte)), replace=False)
+    fit = dict(actual=[float(v) for v in yte[shown]], predicted=[float(v) for v in pred[shown]],
+               errors=dict(median=float(np.median(err)), p90=float(np.percentile(err, 90)), max=float(err.max()),
+                           bias=float(np.mean(pred - yte))))
+    return pred.reshape(-1, 1), metrics, (lo, hi), fit
+
+
 def _evaluate(clf, Xte, yte_enc, metric, rng):
     from sklearn.metrics import confusion_matrix
     from automl_v2.search import score_proba
@@ -340,15 +379,15 @@ def _evaluate(clf, Xte, yte_enc, metric, rng):
 
 
 def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100):
-    from automl_v2.search import score_proba
+    from automl_v2.search import score_matrix
     if Xte.shape[1] > max_features:
         return None
     rng = np.random.default_rng(seed)
     X = Xte.iloc[:max_rows].reset_index(drop=True)
     y = yte_enc[:max_rows]
-    thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
+    thr = getattr(clf, "threshold_", None) if metric not in ("roc_auc", "log_loss") else None
     try:
-        base = score_proba(metric, y, clf.predict_proba(X), thr)
+        base = score_matrix(metric, y, clf.predict_matrix(X), thr)
     except ValueError:
         return None
     out = []
@@ -358,7 +397,7 @@ def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100
             Xp = X.copy()
             Xp[c] = X[c].sample(frac=1.0, random_state=int(rng.integers(1 << 30))).to_numpy()
             try:
-                drops.append(base - score_proba(metric, y, clf.predict_proba(Xp), thr))
+                drops.append(base - score_matrix(metric, y, clf.predict_matrix(Xp), thr))
             except ValueError:
                 pass
         if drops:
@@ -368,7 +407,7 @@ def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100
 
 def _compare(arms_out, yte_enc, metric, rng):
     """Paired bootstrap of (arm k - arm 0) on the same test rows; Holm-corrected two-sided p-values."""
-    from automl_v2.search import score_proba
+    from automl_v2.search import score_matrix as score_proba
     base = arms_out[0]
     rows = []
     n = len(yte_enc)
@@ -391,7 +430,7 @@ def _compare(arms_out, yte_enc, metric, rng):
     for rank, i in enumerate(order):
         running = max(running, min(1.0, rows[i]["p_value"] * (len(rows) - rank)))
         rows[i]["p_holm"] = running
-    better_is_higher = metric != "log_loss"
+    better_is_higher = _higher_is_better(metric)
     for r in rows:
         r["significant"] = bool(r["p_holm"] < 0.05)
         r["better"] = (r["difference"] > 0) == better_is_higher if r["significant"] else None
@@ -429,7 +468,8 @@ def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
     """Per-arm summaries, comparisons with arm 0 and the best arm from the per-split scores.
 
     ``scores[a][s]`` is arm a's score on split s (None when it failed); ``prior[s]`` is the class-frequency
-    predictor's score on split s. Scores are in display units, so for log loss lower is better.
+    predictor's score on split s (the training mean for regression). Scores are in display units, so for log
+    loss, RMSE and MAE lower is better.
     """
     arms = []
     for a_i, plan in enumerate(plans):
@@ -444,7 +484,7 @@ def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
                          std=float(v.std(ddof=1)) if len(v) > 1 else 0.0, scores=scores[a_i],
                          failures=sum(x is None for x in scores[a_i]),
                          mean_with_failures=float(np.mean(filled)) if filled else None))
-    higher = metric != "log_loss"
+    higher = _higher_is_better(metric)
     comparisons = []
     for a_i in range(1, len(arms)):
         pairs = [(a, b) for a, b in zip(scores[a_i], scores[0]) if a is not None and b is not None]
@@ -492,26 +532,32 @@ def category_steps(fixes: list[dict], X) -> list:
 def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st: dict) -> None:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.preprocessing import LabelEncoder
-    from automl_v2 import AutoMLClassifier
-    from automl_v2.search import score_proba
+    from automl_v2.search import regression_folds, score_matrix
     proto = spec["protocol"]
     repeats, k = int(proto.get("repeats", 3)), int(proto.get("folds", 5))
-    enc = LabelEncoder().fit(y)
-    yy = enc.transform(y)
+    task = spec.get("task", "classification")
+    regression = task == "regression"
+    if regression:
+        enc, yy = None, y.to_numpy(dtype=float)
+        splits = [(r, tr, te) for r in range(repeats) for tr, te in regression_folds(X, yy, k, seed + r)]
+    else:
+        enc = LabelEncoder().fit(y)
+        yy = enc.transform(y)
+        splits = [(r, tr, te) for r in range(repeats)
+                  for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
     clock = run_clock(folder)
-    splits = [(r, tr, te) for r in range(repeats)
-              for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
     _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
-          classes=[str(c) for c in enc.classes_], experiment=True)
+          classes=[] if regression else [str(c) for c in enc.classes_], task=task, experiment=True)
     metric = spec["arms"][0]["metric"]
     steps = category_steps(spec.get("fixes"), X)
     scores = [[] for _ in spec["arms"]]
-    prior = []  # per split: the score of predicting the training class frequencies (what a failed plan is worth)
+    prior = []  # per split: the score of predicting the training class frequencies or mean (a failed plan's worth)
     for s_i, (r, tr, te) in enumerate(splits):
         Xtr, Xte = X.iloc[tr].reset_index(drop=True), X.iloc[te].reset_index(drop=True)
-        freq = np.bincount(yy[tr], minlength=len(enc.classes_)) / len(tr)
+        base = np.full((len(te), 1), yy[tr].mean()) if regression else \
+            np.tile(np.bincount(yy[tr], minlength=len(enc.classes_)) / len(tr), (len(te), 1))
         try:
-            prior.append(_display(metric, score_proba(metric, yy[te], np.tile(freq, (len(te), 1)), None)))
+            prior.append(_display(metric, score_matrix(metric, yy[te], base, None)))
         except ValueError:
             prior.append(None)
         for a_i, plan in enumerate(spec["arms"]):
@@ -524,14 +570,11 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
                       score=_display(plan["metric"], rec.score), fit_seconds=round(rec.fit_seconds, 3),
                       feasible=bool(rec.feasible), source=rec.source, elapsed=round(clock() - t0, 2))
             try:
-                clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=metric, models=plan.get("models"),
-                                       imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
-                                       max_predict_ms=plan.get("max_predict_ms"),
-                                       warm_start=plan.get("warm_start") or [], n_jobs=n_jobs, random_state=seed + s_i,
-                                       callback=on_trial, clock=clock, **plan_options(plan, steps))
+                clf = _model(task, dict(plan, metric=metric), n_jobs=n_jobs, random_state=seed + s_i,
+                             callback=on_trial, clock=clock, **plan_options(plan, steps))
                 clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
-                value = _display(metric, score_proba(metric, yy[te], clf.predict_proba(Xte), thr))
+                value = _display(metric, score_matrix(metric, yy[te], clf.predict_matrix(Xte), thr))
             except Exception as e:  # noqa: BLE001 - a plan failing on one split is a result, not a crash
                 scores[a_i].append(None)
                 _emit(folder, "arm_failed", arm=a_i, split=s_i, error=f"{type(e).__name__}: {e}"[:300])
@@ -541,7 +584,7 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
     n_test = len(X) / k
     n_train = len(X) - n_test
     arms, comparisons, best = summarise_experiment(spec["arms"], scores, prior, metric, n_train, n_test)
-    result = dict(kind="experiment", arms=arms, comparisons=comparisons, prep_log=log, n_rows=len(X),
+    result = dict(kind="experiment", task=task, arms=arms, comparisons=comparisons, prep_log=log, n_rows=len(X),
                   protocol=dict(scheme="repeated_cv", repeats=repeats, folds=k, n_splits=len(splits),
                                 test="corrected resampled t-test (Nadeau & Bengio 2003), Holm-corrected"),
                   best_arm=best, best_summary=dict(metric=metric, score=arms[best]["mean"]))
@@ -560,28 +603,28 @@ def execute(folder: str, home: str) -> None:
     try:
         from sklearn.model_selection import train_test_split
         from sklearn.preprocessing import LabelEncoder
-        from automl_v2 import AutoMLClassifier
 
         seed = int(spec.get("seed", 0))
         target = spec["target"]
-        df, log = apply_fixes(storage.load_dataset(spec["dataset_id"]), target, spec.get("fixes", []))
-        y = df[target].astype(str)
+        task = spec.get("task", "classification")  # runs saved before regression existed are classifications
+        regression = task == "regression"
+        df, log = apply_fixes(storage.load_dataset(spec["dataset_id"]), target, spec.get("fixes", []), task)
+        y = df[target].astype(float) if regression else df[target].astype(str)
         X = df.drop(columns=[target])
-        counts = y.value_counts()
-        if len(counts) < 2:
+        if y.nunique() < 2:
             raise ValueError("the target needs at least two different values")
         n_jobs = int(spec.get("n_jobs") or max(1, (os.cpu_count() or 2) - 1))
         if (spec.get("protocol") or {}).get("scheme") == "repeated_cv":
             _experiment(folder, spec, X, y, log, seed, n_jobs, st)
             return
-        stratify = y if counts.min() >= 2 else None
+        stratify = _bins(y.to_numpy()) if regression else (y if y.value_counts().min() >= 2 else None)
         Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=float(spec.get("test_size", 0.2)), stratify=stratify,
                                               random_state=seed)
         Xtr, Xte = Xtr.reset_index(drop=True), Xte.reset_index(drop=True)
-        enc = LabelEncoder().fit(y)
-        yte_enc = enc.transform(yte)
-        _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1],
-              classes=[str(c) for c in enc.classes_])
+        enc = None if regression else LabelEncoder().fit(y)
+        yte_enc = yte.to_numpy(dtype=float) if regression else enc.transform(yte)
+        _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1], task=task,
+              classes=[] if regression else [str(c) for c in enc.classes_])
         rng = np.random.default_rng(seed)
         clock = run_clock(folder)
         arms_out = []
@@ -593,20 +636,21 @@ def execute(folder: str, home: str) -> None:
                 _emit(folder, "trial", arm=i, number=rec.number, model=rec.model, score=_display(plan["metric"], rec.score),
                       fit_seconds=round(rec.fit_seconds, 3), feasible=bool(rec.feasible), source=rec.source,
                       elapsed=round(clock() - t0, 2))
-            clf = AutoMLClassifier(time_budget=plan["time_budget"], metric=plan["metric"], models=plan.get("models"),
-                                   imbalance=plan.get("imbalance"), max_model_bytes=plan.get("max_model_bytes"),
-                                   max_predict_ms=plan.get("max_predict_ms"), warm_start=plan.get("warm_start") or [],
-                                   n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
-                                   **plan_options(plan, category_steps(spec.get("fixes"), X)))
+            clf = _model(task, plan, n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
+                         **plan_options(plan, category_steps(spec.get("fixes"), X)))
             clf.fit(Xtr, ytr)
-            threshold_note = _choose_threshold(clf, ytr)
-            proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
+            if regression:
+                threshold_note, cm = None, None
+                proba, metrics, ci, fit = _evaluate_regression(clf, Xte, yte_enc, plan["metric"], rng)
+            else:
+                threshold_note, fit = _choose_threshold(clf, ytr), None
+                proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
             model_path = folder / f"model_{i}.joblib"
             clf.save(model_path)
             lb = clf.leaderboard_.head(25)
             lb = lb.assign(score=lb.score.map(lambda v: _display(plan["metric"], v)))
             arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
-                       confusion=cm, classes=[str(c) for c in enc.classes_],
+                       confusion=cm, classes=[] if regression else [str(c) for c in enc.classes_], fit=fit,
                        importance=_importance(clf, Xte, yte_enc, plan["metric"], seed),
                        leaderboard=json.loads(lb.drop(columns=["params"]).assign(
                            params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
@@ -626,10 +670,10 @@ def execute(folder: str, home: str) -> None:
             a.pop("_proba"), a.pop("_thr")
         # Arms may optimise different metrics; rank them all on the first arm's, which the comparisons use too.
         rank_metric = spec["arms"][0]["metric"]
-        sign = -1 if rank_metric == "log_loss" else 1
+        sign = 1 if _higher_is_better(rank_metric) else -1
         ranked = [sign * v if (v := a["metrics"].get(rank_metric)) is not None else -np.inf for a in arms_out]
         best = int(np.argmax(ranked))
-        result = dict(arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
+        result = dict(task=task, arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
                       features=[str(c) for c in X.columns], best_arm=best,
                       best_summary=dict(metric=rank_metric, score=arms_out[best]["metrics"].get(rank_metric)))
         storage.write_json(folder / "result.json", result)
@@ -643,11 +687,15 @@ def execute(folder: str, home: str) -> None:
 
 def predict_script(run_id: str, arm: int = 0) -> str:
     spec = storage.read_json(run_dir(run_id) / "spec.json")
+    t = spec["target"]
+    output = (f'rows["{t}_prediction"] = model.predict(rows)   # the predicted number'
+              if spec.get("task") == "regression" else
+              f'rows["{t}_prediction"] = model.predict(rows)\n'
+              'proba = model.predict_proba(rows)           # one column per class, in this order: list(model.classes_)')
     return f'''"""Predict with the model from AutoML Studio run {run_id}.
 
-Needs: pip install joblib pandas scikit-learn imbalanced-learn optuna lightgbm (and catboost/xgboost if used;
-fastembed if the plan used text embeddings), plus the automl_v2 package from the AutoML repository on the Python
-path. AI text categories, if used, are inside the model file: no LLM is called.
+Needs: pip install automl-studio (the automl_v2 library and the model libraries; add fastembed if the plan used
+text embeddings). AI text categories, if used, are inside the model file: no LLM is called.
 """
 import json
 
@@ -674,7 +722,6 @@ def transform(df):
 
 model = joblib.load("model_{arm}.joblib")
 rows = transform(pd.read_csv("new_rows.csv"))  # same columns as the training table, without "{spec["target"]}"
-rows["{spec["target"]}_prediction"] = model.predict(rows)
-proba = model.predict_proba(rows)           # one column per class, in this order: list(model.classes_)
+{output}
 rows.to_csv("predictions.csv", index=False)
 '''

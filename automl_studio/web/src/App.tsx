@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, disconnect, HOSTED, memory, mode } from "./api";
 import Backdrop from "./components/Backdrop";
-import { aiReady } from "./components/ui";
-import type { DatasetMeta, Fix, Plan, Profile, Settings, TrialEvent } from "./types";
+import { aiReady, LOWER_IS_BETTER } from "./components/ui";
+import type { DatasetMeta, Fix, Plan, Profile, Settings, Task, TrialEvent } from "./types";
 import DataView from "./views/DataView";
 import CheckView from "./views/CheckView";
 import PlanView from "./views/PlanView";
@@ -19,6 +19,8 @@ export interface Flow {
   target: string | null;
   /** More columns to predict: one model each, run one after another; the other targets are never inputs. */
   also: string[];
+  /** How a numeric target is predicted, when the user overrides the detected choice. */
+  task: Task | null;
   profile: Profile | null;
   fixes: Fix[];
   goal: string;
@@ -60,7 +62,7 @@ export default function App() {
 
 function Studio({ leave }: { leave: () => void }) {
   const [view, setView] = useState<View>("data");
-  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
+  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], task: null, profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
@@ -117,7 +119,7 @@ function Studio({ leave }: { leave: () => void }) {
 
   return (
     <>
-      <Backdrop trials={trials} better={metric === "log_loss" ? "lower" : "higher"} />
+      <Backdrop trials={trials} better={LOWER_IS_BETTER.has(metric) ? "lower" : "higher"} />
       <div className="shell">
         <nav className="rail glass" aria-label="Steps">
           <div className="brand">

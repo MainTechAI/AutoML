@@ -16,6 +16,29 @@ clf.leaderboard_                                                  # every trial 
 clf.save("model.joblib")                                          # predictor only; joblib.load() it anywhere
 ```
 
+For a numeric target, `AutoMLRegressor` runs the same search with regression models:
+
+```python
+from automl_v2 import AutoMLRegressor
+
+reg = AutoMLRegressor(time_budget=300, metric="rmse")             # or "mae", "r2"
+reg.fit(X_train_df, y_train)                                      # y: numbers
+reg.predict(X_test_df)                                            # numbers; there is no predict_proba
+```
+
+What differs from classification:
+- **Models** (`automl_v2.spaces.regression_registry`): LightGBM, CatBoost, XGBoost, histogram boosting, random
+  forest, extra trees, ridge, SVR, kNN and MLP by default. Lasso, elastic net, Huber, decision tree, AdaBoost,
+  bagging, Gaussian process, SGD, linear SVR and a mean baseline are opt-in with `models=`. SVR, MLP and the
+  scale-sensitive linear models are fitted on a standardised target.
+- **Folds** are stratified on ten quantile bins of the target, so every fold sees the whole range of values.
+- **Scores** are greater-is-better inside the search, so RMSE and MAE appear negated in `leaderboard_` and
+  `min_score`.
+- **Ensembling and stacking** average predicted numbers. The level-2 models are ridge on the base predictions,
+  and LightGBM on the columns plus predictions.
+- **The learned portfolio** was selected on classification data, so the search starts from each family's
+  defaults. There is no threshold tuning or imbalance handling.
+
 ## How it works
 
 1. **Leak-free pipelines.** Encoding, imputation, scaling and resampling are steps of an imblearn

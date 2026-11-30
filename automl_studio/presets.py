@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 
-from automl_v2.search import LABEL_METRICS, PROBA_METRICS
+from automl_v2.search import LABEL_METRICS, PROBA_METRICS, REGRESSION_METRICS
 from automl_v2.spaces import Context, default_registry
 
 METRICS = sorted(LABEL_METRICS | PROBA_METRICS)
+METRICS_BY_TASK = {"classification": METRICS, "regression": sorted(REGRESSION_METRICS)}
 IMBALANCE = [None, "class_weight", "threshold", "oversample", "undersample", "smote"]
 TEXT_METHODS = ["tfidf", "embedding", "none"]
 EMBEDDERS = ["fast", "balanced", "best"]
@@ -36,16 +37,29 @@ MODEL_INFO = {
     "nearest_centroid": "Nearest centroid",
     "dummy": "Baseline (class frequencies)",
 }
+# regression: the same names where the family is the same, regression titles where they differ
+MODEL_INFO_REGRESSION = dict(
+    MODEL_INFO, ridge="Ridge regression", svm="Support vector regression", sgd="Linear model (SGD)",
+    lasso="Lasso", elastic_net="Elastic net", huber="Huber regression (robust to outliers)",
+    linear_svr="Linear SVR", dummy="Baseline (the mean)")
 FAST_MODELS = ["lightgbm", "hist_gb", "logreg", "random_forest"]
 COMPACT_MODELS = ["lightgbm", "hist_gb", "logreg"]
+LINEAR = {"classification": "logreg", "regression": "ridge"}
 
 
-def available_models() -> list[dict]:
-    return [dict(name=k, title=MODEL_INFO.get(k, k), default=v.default) for k, v in default_registry().items()]
+def task_of(prof: dict | None) -> str:
+    return "regression" if ((prof or {}).get("target") or {}).get("task") == "regression" else "classification"
+
+
+def available_models(task: str = "classification") -> list[dict]:
+    info = MODEL_INFO_REGRESSION if task == "regression" else MODEL_INFO
+    return [dict(name=k, title=info.get(k, k), default=v.default) for k, v in default_registry(task).items()]
 
 
 def default_metric(prof: dict) -> str:
     tgt = prof.get("target") or {}
+    if tgt.get("task") == "regression":
+        return "rmse"
     if tgt.get("task") == "binary":
         return "roc_auc"
     return "balanced_accuracy" if tgt.get("minority_share", 1) < 0.05 else "log_loss"
@@ -54,34 +68,36 @@ def default_metric(prof: dict) -> str:
 def presets(prof: dict) -> list[dict]:
     metric = default_metric(prof)
     tgt = prof.get("target") or {}
-    imbalance = "class_weight" if tgt.get("minority_share", 1) < 0.1 else None
-    have = {m["name"] for m in available_models()}
+    task = task_of(prof)
+    imbalance = "class_weight" if task == "classification" and tgt.get("minority_share", 1) < 0.1 else None
+    have = {m["name"] for m in available_models(task)}
+    swap = lambda names: [LINEAR[task] if m == "logreg" else m for m in names]  # noqa: E731
     n = prof.get("n_rows", 0)
     plans = [
-        dict(id="quick", title="Quick look", time_budget=60, models=[m for m in FAST_MODELS if m in have],
+        dict(id="quick", title="Quick look", time_budget=60, models=[m for m in swap(FAST_MODELS) if m in have],
              summary="One minute with fast, reliable models. Good for a first answer."),
         dict(id="balanced", title="Balanced", time_budget=300, models=None,
              summary="Five minutes across every model family, then an ensemble of the best."),
         dict(id="thorough", title="Best quality", time_budget=1800, models=None,
              summary="Half an hour of search. Use when the extra accuracy matters."),
         dict(id="compact", title="Small and fast model", time_budget=300,
-             models=[m for m in COMPACT_MODELS if m in have], max_model_bytes=2_000_000, max_predict_ms=50.0,
+             models=[m for m in swap(COMPACT_MODELS) if m in have], max_model_bytes=2_000_000, max_predict_ms=50.0,
              summary="Keeps the saved model under 2 MB and one prediction under 50 ms, for apps and devices."),
     ]
     recommended = "quick" if n > 200_000 else "balanced"
     for p in plans:
         p.update(metric=metric, imbalance=imbalance, recommended=p["id"] == recommended, warm_start=[],
-                 text=dict(DEFAULT_TEXT))
+                 text=dict(DEFAULT_TEXT), task=task)
         p.setdefault("max_model_bytes", None)
         p.setdefault("max_predict_ms", None)
     return plans
 
 
-def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
+def validate_plan(plan: dict, n_classes: int = 2, task: str = "classification") -> tuple[dict, list[str]]:
     """Return a clean plan and the list of things that were changed or dropped. Never executes plan text."""
     notes: list[str] = []
-    reg = default_registry()
-    out = dict(title=str(plan.get("title") or "Custom plan")[:80])
+    reg = default_registry(task)
+    out = dict(title=str(plan.get("title") or "Custom plan")[:80], task=task)
     try:
         budget = int(plan.get("time_budget", 300))
     except (TypeError, ValueError):
@@ -90,9 +106,10 @@ def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
     if out["time_budget"] != budget:
         notes.append(f"time budget clipped to {out['time_budget']} s")
     metric = plan.get("metric")
-    if metric not in METRICS or (n_classes > 2 and metric == "f1"):
-        notes.append(f"metric {metric!r} is not available; using roc_auc")
-        metric = "roc_auc"
+    fallback = "rmse" if task == "regression" else "roc_auc"
+    if metric not in METRICS_BY_TASK[task] or (n_classes > 2 and metric == "f1"):
+        notes.append(f"metric {metric!r} is not available for {task}; using {fallback}")
+        metric = fallback
     out["metric"] = metric
     models = plan.get("models")
     if models:
@@ -102,6 +119,9 @@ def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
         models = [m for m in dict.fromkeys(models) if m in reg] or None
     out["models"] = models
     imb = plan.get("imbalance")
+    if task == "regression" and imb:
+        notes.append("rare-outcome strategies are for categories; removed")
+        imb = None
     if imb not in IMBALANCE:
         notes.append(f"imbalance strategy {imb!r} is not available; using none")
         imb = None
@@ -116,7 +136,8 @@ def validate_plan(plan: dict, n_classes: int = 2) -> tuple[dict, list[str]]:
         except (TypeError, ValueError):
             out[key] = None
             notes.append(f"{key} was not a number; removed")
-    ctx = Context(n_rows=1000, n_features=10, n_classes=max(2, n_classes), cat_mask=[False] * 10)
+    ctx = Context(n_rows=1000, n_features=10, n_classes=0 if task == "regression" else max(2, n_classes),
+                  cat_mask=[False] * 10, task=task)
     warm = []
     for cfg in plan.get("warm_start") or []:
         name = cfg.get("model")

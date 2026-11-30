@@ -68,7 +68,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
       const meta = await api.get<DatasetMeta>(`/api/datasets/${id}`);
       memory.set("dataset", id);
       memory.set("target", target);
-      update({ dataset: meta, target, also: [], profile: null, fixes: [], arms: [] });
+      update({ dataset: meta, target, also: [], task: null, profile: null, fixes: [], arms: [] });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -76,7 +76,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
 
   function chooseTarget(t: string) {
     memory.set("target", t);
-    update({ target: t, also: flow.also.filter((x) => x !== t), profile: null, fixes: [], arms: [] });
+    update({ target: t, also: flow.also.filter((x) => x !== t), task: null, profile: null, fixes: [], arms: [] });
   }
 
   return (

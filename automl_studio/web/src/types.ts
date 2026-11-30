@@ -63,6 +63,10 @@ export interface Profile {
     task: "binary" | "multiclass" | "regression";
     classes: { value: string; count: number }[];
     n_classes: number;
+    numeric?: boolean;
+    suggested_task?: Task;
+    stats?: { mean: number; std: number; min: number; q1: number; median: number; q3: number; max: number; skew: number;
+      unique: number; histogram: { counts: number[]; edges: number[] } };
     minority_share?: number;
     missing: number;
   };
@@ -98,8 +102,11 @@ export interface DatasetMeta {
   preview?: Record<string, unknown>[];
 }
 
+export type Task = "classification" | "regression";
+
 export interface Plan {
   id?: string;
+  task?: Task;
   title: string;
   summary?: string;
   time_budget: number;
@@ -160,8 +167,10 @@ export interface ArmResult {
   metric: string;
   metrics: Record<string, number | null>;
   ci: [number | null, number | null];
-  confusion: number[][];
+  confusion: number[][] | null;
   classes: string[];
+  /** Regression: predicted against actual test values (a sample) and the size of the errors. */
+  fit?: { actual: number[]; predicted: number[]; errors: { median: number; p90: number; max: number; bias: number } } | null;
   importance: { feature: string; importance: number; std: number }[] | null;
   leaderboard: { trial: number; model: string; score: number; fit_s: number; size_kb: number; latency_ms: number; feasible: boolean; ensemble_weight: number; source: string }[];
   ensemble: { model: string; weight: number }[];
@@ -186,6 +195,7 @@ export interface Comparison {
 }
 
 export interface RunResult {
+  task?: Task;
   arms: ArmResult[];
   comparisons: Comparison[];
   prep_log: string[];
@@ -250,6 +260,7 @@ export interface ClusterGroup {
   share: number;
   traits: { column: string; kind: "numeric" | "categorical"; effect: number; text: string }[];
   outcomes?: { value: string; share: number; overall: number }[];
+  target_numbers?: { mean: number; median: number; overall_mean: number; overall_median: number };
 }
 
 export interface Clusters {

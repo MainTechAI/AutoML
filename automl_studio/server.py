@@ -38,7 +38,7 @@ HOSTED_ORIGINS = {DEFAULT_HOSTED_ORIGIN} | {o.strip().rstrip("/") for o in
 MAX_UPLOAD = 500 * 1024 * 1024
 
 app = FastAPI(title="AutoML Studio", version=__version__, docs_url=None, redoc_url=None)
-_profile_cache: dict[tuple[str, str | None], dict] = {}
+_profile_cache: dict[tuple[str, str | None, str | None], dict] = {}
 _cluster_cache: dict[tuple, dict] = {}
 
 
@@ -100,13 +100,16 @@ def _err(e: Exception, status: int = 400):
     raise HTTPException(status, str(e))
 
 
-def _profile(ds_id: str, target: str | None) -> dict:
-    key = (ds_id, target)
+def _profile(ds_id: str, target: str | None, task: str | None = None) -> dict:
+    """The data checks; ``task`` ("classification" or "regression") overrides how a numeric target is read."""
+    if task not in (None, *profiling.TASKS):
+        raise HTTPException(400, f"task must be one of {profiling.TASKS}")
+    key = (ds_id, target, task)
     if key not in _profile_cache:
         df = storage.load_dataset(ds_id)
         if target is not None and target not in df.columns:
             raise HTTPException(404, f"no column named {target!r}")
-        _profile_cache[key] = profiling.profile(df, target)
+        _profile_cache[key] = profiling.profile(df, target, task)
     return _profile_cache[key]
 
 
@@ -126,7 +129,8 @@ def ping():
 
 @app.get("/api/health")
 def health():
-    return dict(ok=True, version=__version__, models=presets.available_models())
+    return dict(ok=True, version=__version__, models=presets.available_models(),
+                regression_models=presets.available_models("regression"))
 
 
 def _uploads() -> Path:
@@ -317,15 +321,18 @@ def dataset(ds_id: str, rows: int = 50):
 
 
 @app.get("/api/datasets/{ds_id}/profile")
-def dataset_profile(ds_id: str, target: str | None = None):
-    return _profile(ds_id, target)
+def dataset_profile(ds_id: str, target: str | None = None, task: str | None = None):
+    return _profile(ds_id, target, task)
 
 
 @app.get("/api/datasets/{ds_id}/clusters")
 def dataset_clusters(ds_id: str, target: str | None = None, exclude: list[str] = Query(default=[]),
-                     k: int | None = Query(default=None, ge=2, le=8)):
-    """Groups of similar rows, found without the target (exploration only; nothing here feeds the models)."""
-    key = (ds_id, target, tuple(sorted(exclude)), k)
+                     k: int | None = Query(default=None, ge=2, le=8), task: str | None = None):
+    """Groups of similar rows, found without the target (exploration only; nothing here feeds the models).
+    ``task``: how the target is read (as on the Check step); a numeric target is described by its average."""
+    if task not in (None, *profiling.TASKS):
+        raise HTTPException(400, f"task must be one of {profiling.TASKS}")
+    key = (ds_id, target, tuple(sorted(exclude)), k, task)
     if key not in _cluster_cache:
         try:
             df = storage.load_dataset(ds_id)
@@ -334,15 +341,17 @@ def dataset_clusters(ds_id: str, target: str | None = None, exclude: list[str] =
         if target is not None and target not in df.columns:
             raise HTTPException(404, f"no column named {target!r}")
         try:
-            _cluster_cache[key] = clustering.clusters(df, target, exclude, k)
+            _cluster_cache[key] = clustering.clusters(df, target, exclude, k,
+                                                      task=task or (profiling.target_task(df, target) if target else
+                                                                    "classification"))
         except ValueError as e:
             _err(e)
     return _cluster_cache[key]
 
 
 @app.get("/api/presets")
-def get_presets(dataset_id: str, target: str):
-    return presets.presets(_profile(dataset_id, target))
+def get_presets(dataset_id: str, target: str, task: str | None = None):
+    return presets.presets(_profile(dataset_id, target, task))
 
 
 # ----------------------------------------------------------------------------- settings
@@ -397,12 +406,14 @@ class AskIn(BaseModel):
     target: str
     goal: str = ""
     constraints: dict | None = None
+    task: str | None = None       # "classification" or "regression": how the target is read (see _profile)
 
 
 class ResearchIn(BaseModel):
     question: str
     dataset_id: str | None = None
     target: str | None = None
+    task: str | None = None
 
 
 def _share():
@@ -413,7 +424,7 @@ def _share():
 async def ai_review(body: AskIn):
     df = storage.load_dataset(body.dataset_id)
     try:
-        return await asyncio.to_thread(assistant.review, _provider(), df, body.target, body.goal, _share())
+        return await asyncio.to_thread(assistant.review, _provider(), df, body.target, body.goal, _share(), body.task)
     except LLMError as e:
         _err(e, 502)
 
@@ -423,7 +434,7 @@ async def ai_plan(body: AskIn):
     df = storage.load_dataset(body.dataset_id)
     try:
         return await asyncio.to_thread(assistant.propose_plan, _provider(), df, body.target, body.goal, _share(),
-                                       body.constraints)
+                                       body.constraints, body.task)
     except LLMError as e:
         _err(e, 502)
 
@@ -526,7 +537,7 @@ def text_model(model_id: str):
 
 @app.post("/api/research")
 async def ai_research(body: ResearchIn):
-    prof = _profile(body.dataset_id, body.target) if body.dataset_id else None
+    prof = _profile(body.dataset_id, body.target, body.task) if body.dataset_id else None
     try:
         return await asyncio.to_thread(assistant.research, _provider(), body.question, prof)
     except LLMError as e:
@@ -543,6 +554,7 @@ class RunIn(BaseModel):
     seed: int = 0
     protocol: dict | None = None
     also: list[str] = []          # more columns to predict: one model each, the other targets never as inputs
+    task: str | None = None       # how the main target is read; the other targets are read as detected
 
 
 @app.post("/api/runs")
@@ -554,21 +566,18 @@ def create_run(body: RunIn):
     for t in also:
         if t not in meta["columns"]:
             raise HTTPException(400, f"no column named {t!r}")
-        if ((_profile(body.dataset_id, t).get("target") or {}).get("task")) == "regression":
-            raise HTTPException(400, f"“{t}” is a continuous number; choose columns with categories.")
     if also and body.protocol:
         raise HTTPException(400, "An experiment compares plans for one target; predict one column at a time.")
     if len(also) > 9:
         raise HTTPException(400, "Predict at most 10 columns in one go.")
     if not 1 <= len(body.arms) <= 4:
         raise HTTPException(400, "a run compares 1 to 4 plans")
-    prof = _profile(body.dataset_id, body.target)
-    if (prof.get("target") or {}).get("task") == "regression":
-        raise HTTPException(400, "The target is a continuous number; choose a column with categories.")
+    prof = _profile(body.dataset_id, body.target, body.task)
+    task = presets.task_of(prof)
     n_classes = (prof.get("target") or {}).get("n_classes", 2)
     arms, notes = [], []
     for a in body.arms:
-        plan, n = presets.validate_plan(a, n_classes)
+        plan, n = presets.validate_plan(a, n_classes, task)
         arms.append(plan)
         notes += n
     for fx in body.fixes:
@@ -589,8 +598,27 @@ def create_run(body: RunIn):
     base = dict(dataset_id=body.dataset_id, dataset_name=meta["name"], arms=arms,
                 test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed, protocol=protocol)
     targets = [body.target] + also
-    ids = runner.start_group([dict(base, target=t, fixes=list(body.fixes) + [  # the other targets are not inputs
-        dict(action="drop_column", column=o) for o in targets if o != t]) for t in targets])
+    specs = []
+    for t in targets:
+        t_prof = prof if t == body.target else _profile(body.dataset_id, t)
+        t_task, t_arms = presets.task_of(t_prof), arms
+        if t != body.target:  # each target is predicted as what it is: the plans are re-checked for its task
+            t_arms = []
+            for a in arms:
+                metric, models = a["metric"], a.get("models")
+                if t_task != task:  # the plan's linear family becomes the other task's (logistic <-> ridge)
+                    metric = presets.default_metric(t_prof)
+                    models = models and [presets.LINEAR[t_task] if m == presets.LINEAR[task] else m for m in models]
+                plan, n = presets.validate_plan(dict(a, metric=metric, models=models),
+                                                (t_prof.get("target") or {}).get("n_classes", 2), t_task)
+                t_arms.append(plan)
+                notes += [f"“{t}”: {x}" for x in n]
+            if t_task != task:
+                notes.append(f"“{t}” is predicted as {'a number' if t_task == 'regression' else 'categories'}, "
+                             f"judged by {t_arms[0]['metric']}")
+        specs.append(dict(base, target=t, task=t_task, arms=t_arms, fixes=list(body.fixes) + [  # other targets aren't inputs
+            dict(action="drop_column", column=o) for o in targets if o != t]))
+    ids = runner.start_group(specs)
     if also:
         notes.append(f"{len(targets)} targets, one model each, trained one after another. "
                      "While predicting one, the other targets are left out of the inputs.")

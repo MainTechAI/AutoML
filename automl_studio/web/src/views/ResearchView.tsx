@@ -21,7 +21,7 @@ export default function ResearchView({ flow, settings, goSettings, setUp }: {
     setBusy(true);
     setError(null);
     try {
-      setRes(await api.post<Research>("/api/research", { question, dataset_id: flow.dataset?.id ?? null, target: flow.target }));
+      setRes(await api.post<Research>("/api/research", { question, dataset_id: flow.dataset?.id ?? null, target: flow.target, task: flow.task }));
     } catch (e) {
       setError((e as Error).message);
     } finally {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import type { Clusters as Result } from "../types";
-import { Button, ErrorNote } from "./ui";
+import { Button, ErrorNote, fmtNumber } from "./ui";
 
 // Groups of similar rows, for exploring the table before modelling. Found without the target; the target is
 // only described per group afterwards. Nothing here changes what the models are trained on.
@@ -52,7 +52,7 @@ function GroupMap({ r, focus, setFocus }: { r: Result; focus: number | null; set
   );
 }
 
-export default function ClusterExplorer({ datasetId, target, exclude }: { datasetId: string; target: string; exclude: string[] }) {
+export default function ClusterExplorer({ datasetId, target, exclude, task }: { datasetId: string; target: string; exclude: string[]; task: "classification" | "regression" }) {
   const [r, setR] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export default function ClusterExplorer({ datasetId, target, exclude }: { datase
     setBusy(true);
     setError(null);
     try {
-      const q = new URLSearchParams({ target });
+      const q = new URLSearchParams({ target, task });
       exclude.forEach((c) => q.append("exclude", c));
       if (k) q.set("k", String(k));
       setR(await api.get<Result>(`/api/datasets/${datasetId}/clusters?${q}`));
@@ -78,8 +78,8 @@ export default function ClusterExplorer({ datasetId, target, exclude }: { datase
       <div className="spread">
         <div>
           <h2>Groups in your data</h2>
-          <p className="muted">Rows that are alike, found without looking at “{target}” (k-means), and how often each
-            outcome occurs in each group. For exploring only: the models don't use the groups.</p>
+          <p className="muted">Rows that are alike, found without looking at “{target}” (k-means), and {task === "regression"
+            ? `the average “${target}” in each group` : "how often each outcome occurs in each group"}. For exploring only: the models don't use the groups.</p>
         </div>
         {!r && <Button onClick={() => find(null)} busy={busy}>Look for groups</Button>}
       </div>
@@ -119,6 +119,10 @@ export default function ClusterExplorer({ datasetId, target, exclude }: { datase
                     <ul className="small">
                       {g.traits.slice(0, 3).map((t) => <li key={t.column}>{t.text}</li>)}
                     </ul>
+                    {g.target_numbers && (
+                      <p className="small">“{target}”: <strong>{fmtNumber(g.target_numbers.mean)}</strong> on average here vs {fmtNumber(g.target_numbers.overall_mean)} overall
+                        {" "}(median {fmtNumber(g.target_numbers.median)} vs {fmtNumber(g.target_numbers.overall_median)})</p>
+                    )}
                     {shifts.length > 0 && (
                       <p className="small">{shifts.map((o, i) => (
                         <span key={o.value}>{i > 0 && "; "}“{target}” = {o.value}: <strong>{(100 * o.share).toFixed(0)}%</strong> here vs {(100 * o.overall).toFixed(0)}% overall</span>

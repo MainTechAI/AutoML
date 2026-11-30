@@ -1,4 +1,4 @@
-"""AutoMLClassifier: a compact reference design for the model-selection core.
+"""AutoMLClassifier and AutoMLRegressor: a compact reference design for the model-selection core.
 
 What changed vs. ``auto_ml/auto.py`` and why:
 
@@ -16,6 +16,9 @@ What changed vs. ``auto_ml/auto.py`` and why:
 * Greedy ensemble selection on OOF predictions instead of re-cross-validating
   Voting/Stacking over every trial.
 * Optional decision-threshold tuning for binary label metrics.
+* Regression (``AutoMLRegressor``) uses the same search, ensembling and stacking: every prediction matrix
+  then has one column (the predicted number) instead of one per class, the folds are stratified on quantile
+  bins of the target, and the metrics are RMSE, MAE or R^2.
 """
 from __future__ import annotations
 
@@ -33,8 +36,8 @@ import optuna
 import pandas as pd
 from sklearn.base import clone
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, log_loss, matthews_corrcoef,
-                             roc_auc_score)
-from sklearn.model_selection import StratifiedKFold
+                             mean_absolute_error, mean_squared_error, r2_score, roc_auc_score)
+from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
@@ -47,6 +50,41 @@ from .spaces import Context, default_registry
 AUTO_PORTFOLIO_SECONDS = 900  # portfolio="auto": learned portfolio from this budget up
 LABEL_METRICS = {"accuracy", "balanced_accuracy", "f1", "f1_macro", "mcc"}
 PROBA_METRICS = {"roc_auc", "log_loss"}
+REGRESSION_METRICS = {"rmse", "mae", "r2"}
+# Scores are greater-is-better inside the search (errors are negated); these are lower-is-better when shown.
+LOWER_IS_BETTER = {"log_loss", "rmse", "mae"}
+
+
+def score_regression(metric: str, y: np.ndarray, pred: np.ndarray) -> float:
+    """Greater-is-better score of predicted numbers (an (n,) vector or an (n, 1) matrix): RMSE and MAE negated."""
+    pred = np.asarray(pred, dtype=float).reshape(len(y), -1)[:, 0]
+    if not np.isfinite(pred).all():
+        raise ValueError("predictions contain NaN or infinite values")
+    if metric == "rmse":
+        return -float(np.sqrt(mean_squared_error(y, pred)))
+    if metric == "mae":
+        return -float(mean_absolute_error(y, pred))
+    if metric == "r2":
+        return float(r2_score(y, pred))
+    raise ValueError(f"unsupported metric {metric!r}")
+
+
+def score_matrix(metric: str, y: np.ndarray, m: np.ndarray, threshold: float | None = None) -> float:
+    """Greater-is-better score of a prediction matrix: class probabilities, or one column of numbers."""
+    if metric in REGRESSION_METRICS:
+        return score_regression(metric, y, m)
+    return score_proba(metric, y, m, threshold)
+
+
+def regression_folds(X, y: np.ndarray, k: int, random_state: int) -> list:
+    """K-fold for a numeric target, stratified on quantile bins so every fold sees the whole range of values
+    (plain shuffled K-fold when the data are too small for that)."""
+    n_bins = int(min(10, len(y) // max(k, 1)))
+    if n_bins >= 2:
+        bins = pd.qcut(pd.Series(y).rank(method="first"), n_bins, labels=False)
+        if np.bincount(bins).min() >= k:
+            return list(StratifiedKFold(k, shuffle=True, random_state=random_state).split(X, bins))
+    return list(KFold(k, shuffle=True, random_state=random_state).split(X))
 
 
 def score_proba(metric: str, y: np.ndarray, proba: np.ndarray, threshold: float | None = None) -> float:
@@ -70,6 +108,13 @@ def score_proba(metric: str, y: np.ndarray, proba: np.ndarray, threshold: float 
     raise ValueError(f"unsupported metric {metric!r}")
 
 
+def _predictions(model, X, n_classes: int, regression: bool = False) -> np.ndarray:
+    """Class probabilities (see ``_proba``), or for regression the predicted numbers as one column."""
+    if regression:
+        return np.asarray(model.predict(X), dtype=float).reshape(-1, 1)
+    return _proba(model, X, n_classes)
+
+
 def _proba(model, X, n_classes: int) -> np.ndarray:
     """predict_proba with columns aligned to 0..n_classes-1 even if a fold missed a class."""
     p = model.predict_proba(X)
@@ -81,13 +126,15 @@ def _proba(model, X, n_classes: int) -> np.ndarray:
 
 
 class BaggedModel:
-    """Average of the K fold models of one configuration."""
+    """Average of the K fold models of one configuration. ``predict_proba`` returns the prediction matrix:
+    class probabilities, or for regression one column of predicted numbers."""
 
-    def __init__(self, models, n_classes):
-        self.models, self.n_classes = models, n_classes
+    def __init__(self, models, n_classes, regression: bool = False):
+        self.models, self.n_classes, self.regression = models, n_classes, regression
 
     def predict_proba(self, X):
-        return np.mean([_proba(m, X, self.n_classes) for m in self.models], axis=0)
+        reg = getattr(self, "regression", False)  # models saved before regression existed
+        return np.mean([_predictions(m, X, self.n_classes, reg) for m in self.models], axis=0)
 
 
 def _logit(p: np.ndarray) -> np.ndarray:
@@ -95,8 +142,11 @@ def _logit(p: np.ndarray) -> np.ndarray:
     return np.log(p / (1 - p))
 
 
-def stack_features(probas: list[np.ndarray]) -> np.ndarray:
-    """Level-2 inputs: the logits of each base model's probabilities (one column per class; binary: class 1)."""
+def stack_features(probas: list[np.ndarray], regression: bool = False) -> np.ndarray:
+    """Level-2 inputs: the logits of each base model's probabilities (one column per class; binary: class 1),
+    or for regression each base model's predicted numbers."""
+    if regression:
+        return np.hstack(probas)
     return np.hstack([_logit(p[:, 1:] if p.shape[1] == 2 else p) for p in probas])
 
 
@@ -107,8 +157,9 @@ class StackedModel:
     columns of the frame it receives); otherwise it sees only the level-1 logits.
     """
 
-    def __init__(self, bases, l2_models, n_classes, with_features):
+    def __init__(self, bases, l2_models, n_classes, with_features, regression: bool = False):
         self.bases, self.l2_models, self.n_classes, self.with_features = bases, l2_models, n_classes, with_features
+        self.regression = regression
 
     def l2_input(self, X: pd.DataFrame, Z: np.ndarray):
         if not self.with_features:
@@ -117,9 +168,10 @@ class StackedModel:
         return pd.concat([X.reset_index(drop=True), pd.DataFrame(Z, columns=zcols)], axis=1)
 
     def predict_proba(self, X):
-        Z = stack_features([b.predict_proba(X) for b in self.bases])
+        reg = getattr(self, "regression", False)
+        Z = stack_features([b.predict_proba(X) for b in self.bases], reg)
         inp = self.l2_input(X, Z)
-        return np.mean([_proba(m, inp, self.n_classes) for m in self.l2_models], axis=0)
+        return np.mean([_predictions(m, inp, self.n_classes, reg) for m in self.l2_models], axis=0)
 
 
 class TrialTooSlow(RuntimeError):
@@ -148,7 +200,8 @@ class FittedPredictor:
     Columns are matched by name when the model was trained on a DataFrame.
     """
 
-    def __init__(self, feature_names, num, cat, members, label_encoder, threshold, steps=()):
+    def __init__(self, feature_names, num, cat, members, label_encoder, threshold, steps=(), regression=False):
+        self.regression = regression                     # predict() returns numbers; no classes or probabilities
         self.steps = list(steps)                         # feature steps applied to raw rows first (e.g. TextCategorizer)
         self.feature_names_in_ = feature_names          # original DataFrame labels, or None for arrays
         self.n_features_in_ = len(num) + len(cat)
@@ -159,6 +212,8 @@ class FittedPredictor:
 
     @property
     def classes_(self):
+        if getattr(self, "regression", False):
+            raise AttributeError("a regression model has no classes")
         return self.label_encoder_.classes_
 
     def _align(self, X) -> pd.DataFrame:
@@ -180,14 +235,22 @@ class FittedPredictor:
             X[c] = X[c].astype("object").where(X[c].notna(), None)
         return X
 
-    def predict_proba(self, X):
+    def _raw(self, X) -> np.ndarray:
+        """The ensemble's prediction matrix (probabilities, or one column of numbers for regression)."""
         for step in getattr(self, "steps", ()):  # models saved before feature steps existed have none
             X = step.transform(X)
         X = self._align(X)
         return sum(w * b.predict_proba(X) for w, b in self.members)
 
+    def predict_proba(self, X):
+        if getattr(self, "regression", False):
+            raise AttributeError("a regression model predicts numbers: use predict()")
+        return self._raw(X)
+
     def predict(self, X):
-        p = self.predict_proba(X)
+        p = self._raw(X)
+        if getattr(self, "regression", False):
+            return p[:, 0]
         idx = (p[:, 1] >= self.threshold_).astype(int) if self.threshold_ is not None else p.argmax(1)
         return self.label_encoder_.inverse_transform(idx)
 
@@ -244,13 +307,14 @@ class TrialTooLarge(RuntimeError):
 
 
 def measure_artifact(obj, X_row, repeats: int = 5) -> tuple[int, float]:
-    """(bytes as written by joblib.dump, median end-to-end single-row predict_proba ms)."""
+    """(bytes as written by joblib.dump, median end-to-end single-row prediction ms)."""
     size = serialized_bytes(obj)
-    obj.predict_proba(X_row)  # warm-up
+    run = getattr(obj, "_raw", None) or obj.predict_proba
+    run(X_row)  # warm-up
     times = []
     for _ in range(repeats):
         t0 = time.perf_counter()
-        obj.predict_proba(X_row)
+        run(X_row)
         times.append((time.perf_counter() - t0) * 1000)
     return size, float(np.median(times))
 
@@ -271,6 +335,8 @@ class TrialRecord:
 
 
 class AutoMLClassifier:
+    task = "classification"
+
     def __init__(self, time_budget: float = 300, metric: str = "roc_auc", n_folds: int = 5,
                  models: list[str] | None = None, imbalance: str | None = None,
                  max_model_bytes: int | None = None, max_predict_ms: float | None = None,
@@ -362,8 +428,15 @@ class AutoMLClassifier:
     def _measure(self, bagged: BaggedModel) -> tuple[int, float]:
         """Size and latency of this trial saved on its own, measured like the final predictor."""
         alone = FittedPredictor(self.feature_names_in_, self.num_, self.object_columns_, [(1.0, bagged)],
-                                self.label_encoder_, None, self.feature_steps)
+                                self.label_encoder_, None, self.feature_steps, self.regression_)
         return measure_artifact(alone, self.raw_row_)
+
+    @property
+    def regression_(self) -> bool:
+        return self.task == "regression"
+
+    def _score(self, y, m, threshold=None) -> float:
+        return score_matrix(self.metric, y, m, threshold)
 
     def _now(self) -> float:
         return self.clock() if self.clock is not None else time.perf_counter()
@@ -371,13 +444,13 @@ class AutoMLClassifier:
     def _evaluate(self, name, params, X, y, folds, number, source) -> TrialRecord:
         spec = self.registry_[name]
         pipe = self._pipeline(spec, params)
-        oof = np.zeros((len(y), self.n_classes_))
+        oof = np.zeros((len(y), self.n_out_))
         fold_models = []
         t0 = self._now()
         held = 0
         for tr, va in folds:
             m = clone(pipe).fit(X.iloc[tr], y[tr])
-            oof[va] = _proba(m, X.iloc[va], self.n_classes_)
+            oof[va] = _predictions(m, X.iloc[va], self.n_classes_, self.regression_)
             fold_models.append(m)
             held += serialized_bytes(m)
             share = self.memory_budget_ / self.parallel_
@@ -386,9 +459,9 @@ class AutoMLClassifier:
             if self.records_ and self._now() > self.hard_deadline_ and len(fold_models) < len(folds):
                 raise TrialTooSlow(f"{name} stopped after {len(fold_models)} folds at the time budget")
         fit_s = self._now() - t0
-        bagged = BaggedModel(fold_models, self.n_classes_)
+        bagged = BaggedModel(fold_models, self.n_classes_, self.regression_)
         size, latency = self._measure(bagged)
-        score = score_proba(self.metric, y, oof)
+        score = self._score(y, oof)
         feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
                     and (self.max_predict_ms is None or latency <= self.max_predict_ms)
                     and (self.min_score is None or score >= self.min_score))
@@ -421,12 +494,23 @@ class AutoMLClassifier:
                 X = step.transform(X)
         X, self.feature_names_in_, cat_features = self._to_frame(X, cat_features)
         self.n_features_in_ = X.shape[1]
-        self.label_encoder_ = LabelEncoder().fit(y)
-        y = self.label_encoder_.transform(y)
-        self.classes_ = self.label_encoder_.classes_
-        self.n_classes_ = len(self.classes_)
-        if self.metric not in LABEL_METRICS | PROBA_METRICS:
-            raise ValueError(f"metric must be one of {sorted(LABEL_METRICS | PROBA_METRICS)}")
+        if self.regression_:
+            y = pd.to_numeric(pd.Series(np.asarray(y).ravel()), errors="coerce").to_numpy(dtype=float)
+            if not np.isfinite(y).all():
+                raise ValueError("y must be numbers (no missing, infinite or text values) for regression")
+            self.label_encoder_ = None
+            self.n_classes_, self.n_out_ = 0, 1
+            if self.metric not in REGRESSION_METRICS:
+                raise ValueError(f"metric must be one of {sorted(REGRESSION_METRICS)}")
+            if self.imbalance is not None:
+                raise ValueError("imbalance strategies are for classification")
+        else:
+            self.label_encoder_ = LabelEncoder().fit(y)
+            y = self.label_encoder_.transform(y)
+            self.classes_ = self.label_encoder_.classes_
+            self.n_classes_ = self.n_out_ = len(self.classes_)
+            if self.metric not in LABEL_METRICS | PROBA_METRICS:
+                raise ValueError(f"metric must be one of {sorted(LABEL_METRICS | PROBA_METRICS)}")
         self.num_, self.cat_ = split_columns(X, cat_features)
         self.text_ = self._text_columns(X)
         self.cat_ = [c for c in self.cat_ if c not in self.text_]
@@ -440,15 +524,16 @@ class AutoMLClassifier:
         if self.n_parallel == "auto":
             # Parallel trials pay off when single trials are cheap; on big or many-class data one trial with all
             # cores reaches a first model sooner (Fashion-MNIST, helena never finished a trial in 300 s otherwise).
-            work = len(X) * X.shape[1] * max(1.0, self.n_classes_ / 2)
+            work = len(X) * X.shape[1] * max(1.0, self.n_out_ / 2)
             self.parallel_ = 1 if n_jobs < 4 or work > 5e6 else min(4, n_jobs // 2)
         else:
             self.parallel_ = max(1, min(int(self.n_parallel), n_jobs))
         self.ctx_ = Context(n_rows=len(X), n_features=X.shape[1], n_classes=self.n_classes_,
                             cat_mask=native_categorical_mask(X, self.num_, self.cat_),
                             random_state=self.random_state, n_jobs=max(1, n_jobs // self.parallel_),
-                            class_weight="balanced" if self.imbalance == "class_weight" else None)
-        reg = default_registry()
+                            class_weight="balanced" if self.imbalance == "class_weight" else None,
+                            task=self.task)
+        reg = default_registry(self.task)
         if self.models is not None:
             reg = {k: v for k, v in reg.items() if k in self.models}
         else:  # the default search: the benchmarked families; extra families only when named
@@ -456,9 +541,12 @@ class AutoMLClassifier:
         self.registry_ = {k: v for k, v in reg.items() if v.applicable(self.ctx_)}
         if not self.registry_:
             raise ValueError("no applicable models")
-        min_class = np.bincount(y).min()
-        k = int(min(self.n_folds, max(2, min_class)))
-        folds = list(StratifiedKFold(k, shuffle=True, random_state=self.random_state).split(X, y))
+        if self.regression_:
+            folds = regression_folds(X, y, int(min(self.n_folds, max(2, len(y) // 2))), self.random_state)
+        else:
+            min_class = np.bincount(y).min()
+            k = int(min(self.n_folds, max(2, min_class)))
+            folds = list(StratifiedKFold(k, shuffle=True, random_state=self.random_state).split(X, y))
         self.records_: list[TrialRecord] = []
         self.hard_deadline_ = float("inf")
         return X, y, folds
@@ -582,7 +670,7 @@ class AutoMLClassifier:
         if not cands:
             raise RuntimeError("no feasible model found; relax max_model_bytes / max_predict_ms / min_score")
         cands.sort(key=lambda r: -r.score)
-        fn = lambda yy, pp: score_proba(self.metric, yy, pp)  # noqa: E731
+        fn = lambda yy, pp: self._score(yy, pp)  # noqa: E731
         limits = [(lim, attr) for lim, attr in [(self.max_model_bytes, "size_bytes"),
                                                 (self.max_predict_ms, "latency_ms")] if lim is not None]
         cost = np.array([[getattr(r, a) for _, a in limits] for r in cands]) if limits else None
@@ -612,13 +700,13 @@ class AutoMLClassifier:
         tune = self.tune_threshold
         if tune == "auto":
             tune = self.metric in LABEL_METRICS - {"accuracy"} or self.imbalance == "threshold"
-        if tune and self.n_classes_ == 2 and self.metric in LABEL_METRICS:
+        if tune and not self.regression_ and self.n_classes_ == 2 and self.metric in LABEL_METRICS:
             grid = np.unique(np.quantile(ens_oof[:, 1], np.linspace(0.01, 0.99, 99)))
             self.threshold_ = float(max(grid, key=lambda t: score_proba(self.metric, y, ens_oof, t)))
-        self.ensemble_oof_score_ = score_proba(self.metric, y, ens_oof, self.threshold_)
+        self.ensemble_oof_score_ = self._score(y, ens_oof, self.threshold_)
         self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.object_columns_,
                                           [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,
-                                          self.threshold_, self.feature_steps)
+                                          self.threshold_, self.feature_steps, self.regression_)
 
     def _portfolio(self, names):
         """Configurations evaluated before TPE starts, best first.
@@ -632,6 +720,8 @@ class AutoMLClassifier:
         choice = self.portfolio
         if choice == "auto":
             choice = "learned" if self.time_budget >= AUTO_PORTFOLIO_SECONDS else "defaults"
+        if choice == "learned" and self.regression_:
+            choice = "defaults"  # the learned portfolio was selected on classification datasets
         defaults = [(n, p) for n in names for p in self.registry_[n].portfolio]
         if choice == "defaults":
             return defaults
@@ -653,10 +743,11 @@ class AutoMLClassifier:
     def _stack(self, X, y, folds, max_bases: int = 10):
         """Level-2 models on the best trials' out-of-fold predictions, cross-fitted on the same folds.
 
-        A logistic regression on the base logits, and LightGBM on the original columns plus those logits.
+        A logistic regression on the base logits, and LightGBM on the original columns plus those logits
+        (regression: a ridge regression on the base predictions, and LightGBM on the columns plus those).
         Each becomes a candidate with its own OOF predictions; ensemble selection decides if it is used.
         """
-        from sklearn.linear_model import LogisticRegression
+        from sklearn.linear_model import LogisticRegression, Ridge
         # Diverse inputs: the best trial of each model family first, then the next best, within a size cap
         # (near-identical configurations add size, not information).
         ranked = sorted((r for r in self.records_ if r.feasible and r.oof is not None), key=lambda r: -r.score)
@@ -669,26 +760,29 @@ class AutoMLClassifier:
                 used += r.size_bytes
         if len(bases) < 2 or self.n_classes_ > 20 or self._now() > self.hard_deadline_:
             return  # with many classes the logit features explode (classes x bases)
-        Z = stack_features([r.oof for r in bases])
-        # Stackers are models too: `models=` limits them like any family (logreg / lightgbm must be allowed).
+        Z = stack_features([r.oof for r in bases], self.regression_)
+        # Stackers are models too: `models=` limits them like any family (logreg or ridge / lightgbm must be allowed).
         configs = []
-        if "logreg" in self.registry_:
+        if self.regression_ and "ridge" in self.registry_:
+            configs.append(("stack_ridge", False, lambda: Ridge(alpha=1.0)))
+        elif not self.regression_ and "logreg" in self.registry_:
             configs.append(("stack_logreg", False, lambda: LogisticRegression(C=0.5, max_iter=2000)))
         if "lightgbm" in self.registry_:
-            from lightgbm import LGBMClassifier
+            from lightgbm import LGBMClassifier, LGBMRegressor
             zcols = [f"z{i}" for i in range(Z.shape[1])]
+            lgbm = LGBMRegressor if self.regression_ else LGBMClassifier
             configs.append(("stack_lgbm", True, lambda: make_pipeline(
                 self._preprocessor("native", extra_num=zcols),
-                LGBMClassifier(n_estimators=200, learning_rate=0.05, num_leaves=15, min_child_samples=20,
-                               colsample_bytree=0.8, random_state=self.random_state,
-                               n_jobs=self.n_jobs if self.n_jobs > 0 else -1, verbose=-1))))
+                lgbm(n_estimators=200, learning_rate=0.05, num_leaves=15, min_child_samples=20,
+                     colsample_bytree=0.8, random_state=self.random_state,
+                     n_jobs=self.n_jobs if self.n_jobs > 0 else -1, verbose=-1))))
         for name, with_features, make in configs:
             if self._now() > self.hard_deadline_:
                 break
             t0 = self._now()
-            holder = StackedModel([r.bagged for r in bases], [], self.n_classes_, with_features)
+            holder = StackedModel([r.bagged for r in bases], [], self.n_classes_, with_features, self.regression_)
             inp = holder.l2_input(X, Z)
-            oof = np.zeros((len(y), self.n_classes_))
+            oof = np.zeros((len(y), self.n_out_))
             try:
                 for tr, va in folds:
                     if self._now() > self.end_:
@@ -696,12 +790,12 @@ class AutoMLClassifier:
                     part_tr = inp.iloc[tr] if with_features else inp[tr]
                     part_va = inp.iloc[va] if with_features else inp[va]
                     m = make().fit(part_tr, y[tr])
-                    oof[va] = _proba(m, part_va, self.n_classes_)
+                    oof[va] = _predictions(m, part_va, self.n_classes_, self.regression_)
                     holder.l2_models.append(m)
             except Exception:  # noqa: BLE001 - a failed stacker is simply not a candidate
                 continue
             size, latency = self._measure(holder)
-            score = score_proba(self.metric, y, oof)
+            score = self._score(y, oof)
             feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
                         and (self.max_predict_ms is None or latency <= self.max_predict_ms)
                         and (self.min_score is None or score >= self.min_score))
@@ -719,6 +813,10 @@ class AutoMLClassifier:
 
     def predict(self, X):
         return self.predictor_.predict(X)
+
+    def predict_matrix(self, X) -> np.ndarray:
+        """Probabilities, or for regression an (n, 1) matrix of predicted numbers (what the metrics score)."""
+        return self.predictor_._raw(X)
 
     @property
     def leaderboard_(self) -> pd.DataFrame:
@@ -743,6 +841,39 @@ class AutoMLClassifier:
             if os.path.exists(tmp):
                 os.remove(tmp)
         return path
+
+
+class AutoMLRegressor(AutoMLClassifier):
+    """AutoML for a numeric target: the same leak-free search, portfolio, ensembling and stacking as
+    ``AutoMLClassifier``, with regression models (``automl_v2.spaces.regression_registry``).
+
+    metric: "rmse" (default), "mae" or "r2". Inside the search every score is greater-is-better, so RMSE and
+    MAE appear negated in ``leaderboard_`` and in ``min_score``. The folds are stratified on ten quantile bins
+    of the target. The learned portfolio was selected on classification data, so the search starts from each
+    family's defaults. ``predict`` returns numbers; there is no ``predict_proba``.
+    """
+    task = "regression"
+
+    def __init__(self, time_budget: float = 300, metric: str = "rmse", n_folds: int = 5,
+                 models: list[str] | None = None, max_model_bytes: int | None = None,
+                 max_predict_ms: float | None = None, min_score: float | None = None,
+                 warm_start: list[dict] | None = None, ensemble_size: int = 50, top_k: int = 25,
+                 memory_limit_bytes: int | None = None, callback=None, n_parallel: int | str = "auto",
+                 stacking: bool = True, portfolio: str | list = "auto",
+                 text_features="auto", text_method: str = "tfidf", text_embedder=None, text_dims: int = 32,
+                 high_cardinality: str = "target", feature_steps=None, clock=None,
+                 random_state: int = 0, n_jobs: int = 1, verbose: bool = False):
+        super().__init__(time_budget=time_budget, metric=metric, n_folds=n_folds, models=models, imbalance=None,
+                         max_model_bytes=max_model_bytes, max_predict_ms=max_predict_ms, min_score=min_score,
+                         warm_start=warm_start, ensemble_size=ensemble_size, top_k=top_k, tune_threshold=False,
+                         memory_limit_bytes=memory_limit_bytes, callback=callback, n_parallel=n_parallel,
+                         stacking=stacking, portfolio=portfolio, text_features=text_features,
+                         text_method=text_method, text_embedder=text_embedder, text_dims=text_dims,
+                         high_cardinality=high_cardinality, feature_steps=feature_steps, clock=clock,
+                         random_state=random_state, n_jobs=n_jobs, verbose=verbose)
+
+    def predict_proba(self, X):
+        raise AttributeError("a regression model predicts numbers: use predict()")
 
 
 def evaluate_config(X, y, model: str, params: dict | None = None, metric: str = "roc_auc", n_folds: int = 3,
