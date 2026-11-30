@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Flow } from "../App";
 import { api, memory } from "../api";
+import CatalogPicker from "../components/CatalogPicker";
 import ConnectorForm, { type ConnectorInfo } from "../components/ConnectorForm";
 import { Button, ErrorNote, Head } from "../components/ui";
 import type { DatasetMeta, Workbook } from "../types";
@@ -61,13 +62,13 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
     }
   }
 
-  async function open(id: string) {
+  async function open(id: string, target: string | null = null) {
     setError(null);
     try {
       const meta = await api.get<DatasetMeta>(`/api/datasets/${id}`);
       memory.set("dataset", id);
-      memory.set("target", null);
-      update({ dataset: meta, target: null, also: [], profile: null, fixes: [], arms: [] });
+      memory.set("target", target);
+      update({ dataset: meta, target, also: [], profile: null, fixes: [], arms: [] });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -86,11 +87,14 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
 
       <div className="chips" role="tablist" aria-label="Where the data comes from">
         <button className="chip" role="tab" aria-selected={source === "file"} aria-pressed={source === "file"} onClick={() => setSource("file")}>File on this computer</button>
+        <button className="chip" role="tab" aria-selected={source === "catalog"} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Scientific datasets</button>
         {connectors.map((c) => (
           <button key={c.name} className="chip" role="tab" aria-selected={source === c.name} aria-pressed={source === c.name}
             onClick={() => setSource(c.name)}>{c.title}</button>
         ))}
       </div>
+
+      {source === "catalog" && <CatalogPicker imported={(m, target) => { setSource("file"); setRecent((old) => [m, ...old]); open(m.id, target); }} />}
 
       {source !== "file" && connectors.find((c) => c.name === source) && (
         <ConnectorForm key={source} connector={connectors.find((c) => c.name === source)!} imported={(m) => { setSource("file"); open(m.id); }} />
@@ -162,7 +166,8 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
             <div>
               <h2>{ds.name}</h2>
               <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns
-                {ds.source && ds.source.connector !== "file" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
+                {ds.source && ds.source.connector === "openml" && <>, from <a href={ds.source.url ?? "#"} target="_blank" rel="noreferrer">OpenML</a></>}
+                {ds.source && ds.source.connector !== "file" && ds.source.connector !== "openml" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
             </div>
             <label className="field" style={{ minWidth: 260 }}>
               Column to predict

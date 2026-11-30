@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, mode, withToken } from "../api";
+import { systemName } from "../components/CatalogPicker";
 import { ArmCompare, BarList, Confusion } from "../components/charts";
 import { family, Swatch } from "../components/families";
 import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
-import type { ArmResult, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
+import type { ArmResult, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
 
 function verdict(r: RunResult, metric: string): string {
@@ -39,6 +40,18 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
   const [error, setError] = useState<string | null>(null);
   const [script, setScript] = useState<string | null>(null);
   const [demoNote, setDemoNote] = useState(false);
+  const [published, setPublished] = useState<CatalogEntry | null>(null);
+  useEffect(() => {  // a table from the scientific catalogue: show the benchmark's scores for it
+    if (!info) return;
+    api.get<DatasetMeta>(`/api/datasets/${info.spec.dataset_id}`).then((m) => {
+      const id = Number(m.source?.openml_id);
+      if (m.source?.connector !== "openml" || !id) return;
+      api.get<{ datasets: CatalogEntry[] }>("/api/catalog").then((c) => {
+        const e = c.datasets.find((d) => d.id === id && d.benchmark && d.target === info.spec.target);
+        if (e) setPublished(e);
+      });
+    }).catch(() => undefined);
+  }, [info]);
 
   useEffect(() => {
     api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setArm(r.result?.best_arm ?? 0); }).catch((e) => setError(e.message));
@@ -70,6 +83,20 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
           ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>
           : <>The test rows have too few examples of some class for a confidence interval{lower ? "; lower is better" : ""}.</>}
       </Head>
+
+      {published?.benchmark && (() => {
+        const b = published.benchmark;
+        const yours = a.metrics[b.metric] as number | undefined;
+        return (
+          <section className="notice info small" aria-label="Published benchmark"><p style={{ margin: 0 }}>
+            <strong>Published benchmark for {published.name}</strong> (test {METRIC_NAMES[b.metric] ?? b.metric}{b.metric === "log_loss" ? ", lower is better" : ""}):
+            {" "}automl_v2 {fmtMetric(b.metric, b.automl_v2)}, best of {b.systems} systems {fmtMetric(b.metric, b.best)} ({systemName(b.best_system)})
+            {b.autogluon !== null && b.best_system !== "autogluon" ? `, AutoGluon ${fmtMetric(b.metric, b.autogluon)}` : ""}.
+            {" "}This run: {fmtMetric(b.metric, yours)}. The benchmark averaged the AutoML Benchmark's cross-validation folds with {b.budget_s / 60} minutes and 8 cores per run;
+            this run used one held-out split, so expect some difference. <a href={`https://www.openml.org/t/${b.task}`} target="_blank" rel="noreferrer">OpenML task {b.task}</a>
+          </p></section>
+        );
+      })()}
 
       {res.arms.length > 1 && (
         <section className="panel stack">

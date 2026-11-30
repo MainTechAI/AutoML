@@ -1,0 +1,2630 @@
+{
+ "built": "2026-11-30",
+ "source": "OpenML (openml.org); scores: benchmarks/results",
+ "popularity": "runs uploaded to OpenML for the dataset",
+ "datasets": [
+  {
+   "id": 31,
+   "name": "credit-g",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 1000,
+   "features": 20,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 506340,
+   "downloads": 481,
+   "licence": "Public",
+   "summary": "This dataset classifies people described by a set of attributes as good or bad credit risks.",
+   "url": "https://www.openml.org/d/31",
+   "parquet_url": "https://data.openml.org/datasets/0000/0031/dataset_31.pq",
+   "benchmark": {
+    "task": 168757,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.78,
+    "autogluon": 0.7898,
+    "best_system": "tabpfn",
+    "best": 0.7995
+   }
+  },
+  {
+   "id": 1464,
+   "name": "blood-transfusion-service-center",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 748,
+   "features": 4,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 468715,
+   "downloads": 126,
+   "licence": "Public",
+   "summary": "Data taken from the Blood Transfusion Service Center in Hsin-Chu City in Taiwan -- this is a classification problem.",
+   "url": "https://www.openml.org/d/1464",
+   "parquet_url": "https://data.openml.org/datasets/0000/1464/dataset_1464.pq",
+   "benchmark": {
+    "task": 359955,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.7723,
+    "autogluon": 0.7701,
+    "best_system": "tabicl",
+    "best": 0.7745
+   }
+  },
+  {
+   "id": 50,
+   "name": "tic-tac-toe",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 958,
+   "features": 9,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 386804,
+   "downloads": 117,
+   "licence": "Public",
+   "summary": "This database encodes the complete set of possible board configurations at the end of tic-tac-toe games, where \"x\" is assumed to have played first.  The target concept is \"win for x\" (i.e., true when \"x\" has one of 8 possible ways to create a\u2026",
+   "url": "https://www.openml.org/d/50",
+   "parquet_url": "https://data.openml.org/datasets/0000/0050/dataset_50.pq"
+  },
+  {
+   "id": 3,
+   "name": "kr-vs-kp",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 3196,
+   "features": 36,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 274254,
+   "downloads": 56,
+   "licence": "Public",
+   "summary": "1. Title: Chess End-Game -- King+Rook versus King+Pawn on a7 (usually abbreviated KRKPA7). The pawn on a7 means it is one square away from queening. It is the King+Rook's side (white) to move.",
+   "url": "https://www.openml.org/d/3",
+   "parquet_url": "https://data.openml.org/datasets/0000/0003/dataset_3.pq",
+   "benchmark": {
+    "task": 359965,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9997,
+    "autogluon": 0.9995,
+    "best_system": "lightgbm",
+    "best": 0.9997
+   }
+  },
+  {
+   "id": 1494,
+   "name": "qsar-biodeg",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 1055,
+   "features": 41,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 267868,
+   "downloads": 29,
+   "licence": "Public",
+   "summary": "QSAR biodegradation Data Set",
+   "url": "https://www.openml.org/d/1494",
+   "parquet_url": "https://data.openml.org/datasets/0000/1494/dataset_1494.pq",
+   "benchmark": {
+    "task": 359956,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9279,
+    "autogluon": 0.9353,
+    "best_system": "tabpfn",
+    "best": 0.9357
+   }
+  },
+  {
+   "id": 1510,
+   "name": "wdbc",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 569,
+   "features": 30,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "Classic",
+    "OpenML-CC18"
+   ],
+   "runs": 226900,
+   "downloads": 52,
+   "licence": "Public",
+   "summary": "Current dataset was adapted to ARFF format from the UCI version. Sample code ID's were removed.",
+   "url": "https://www.openml.org/d/1510",
+   "parquet_url": "https://data.openml.org/datasets/0000/1510/dataset_1510.pq"
+  },
+  {
+   "id": 1489,
+   "name": "phoneme",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 5404,
+   "features": 5,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 218963,
+   "downloads": 52,
+   "licence": "Public",
+   "summary": "The aim of this dataset is to distinguish between nasal (class 0) and oral sounds (class 1). Five different attributes were chosen to characterize each vowel: they are the amplitudes of the five first harmonics AHi, normalised by the total energy Ene\u2026",
+   "url": "https://www.openml.org/d/1489",
+   "parquet_url": "https://data.openml.org/datasets/0000/1489/dataset_1489.pq",
+   "benchmark": {
+    "task": 168350,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9734,
+    "autogluon": 0.9746,
+    "best_system": "tabicl",
+    "best": 0.9807
+   }
+  },
+  {
+   "id": 37,
+   "name": "diabetes",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 768,
+   "features": 8,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 203587,
+   "downloads": 138,
+   "licence": "Public",
+   "summary": "1. Title: Pima Indians Diabetes Database",
+   "url": "https://www.openml.org/d/37",
+   "parquet_url": "https://data.openml.org/datasets/0000/0037/dataset_37.pq"
+  },
+  {
+   "id": 1487,
+   "name": "ozone-level-8hr",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 2534,
+   "features": 72,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 188273,
+   "downloads": 27,
+   "licence": "Public",
+   "summary": "Forecasting skewed biased stochastic ozone days: analyses, solutions and beyond, Knowledge and Information Systems, Vol. 14, No. 3, 2008.",
+   "url": "https://www.openml.org/d/1487",
+   "parquet_url": "https://data.openml.org/datasets/0000/1487/dataset_1487.pq",
+   "benchmark": {
+    "task": 190137,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9232,
+    "autogluon": 0.9441,
+    "best_system": "tabicl",
+    "best": 0.9484
+   }
+  },
+  {
+   "id": 1063,
+   "name": "kc2",
+   "version": 1,
+   "target": "problems",
+   "ignore": [],
+   "rows": 522,
+   "features": 21,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 176912,
+   "downloads": 31,
+   "licence": "Public",
+   "summary": "One of the NASA Metrics Data Program defect data sets. Data from software for science data processing. Data comes from McCabe and Halstead features extractors of source code.  These features were defined in the 70s in an attempt to objectively characterize\u2026",
+   "url": "https://www.openml.org/d/1063",
+   "parquet_url": "https://data.openml.org/datasets/0000/1063/dataset_1063.pq"
+  },
+  {
+   "id": 44,
+   "name": "spambase",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 4601,
+   "features": 57,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 162025,
+   "downloads": 111,
+   "licence": "Public",
+   "summary": "SPAM E-mail Database The \"spam\" concept is diverse: advertisements for products/websites, make money fast schemes, chain letters, pornography... Our collection of spam e-mails came from our postmaster and individuals who had filed spam.  Our collection of\u2026",
+   "url": "https://www.openml.org/d/44",
+   "parquet_url": "https://data.openml.org/datasets/0000/0044/dataset_44.pq"
+  },
+  {
+   "id": 1067,
+   "name": "kc1",
+   "version": 1,
+   "target": "defects",
+   "ignore": [],
+   "rows": 2109,
+   "features": 21,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 161517,
+   "downloads": 31,
+   "licence": "Public",
+   "summary": "One of the NASA Metrics Data Program defect data sets. Data from software for storage management for receiving and processing ground data. Data comes from McCabe and Halstead features extractors of source code.  These features were defined in the 70s in an\u2026",
+   "url": "https://www.openml.org/d/1067",
+   "parquet_url": "https://data.openml.org/datasets/0000/1067/dataset_1067.pq",
+   "benchmark": {
+    "task": 359962,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.8499,
+    "autogluon": 0.8495,
+    "best_system": "tabicl",
+    "best": 0.8608
+   }
+  },
+  {
+   "id": 1480,
+   "name": "ilpd",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 583,
+   "features": 10,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 155168,
+   "downloads": 30,
+   "licence": "Public",
+   "summary": "This data set contains 416 liver patient records and 167 non liver patient records.The data set was collected from north east of Andhra Pradesh, India. The class label divides the patients into 2 groups (liver patient or not). This data set contains 441\u2026",
+   "url": "https://www.openml.org/d/1480",
+   "parquet_url": "https://data.openml.org/datasets/0000/1480/dataset_1480.pq"
+  },
+  {
+   "id": 1068,
+   "name": "pc1",
+   "version": 1,
+   "target": "defects",
+   "ignore": [],
+   "rows": 1109,
+   "features": 21,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 149998,
+   "downloads": 31,
+   "licence": "Public",
+   "summary": "One of the NASA Metrics Data Program defect data sets. Data from flight software for earth orbiting satellite. Data comes from McCabe and Halstead features extractors of source code.  These features were defined in the 70s in an attempt to objectively\u2026",
+   "url": "https://www.openml.org/d/1068",
+   "parquet_url": "https://data.openml.org/datasets/0000/1068/dataset_1068.pq"
+  },
+  {
+   "id": 1050,
+   "name": "pc3",
+   "version": 1,
+   "target": "c",
+   "ignore": [],
+   "rows": 1563,
+   "features": 37,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 146026,
+   "downloads": 18,
+   "licence": "Public",
+   "summary": "One of the NASA Metrics Data Program defect data sets. Data from flight software for earth orbiting satellite. Data comes from McCabe and Halstead features extractors of source code.  These features were defined in the 70s in an attempt to objectively\u2026",
+   "url": "https://www.openml.org/d/1050",
+   "parquet_url": "https://data.openml.org/datasets/0000/1050/dataset_1050.pq"
+  },
+  {
+   "id": 1462,
+   "name": "banknote-authentication",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 1372,
+   "features": 4,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 138176,
+   "downloads": 48,
+   "licence": "Public",
+   "summary": "Dataset about distinguishing genuine and forged banknotes. Data were extracted from images that were taken from genuine and forged banknote-like specimens. For digitization, an industrial camera usually used for print inspection was used. The final images\u2026",
+   "url": "https://www.openml.org/d/1462",
+   "parquet_url": "https://data.openml.org/datasets/0000/1462/dataset_1462.pq"
+  },
+  {
+   "id": 1049,
+   "name": "pc4",
+   "version": 1,
+   "target": "c",
+   "ignore": [],
+   "rows": 1458,
+   "features": 37,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 115701,
+   "downloads": 17,
+   "licence": "Public",
+   "summary": "One of the NASA Metrics Data Program defect data sets. Data from flight software for earth orbiting satellite. Data comes from McCabe and Halstead features extractors of source code.  These features were defined in the 70s in an attempt to objectively\u2026",
+   "url": "https://www.openml.org/d/1049",
+   "parquet_url": "https://data.openml.org/datasets/0000/1049/dataset_1049.pq",
+   "benchmark": {
+    "task": 359958,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9405,
+    "autogluon": 0.9498,
+    "best_system": "tabpfn",
+    "best": 0.9556
+   }
+  },
+  {
+   "id": 151,
+   "name": "electricity",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 45312,
+   "features": 8,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 107191,
+   "downloads": 62,
+   "licence": "Public",
+   "summary": "The dataset (originally named ELEC2) contains 45,312 instances dated from 7 May 1996 to 5 December 1998. Each example of the dataset refers to a period of 30 minutes, i.e. there are 48 instances for each time period of one day. Each example on the dataset\u2026",
+   "url": "https://www.openml.org/d/151",
+   "parquet_url": "https://data.openml.org/datasets/0000/0151/dataset_151.pq"
+  },
+  {
+   "id": 1485,
+   "name": "madelon",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 2600,
+   "features": 500,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 101208,
+   "downloads": 27,
+   "licence": "Public",
+   "summary": "MADELON is an artificial dataset, which was part of the NIPS 2003 feature selection challenge. This is a two-class classification problem with continuous input variables. The difficulty is that the problem is multivariate and highly non-linear.",
+   "url": "https://www.openml.org/d/1485",
+   "parquet_url": "https://data.openml.org/datasets/0000/1485/dataset_1485.pq"
+  },
+  {
+   "id": 6,
+   "name": "letter",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 20000,
+   "features": 16,
+   "classes": 26,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 69924,
+   "downloads": 91,
+   "licence": "Public",
+   "summary": "1. TITLE: Letter Image Recognition Data",
+   "url": "https://www.openml.org/d/6",
+   "parquet_url": "https://data.openml.org/datasets/0000/0006/dataset_6.pq"
+  },
+  {
+   "id": 1486,
+   "name": "nomao",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 34465,
+   "features": 118,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 67709,
+   "downloads": 24,
+   "licence": "Public",
+   "summary": "1. Data set title: Nomao Data Set",
+   "url": "https://www.openml.org/d/1486",
+   "parquet_url": "https://data.openml.org/datasets/0000/1486/dataset_1486.pq",
+   "benchmark": {
+    "task": 359980,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9966,
+    "autogluon": 0.9964,
+    "best_system": "automl_v2",
+    "best": 0.9966
+   }
+  },
+  {
+   "id": 1461,
+   "name": "bank-marketing",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 45211,
+   "features": 16,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 65713,
+   "downloads": 50,
+   "licence": "Public",
+   "summary": "The data is related with direct marketing campaigns of a Portuguese banking institution. The marketing campaigns were based on phone calls. Often, more than one contact to the same client was required, in order to access if the product (bank term deposit)\u2026",
+   "url": "https://www.openml.org/d/1461",
+   "parquet_url": "https://data.openml.org/datasets/0000/1461/dataset_1461.pq",
+   "benchmark": {
+    "task": 359982,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9409,
+    "autogluon": 0.9421,
+    "best_system": "autogluon",
+    "best": 0.9421
+   }
+  },
+  {
+   "id": 4534,
+   "name": "PhishingWebsites",
+   "version": 1,
+   "target": "Result",
+   "ignore": [],
+   "rows": 11055,
+   "features": 30,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 51683,
+   "downloads": 41,
+   "licence": "Public",
+   "summary": "Rami Mustafa A Mohammad ( University of Huddersfield, rami.mohammad '@' hud.ac.uk, rami.mustafa.a '@' gmail.com) Lee McCluskey (University of Huddersfield,t.l.mccluskey '@' hud.ac.uk ) Fadi Thabtah (Canadian University of Dubai,fadi '@' cud.ac.ae)",
+   "url": "https://www.openml.org/d/4534",
+   "parquet_url": "https://data.openml.org/datasets/0000/4534/dataset_4534.pq",
+   "benchmark": {
+    "task": 359971,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.9974,
+    "autogluon": 0.9975,
+    "best_system": "tabicl",
+    "best": 0.9981
+   }
+  },
+  {
+   "id": 300,
+   "name": "isolet",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 7797,
+   "features": 617,
+   "classes": 26,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 50892,
+   "downloads": 119,
+   "licence": "Public",
+   "summary": "ISOLET (Isolated Letter Speech Recognition) dataset was generated as follows: 150 subjects spoke the name of each letter of the alphabet twice. Hence, there are 52 training examples from each speaker. The speakers are grouped into sets of 30 speakers each,\u2026",
+   "url": "https://www.openml.org/d/300",
+   "parquet_url": "https://data.openml.org/datasets/0000/0300/dataset_300.pq"
+  },
+  {
+   "id": 4134,
+   "name": "Bioresponse",
+   "version": 1,
+   "target": "target",
+   "ignore": [],
+   "rows": 3751,
+   "features": 1776,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 48684,
+   "downloads": 62,
+   "licence": "Public",
+   "summary": "Predict a biological response of molecules from their chemical properties. Each row in this data set represents a molecule. The first column contains experimental data describing an actual biological response; the molecule was seen to elicit this response\u2026",
+   "url": "https://www.openml.org/d/4134",
+   "parquet_url": "https://data.openml.org/datasets/0000/4134/dataset_4134.pq",
+   "benchmark": {
+    "task": 359967,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.886,
+    "autogluon": 0.8852,
+    "best_system": "automl_v2",
+    "best": 0.886
+   }
+  },
+  {
+   "id": 1515,
+   "name": "micro-mass",
+   "version": 2,
+   "target": "Class",
+   "ignore": [],
+   "rows": 571,
+   "features": 1300,
+   "classes": 20,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 39941,
+   "downloads": 32,
+   "licence": "Public",
+   "summary": "MicroMass (pure spectra version) is a dataset to explore machine learning approaches for the identification of microorganisms from mass-spectrometry data.",
+   "url": "https://www.openml.org/d/1515",
+   "parquet_url": "https://data.openml.org/datasets/0000/1515/dataset_1515.pq",
+   "benchmark": {
+    "task": 359953,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 11,
+    "automl_v2": 0.2602,
+    "autogluon": 0.1459,
+    "best_system": "autogluon",
+    "best": 0.1459
+   }
+  },
+  {
+   "id": 16,
+   "name": "mfeat-karhunen",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 64,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 38891,
+   "downloads": 22,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. Corresponding patterns in different datasets correspond to the same original character. 200 instances per class (for a total\u2026",
+   "url": "https://www.openml.org/d/16",
+   "parquet_url": "https://data.openml.org/datasets/0000/0016/dataset_16.pq"
+  },
+  {
+   "id": 14,
+   "name": "mfeat-fourier",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 76,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 38444,
+   "downloads": 15,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. Corresponding patterns in different datasets correspond to the same original character. 200 instances per class (for a total\u2026",
+   "url": "https://www.openml.org/d/14",
+   "parquet_url": "https://data.openml.org/datasets/0000/0014/dataset_14.pq"
+  },
+  {
+   "id": 12,
+   "name": "mfeat-factors",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 216,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 37804,
+   "downloads": 19,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. Corresponding patterns in different datasets correspond to the same original character. 200 instances per class (for a total\u2026",
+   "url": "https://www.openml.org/d/12",
+   "parquet_url": "https://data.openml.org/datasets/0000/0012/dataset_12.pq",
+   "benchmark": {
+    "task": 359961,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.0716,
+    "autogluon": 0.0639,
+    "best_system": "tabicl",
+    "best": 0.0261
+   }
+  },
+  {
+   "id": 32,
+   "name": "pendigits",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 10992,
+   "features": 16,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 37710,
+   "downloads": 24,
+   "licence": "Public",
+   "summary": "We create a digit database by collecting 250 samples from 44 writers. The samples, written by 30 writers, are used for training, cross-validation and writer dependent testing, and the digits written by the other 14 are used for writer independent testing.\u2026",
+   "url": "https://www.openml.org/d/32",
+   "parquet_url": "https://data.openml.org/datasets/0000/0032/dataset_32.pq"
+  },
+  {
+   "id": 18,
+   "name": "mfeat-morphological",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 6,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 36338,
+   "downloads": 22,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. Corresponding patterns in different datasets correspond to the same original character. 200 instances per class (for a total\u2026",
+   "url": "https://www.openml.org/d/18",
+   "parquet_url": "https://data.openml.org/datasets/0000/0018/dataset_18.pq"
+  },
+  {
+   "id": 28,
+   "name": "optdigits",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 5620,
+   "features": 64,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 36126,
+   "downloads": 29,
+   "licence": "Public",
+   "summary": "1. Title of Database: Optical Recognition of Handwritten Digits",
+   "url": "https://www.openml.org/d/28",
+   "parquet_url": "https://data.openml.org/datasets/0000/0028/dataset_28.pq"
+  },
+  {
+   "id": 4135,
+   "name": "Amazon_employee_access",
+   "version": 1,
+   "target": "target",
+   "ignore": [],
+   "rows": 32769,
+   "features": 9,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 35721,
+   "downloads": 26,
+   "licence": "Public",
+   "summary": "The data consists of real historical data collected from 2010 & 2011.  Employees are manually allowed or denied access to resources over time. The data is used to create an algorithm capable of learning from this historical data to predict approval/denial\u2026",
+   "url": "https://www.openml.org/d/4135",
+   "parquet_url": "https://data.openml.org/datasets/0000/4135/dataset_4135.pq",
+   "benchmark": {
+    "task": 359979,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.8728,
+    "autogluon": 0.8998,
+    "best_system": "catboost",
+    "best": 0.9031
+   }
+  },
+  {
+   "id": 22,
+   "name": "mfeat-zernike",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 47,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 34889,
+   "downloads": 25,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. Corresponding patterns in different datasets correspond to the same original character. 200 instances per class (for a total\u2026",
+   "url": "https://www.openml.org/d/22",
+   "parquet_url": "https://data.openml.org/datasets/0000/0022/dataset_22.pq"
+  },
+  {
+   "id": 1468,
+   "name": "cnae-9",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 1080,
+   "features": 856,
+   "classes": 9,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 34586,
+   "downloads": 26,
+   "licence": "Public",
+   "summary": "This is a data set containing 1080 documents of free text business descriptions of Brazilian companies categorized into a subset of 9 categories.",
+   "url": "https://www.openml.org/d/1468",
+   "parquet_url": "https://data.openml.org/datasets/0000/1468/dataset_1468.pq",
+   "benchmark": {
+    "task": 359957,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.1824,
+    "autogluon": 0.1578,
+    "best_system": "autogluon",
+    "best": 0.1578
+   }
+  },
+  {
+   "id": 1501,
+   "name": "semeion",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 1593,
+   "features": 256,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 33408,
+   "downloads": 27,
+   "licence": "Public",
+   "summary": "Tattile Via Gaetano Donizetti, 1-3-5,25030 Mairano (Brescia), Italy.",
+   "url": "https://www.openml.org/d/1501",
+   "parquet_url": "https://data.openml.org/datasets/0000/1501/dataset_1501.pq"
+  },
+  {
+   "id": 54,
+   "name": "vehicle",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 846,
+   "features": 18,
+   "classes": 4,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 31983,
+   "downloads": 41,
+   "licence": "Public",
+   "summary": "NAME vehicle silhouettes",
+   "url": "https://www.openml.org/d/54",
+   "parquet_url": "https://data.openml.org/datasets/0000/0054/dataset_54.pq",
+   "benchmark": {
+    "task": 190146,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.3616,
+    "autogluon": 0.2959,
+    "best_system": "tabicl",
+    "best": 0.2196
+   }
+  },
+  {
+   "id": 182,
+   "name": "satimage",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 6430,
+   "features": 36,
+   "classes": 6,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 30189,
+   "downloads": 34,
+   "licence": "Public",
+   "summary": "The database consists of the multi-spectral values of pixels in 3x3 neighbourhoods in a satellite image, and the classification associated with the central pixel in each neighbourhood. The aim is to predict this classification, given the multi-spectral\u2026",
+   "url": "https://www.openml.org/d/182",
+   "parquet_url": "https://data.openml.org/datasets/0000/0182/dataset_182.pq"
+  },
+  {
+   "id": 11,
+   "name": "balance-scale",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 625,
+   "features": 4,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 30131,
+   "downloads": 24,
+   "licence": "Public",
+   "summary": "This data set was generated to model psychological experimental results.  Each example is classified as having the balance scale tip to the right, tip to the left, or be balanced. The attributes are the left weight, the left distance, the right weight, and\u2026",
+   "url": "https://www.openml.org/d/11",
+   "parquet_url": "https://data.openml.org/datasets/0000/0011/dataset_11.pq"
+  },
+  {
+   "id": 458,
+   "name": "analcatdata_authorship",
+   "version": 1,
+   "target": "Author",
+   "ignore": [],
+   "rows": 841,
+   "features": 70,
+   "classes": 4,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 29033,
+   "downloads": 8,
+   "licence": "Public",
+   "summary": "analcatdata    A collection of data sets used in the book \"Analyzing Categorical Data,\" by Jeffrey S. Simonoff, Springer-Verlag, New York, 2003. The submission consists of a zip file containing two versions of each of 84 data sets, plus this README file.\u2026",
+   "url": "https://www.openml.org/d/458",
+   "parquet_url": "https://data.openml.org/datasets/0000/0458/dataset_458.pq"
+  },
+  {
+   "id": 15,
+   "name": "breast-w",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 699,
+   "features": 9,
+   "classes": 2,
+   "missing": 16,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 28743,
+   "downloads": 30,
+   "licence": "Public",
+   "summary": "Current dataset was adapted to ARFF format from the UCI version. Sample code ID's were removed.",
+   "url": "https://www.openml.org/d/15",
+   "parquet_url": "https://data.openml.org/datasets/0000/0015/dataset_15.pq"
+  },
+  {
+   "id": 469,
+   "name": "analcatdata_dmft",
+   "version": 1,
+   "target": "Prevention",
+   "ignore": [],
+   "rows": 797,
+   "features": 4,
+   "classes": 6,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 27875,
+   "downloads": 17,
+   "licence": "Public",
+   "summary": "One of the datasets used in the book \"Analyzing Categorical Data,\" by Jeffrey S. Simonoff. It contains data on the DMFT Index (Decayed, Missing, and Filled Teeth) before and after different prevention strategies. The prevention strategy is commonly used as\u2026",
+   "url": "https://www.openml.org/d/469",
+   "parquet_url": "https://data.openml.org/datasets/0000/0469/dataset_469.pq"
+  },
+  {
+   "id": 188,
+   "name": "eucalyptus",
+   "version": 1,
+   "target": "Utility",
+   "ignore": [],
+   "rows": 736,
+   "features": 19,
+   "classes": 5,
+   "missing": 448,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 27628,
+   "downloads": 16,
+   "licence": "Public",
+   "summary": "The objective was to determine which seedlots in a species are best for soil conservation in seasonally dry hill country. Determination is found by measurement of height, diameter by height, survival, and other contributing factors.",
+   "url": "https://www.openml.org/d/188",
+   "parquet_url": "https://data.openml.org/datasets/0000/0188/dataset_188.pq",
+   "benchmark": {
+    "task": 359954,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.6735,
+    "autogluon": 0.6052,
+    "best_system": "tabicl",
+    "best": 0.5708
+   }
+  },
+  {
+   "id": 307,
+   "name": "vowel",
+   "version": 2,
+   "target": "Class",
+   "ignore": [],
+   "rows": 990,
+   "features": 12,
+   "classes": 11,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 26908,
+   "downloads": 23,
+   "licence": "Public",
+   "summary": "Speaker independent recognition of the eleven steady state vowels of British English using a specified training set of lpc derived log area ratios. Collected by David Deterding (data and non-connectionist analysis), Mahesan Niranjan (first connectionist\u2026",
+   "url": "https://www.openml.org/d/307",
+   "parquet_url": "https://data.openml.org/datasets/0000/0307/dataset_307.pq"
+  },
+  {
+   "id": 1475,
+   "name": "first-order-theorem-proving",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 6118,
+   "features": 51,
+   "classes": 6,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 26649,
+   "downloads": 40,
+   "licence": "Public",
+   "summary": "James P Bridge, Sean B Holden and Lawrence C Paulson",
+   "url": "https://www.openml.org/d/1475",
+   "parquet_url": "https://data.openml.org/datasets/0000/1475/dataset_1475.pq",
+   "benchmark": {
+    "task": 359969,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 1.0271,
+    "autogluon": 1.0252,
+    "best_system": "tabicl",
+    "best": 0.9886
+   }
+  },
+  {
+   "id": 4538,
+   "name": "GesturePhaseSegmentationProcessed",
+   "version": 1,
+   "target": "Phase",
+   "ignore": [],
+   "rows": 9873,
+   "features": 32,
+   "classes": 5,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 26637,
+   "downloads": 31,
+   "licence": "Public",
+   "summary": "Creators: Renata Cristina Barros Madeo (Madeo, R. C. B.) Priscilla Koch Wagner (Wagner, P. K.) Sarajane Marques Peres (Peres, S. M.) {renata.si, priscilla.wagner, sarajane} at usp.br http://each.uspnet.usp.br/sarajane/",
+   "url": "https://www.openml.org/d/4538",
+   "parquet_url": "https://data.openml.org/datasets/0000/4538/dataset_4538.pq",
+   "benchmark": {
+    "task": 359970,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.7046,
+    "autogluon": 0.6757,
+    "best_system": "tabicl",
+    "best": 0.4716
+   }
+  },
+  {
+   "id": 1497,
+   "name": "wall-robot-navigation",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 5456,
+   "features": 24,
+   "classes": 4,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 25670,
+   "downloads": 30,
+   "licence": "Public",
+   "summary": "The data were collected as the SCITOS G5 robot navigates through the room following the wall in a clockwise direction, for 4 rounds, using 24 ultrasound sensors arranged circularly around its 'waist'.",
+   "url": "https://www.openml.org/d/1497",
+   "parquet_url": "https://data.openml.org/datasets/0000/1497/dataset_1497.pq"
+  },
+  {
+   "id": 29,
+   "name": "credit-approval",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 690,
+   "features": 15,
+   "classes": 2,
+   "missing": 67,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 25392,
+   "downloads": 46,
+   "licence": "Public",
+   "summary": "This file concerns credit card applications. All attribute names and values have been changed to meaningless symbols to protect the confidentiality of the data.",
+   "url": "https://www.openml.org/d/29",
+   "parquet_url": "https://data.openml.org/datasets/0000/0029/dataset_29.pq"
+  },
+  {
+   "id": 46,
+   "name": "splice",
+   "version": 1,
+   "target": "Class",
+   "ignore": [
+    "Instance_name"
+   ],
+   "rows": 3190,
+   "features": 60,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 24654,
+   "downloads": 21,
+   "licence": "Public",
+   "summary": "Primate splice-junction gene sequences (DNA) with associated imperfect domain theory. Splice junctions are points on a DNA sequence at which 'superfluous' DNA is removed during the process of protein creation in higher organisms. The problem posed in this\u2026",
+   "url": "https://www.openml.org/d/46",
+   "parquet_url": "https://data.openml.org/datasets/0000/0046/dataset_46.pq"
+  },
+  {
+   "id": 1478,
+   "name": "har",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 10299,
+   "features": 561,
+   "classes": 6,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 24544,
+   "downloads": 36,
+   "licence": "Public",
+   "summary": "Human Activity Recognition (HAR) database built from the recordings of 30 subjects performing activities of daily living (ADL) while carrying a waist-mounted smartphone with embedded inertial sensors. This dataset version contains all the training and\u2026",
+   "url": "https://www.openml.org/d/1478",
+   "parquet_url": "https://data.openml.org/datasets/0000/1478/dataset_1478.pq"
+  },
+  {
+   "id": 23,
+   "name": "cmc",
+   "version": 1,
+   "target": "Contraceptive_method_used",
+   "ignore": [],
+   "rows": 1473,
+   "features": 9,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 24364,
+   "downloads": 23,
+   "licence": "Public",
+   "summary": "1. Title: Contraceptive Method Choice",
+   "url": "https://www.openml.org/d/23",
+   "parquet_url": "https://data.openml.org/datasets/0000/0023/dataset_23.pq",
+   "benchmark": {
+    "task": 359959,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.8992,
+    "autogluon": 0.8987,
+    "best_system": "autosklearn",
+    "best": 0.8892
+   }
+  },
+  {
+   "id": 1053,
+   "name": "jm1",
+   "version": 1,
+   "target": "defects",
+   "ignore": [],
+   "rows": 10885,
+   "features": 21,
+   "classes": 2,
+   "missing": 25,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 21918,
+   "downloads": 26,
+   "licence": "Public",
+   "summary": "This is a PROMISE data set made publicly available in order to encourage repeatable, verifiable, refutable, and/or improvable predictive models of software engineering.",
+   "url": "https://www.openml.org/d/1053",
+   "parquet_url": "https://data.openml.org/datasets/0000/1053/dataset_1053.pq"
+  },
+  {
+   "id": 6332,
+   "name": "cylinder-bands",
+   "version": 2,
+   "target": "band_type",
+   "ignore": [
+    "timestamp",
+    "cylinder_number"
+   ],
+   "rows": 540,
+   "features": 39,
+   "classes": 2,
+   "missing": 999,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 21784,
+   "downloads": 14,
+   "licence": "Public",
+   "summary": "Cylinder bands UCI dataset - Process delays known as cylinder banding in rotogravure printing were substantially mitigated using control rules discovered by decision tree induction.",
+   "url": "https://www.openml.org/d/6332",
+   "parquet_url": "https://data.openml.org/datasets/0000/6332/dataset_6332.pq"
+  },
+  {
+   "id": 40499,
+   "name": "texture",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 5500,
+   "features": 40,
+   "classes": 11,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 20426,
+   "downloads": 22,
+   "licence": "Public",
+   "summary": "This database was generated by the Laboratory of Image Processing and Pattern Recognition (INPG-LTIRF) in the development of the Esprit project ELENA No. 6891 and the Esprit working group ATHOS No. 6620.  (a) Original source:",
+   "url": "https://www.openml.org/d/40499",
+   "parquet_url": "https://data.openml.org/datasets/0004/40499/dataset_40499.pq"
+  },
+  {
+   "id": 38,
+   "name": "sick",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 3772,
+   "features": 29,
+   "classes": 2,
+   "missing": 6064,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 19958,
+   "downloads": 37,
+   "licence": "Public",
+   "summary": "Attribute information:",
+   "url": "https://www.openml.org/d/38",
+   "parquet_url": "https://data.openml.org/datasets/0000/0038/dataset_38.pq"
+  },
+  {
+   "id": 23381,
+   "name": "dresses-sales",
+   "version": 2,
+   "target": "Class",
+   "ignore": [],
+   "rows": 500,
+   "features": 12,
+   "classes": 2,
+   "missing": 835,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 19213,
+   "downloads": 10,
+   "licence": "Public",
+   "summary": "This dataset contain attributes of dresses and their recommendations according to their sales. Sales are monitor on the basis of alternate days.",
+   "url": "https://www.openml.org/d/23381",
+   "parquet_url": "https://data.openml.org/datasets/0002/23381/dataset_23381.pq"
+  },
+  {
+   "id": 24,
+   "name": "mushroom",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 8124,
+   "features": 22,
+   "classes": 2,
+   "missing": 2480,
+   "suites": [
+    "Classic"
+   ],
+   "runs": 16702,
+   "downloads": 49,
+   "licence": "Public",
+   "summary": "This dataset describes mushrooms in terms of their physical characteristics. They are classified into: poisonous or edible.",
+   "url": "https://www.openml.org/d/24",
+   "parquet_url": "https://data.openml.org/datasets/0000/0024/dataset_24.pq"
+  },
+  {
+   "id": 1590,
+   "name": "adult",
+   "version": 2,
+   "target": "class",
+   "ignore": [],
+   "rows": 48842,
+   "features": 14,
+   "classes": 2,
+   "missing": 6465,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 14643,
+   "downloads": 47,
+   "licence": "Public",
+   "summary": "Prediction task is to determine whether a person makes over 50K a year. Extraction was done by Barry Becker from the 1994 Census database. A set of reasonably clean records was extracted using the following conditions: ((AAGE>16) && (AGI>100) &&\u2026",
+   "url": "https://www.openml.org/d/1590",
+   "parquet_url": "https://data.openml.org/datasets/0000/1590/dataset_1590.pq",
+   "benchmark": {
+    "task": 359983,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9311,
+    "autogluon": 0.931,
+    "best_system": "automl_v2",
+    "best": 0.9311
+   }
+  },
+  {
+   "id": 554,
+   "name": "mnist_784",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 70000,
+   "features": 784,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 13322,
+   "downloads": 124,
+   "licence": "Public",
+   "summary": "The MNIST database of handwritten digits with 784 features, raw data available at: http://yann.lecun.com/exdb/mnist/. It can be split in a training set of the first 60,000 examples, and a test set of 10,000 examples",
+   "url": "https://www.openml.org/d/554",
+   "parquet_url": "https://data.openml.org/datasets/0000/0554/dataset_554.pq"
+  },
+  {
+   "id": 40979,
+   "name": "mfeat-pixel",
+   "version": 3,
+   "target": "class",
+   "ignore": [],
+   "rows": 2000,
+   "features": 240,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 11356,
+   "downloads": 2,
+   "licence": "Public",
+   "summary": "One of a set of 6 datasets describing features of handwritten numerals (0 - 9) extracted from a collection of Dutch utility maps. The maps were scanned in 8 bit grey value at density of 400dpi, scanned, sharpened, and thresholded. Corresponding patterns in\u2026",
+   "url": "https://www.openml.org/d/40979",
+   "parquet_url": "https://data.openml.org/datasets/0004/40979/dataset_40979.pq"
+  },
+  {
+   "id": 40983,
+   "name": "wilt",
+   "version": 2,
+   "target": "class",
+   "ignore": [],
+   "rows": 4839,
+   "features": 5,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 10970,
+   "downloads": 2,
+   "licence": "Public",
+   "summary": "Changes w.r.t. version 1: renamed variables such that they match description.",
+   "url": "https://www.openml.org/d/40983",
+   "parquet_url": "https://data.openml.org/datasets/0004/40983/dataset_40983.pq",
+   "benchmark": {
+    "task": 146820,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9959,
+    "autogluon": 0.9969,
+    "best_system": "tabpfn",
+    "best": 0.9969
+   }
+  },
+  {
+   "id": 40984,
+   "name": "segment",
+   "version": 3,
+   "target": "class",
+   "ignore": [
+    "region.centroid.col",
+    "region.centroid.row",
+    "region.pixel.count"
+   ],
+   "rows": 2310,
+   "features": 19,
+   "classes": 7,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 9977,
+   "downloads": 10,
+   "licence": "Public",
+   "summary": "The instances were drawn randomly from a database of 7 outdoor images. The images were hand-segmented to create a classification for every pixel. Each instance is a 3x3 region.",
+   "url": "https://www.openml.org/d/40984",
+   "parquet_url": "https://data.openml.org/datasets/0004/40984/dataset_40984.pq",
+   "benchmark": {
+    "task": 359963,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.1412,
+    "autogluon": 0.1329,
+    "best_system": "tabicl",
+    "best": 0.1018
+   }
+  },
+  {
+   "id": 40668,
+   "name": "connect-4",
+   "version": 2,
+   "target": "class",
+   "ignore": [],
+   "rows": 67557,
+   "features": 42,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 9770,
+   "downloads": 14,
+   "licence": "public",
+   "summary": "This database contains all legal 8-ply positions in the game of connect-4 in which neither player has won yet, and in which the next move is not forced. Attributes represent board positions on a 6x6 board. The outcome class is the game-theoretical value\u2026",
+   "url": "https://www.openml.org/d/40668",
+   "parquet_url": "https://data.openml.org/datasets/0004/40668/dataset_40668.pq",
+   "benchmark": {
+    "task": 359977,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.3149,
+    "autogluon": 0.2946,
+    "best_system": "autogluon",
+    "best": 0.2946
+   }
+  },
+  {
+   "id": 40966,
+   "name": "MiceProtein",
+   "version": 4,
+   "target": "class",
+   "ignore": [
+    "Genotype",
+    "Treatment",
+    "Behavior",
+    "MouseID"
+   ],
+   "rows": 1080,
+   "features": 81,
+   "classes": 8,
+   "missing": 1396,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 9549,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "Expression levels of 77 proteins measured in the cerebral cortex of 8 classes of control and Down syndrome mice exposed to context fear conditioning, a task used to assess associative learning.",
+   "url": "https://www.openml.org/d/40966",
+   "parquet_url": "https://data.openml.org/datasets/0004/40966/dataset_40966.pq"
+  },
+  {
+   "id": 40982,
+   "name": "steel-plates-fault",
+   "version": 3,
+   "target": "target",
+   "ignore": [],
+   "rows": 1941,
+   "features": 27,
+   "classes": 7,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 9057,
+   "downloads": 3,
+   "licence": "Public",
+   "summary": "Changes w.r.t. version 1: included one target factor with 7 levels as target variable for the classification. Also deleted the previous 7 binary target variables.",
+   "url": "https://www.openml.org/d/40982",
+   "parquet_url": "https://data.openml.org/datasets/0004/40982/dataset_40982.pq",
+   "benchmark": {
+    "task": 168784,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.4488,
+    "autogluon": 0.445,
+    "best_system": "tabpfn",
+    "best": 0.3965
+   }
+  },
+  {
+   "id": 40994,
+   "name": "climate-model-simulation-crashes",
+   "version": 4,
+   "target": "outcome",
+   "ignore": [
+    "Study",
+    "Run"
+   ],
+   "rows": 540,
+   "features": 20,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 8815,
+   "downloads": 5,
+   "licence": "Public",
+   "summary": "Major changes w.r.t. version 1: deactivated first two variables as they describe the batch of the experiments and should not be used for prediction. Also transformed the target from numeric to factor type.",
+   "url": "https://www.openml.org/d/40994",
+   "parquet_url": "https://data.openml.org/datasets/0004/40994/dataset_40994.pq"
+  },
+  {
+   "id": 61,
+   "name": "iris",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 150,
+   "features": 4,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "Classic"
+   ],
+   "runs": 7956,
+   "downloads": 225,
+   "licence": "Public",
+   "summary": "This is perhaps the best known database to be found in the pattern recognition literature.  Fisher's paper is a classic in the field and is referenced frequently to this day.  (See Duda & Hart, for example.)  The data set contains 3 classes of 50 instances\u2026",
+   "url": "https://www.openml.org/d/61",
+   "parquet_url": "https://data.openml.org/datasets/0000/0061/dataset_61.pq"
+  },
+  {
+   "id": 40701,
+   "name": "churn",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 5000,
+   "features": 20,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 7519,
+   "downloads": 11,
+   "licence": "public",
+   "summary": "A dataset relating characteristics of telephony account features and usage and whether or not the customer churned. Originally used in Discovering Knowledge in Data: An Introduction to Data Mining.",
+   "url": "https://www.openml.org/d/40701",
+   "parquet_url": "https://data.openml.org/datasets/0004/40701/dataset_40701.pq",
+   "benchmark": {
+    "task": 359968,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.913,
+    "autogluon": 0.9164,
+    "best_system": "tabicl",
+    "best": 0.9185
+   }
+  },
+  {
+   "id": 40975,
+   "name": "car",
+   "version": 3,
+   "target": "class",
+   "ignore": [],
+   "rows": 1728,
+   "features": 6,
+   "classes": 4,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 7185,
+   "downloads": 14,
+   "licence": "Public",
+   "summary": "This database was derived from a simple hierarchical decision model originally developed for the demonstration of DEX (M. Bohanec, V. Rajkovic: Expert system for decision making. Sistemica 1(1), pp. 145-157, 1990.).",
+   "url": "https://www.openml.org/d/40975",
+   "parquet_url": "https://data.openml.org/datasets/0004/40975/dataset_40975.pq",
+   "benchmark": {
+    "task": 359960,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.0025,
+    "autogluon": 0.0,
+    "best_system": "autogluon",
+    "best": 0.0
+   }
+  },
+  {
+   "id": 40670,
+   "name": "dna",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 3186,
+   "features": 180,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 7067,
+   "downloads": 12,
+   "licence": "public",
+   "summary": "Originally from the StatLog project. The raw data is still available on UCI).",
+   "url": "https://www.openml.org/d/40670",
+   "parquet_url": "https://data.openml.org/datasets/0004/40670/dataset_40670.pq",
+   "benchmark": {
+    "task": 359964,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.0982,
+    "autogluon": 0.0966,
+    "best_system": "tabicl",
+    "best": 0.0914
+   }
+  },
+  {
+   "id": 41027,
+   "name": "jungle_chess_2pcs_raw_endgame_complete",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 44819,
+   "features": 6,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 6909,
+   "downloads": 8,
+   "licence": "Public",
+   "summary": "This dataset is part of a collection datasets based on the game \"Jungle Chess\" (a.k.a. Dou Shou Qi). For a description of the rules, please refer to the paper (link attached). The paper also contains a description of various constructed features. As the\u2026",
+   "url": "https://www.openml.org/d/41027",
+   "parquet_url": "https://data.openml.org/datasets/0004/41027/dataset_41027.pq",
+   "benchmark": {
+    "task": 359981,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.2045,
+    "autogluon": 0.0279,
+    "best_system": "autogluon",
+    "best": 0.0279
+   }
+  },
+  {
+   "id": 40981,
+   "name": "Australian",
+   "version": 4,
+   "target": "A15",
+   "ignore": [],
+   "rows": 690,
+   "features": 14,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 4207,
+   "downloads": 13,
+   "licence": "Public",
+   "summary": "This dataset was retrieved 2014-11-14 from the UCI site and converted to the ARFF format.",
+   "url": "https://www.openml.org/d/40981",
+   "parquet_url": "https://data.openml.org/datasets/0004/40981/dataset_40981.pq",
+   "benchmark": {
+    "task": 146818,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9346,
+    "autogluon": 0.9363,
+    "best_system": "lightautoml",
+    "best": 0.9369
+   }
+  },
+  {
+   "id": 53,
+   "name": "heart-statlog",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 270,
+   "features": 13,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "Classic"
+   ],
+   "runs": 3215,
+   "downloads": 22,
+   "licence": "Public",
+   "summary": "This database contains 13 attributes (which have been extracted from a larger set of 75)",
+   "url": "https://www.openml.org/d/53",
+   "parquet_url": "https://data.openml.org/datasets/0000/0053/dataset_53.pq"
+  },
+  {
+   "id": 23517,
+   "name": "numerai28.6",
+   "version": 2,
+   "target": "attribute_21",
+   "ignore": [],
+   "rows": 96320,
+   "features": 21,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 3041,
+   "downloads": 9,
+   "licence": "Public",
+   "summary": "The data is cleaned, regularized and encrypted global equity data. The first 21 columns (feature1 - feature21) are features, and target is the binary class you\u2019re trying to predict.",
+   "url": "https://www.openml.org/d/23517",
+   "parquet_url": "https://data.openml.org/datasets/0002/23517/dataset_23517.pq",
+   "benchmark": {
+    "task": 167120,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.5295,
+    "autogluon": 0.5288,
+    "best_system": "automl_v2",
+    "best": 0.5295
+   }
+  },
+  {
+   "id": 181,
+   "name": "yeast",
+   "version": 1,
+   "target": "class_protein_localization",
+   "ignore": [],
+   "rows": 1484,
+   "features": 8,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 2205,
+   "downloads": 22,
+   "licence": "Public",
+   "summary": "",
+   "url": "https://www.openml.org/d/181",
+   "parquet_url": "https://data.openml.org/datasets/0000/0181/dataset_181.pq",
+   "benchmark": {
+    "task": 2073,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 1.024,
+    "autogluon": 0.9879,
+    "best_system": "tabicl",
+    "best": 0.9695
+   }
+  },
+  {
+   "id": 40900,
+   "name": "Satellite",
+   "version": 1,
+   "target": "Target",
+   "ignore": [],
+   "rows": 5100,
+   "features": 36,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 2078,
+   "downloads": 133,
+   "licence": "Public",
+   "summary": "The satellite dataset comprises of features extracted from satellite observations. In particular, each image was taken under four different light wavelength, two in visible light (green and red) and two infrared images. The task of the original dataset is\u2026",
+   "url": "https://www.openml.org/d/40900",
+   "parquet_url": "https://data.openml.org/datasets/0004/40900/dataset_40900.pq",
+   "benchmark": {
+    "task": 359975,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.9931,
+    "autogluon": 0.9959,
+    "best_system": "tabicl",
+    "best": 0.9974
+   }
+  },
+  {
+   "id": 40978,
+   "name": "Internet-Advertisements",
+   "version": 2,
+   "target": "class",
+   "ignore": [],
+   "rows": 3279,
+   "features": 1558,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 1436,
+   "downloads": 7,
+   "licence": "Public",
+   "summary": "Changes to version 1: all categorical features transformed as such.",
+   "url": "https://www.openml.org/d/40978",
+   "parquet_url": "https://data.openml.org/datasets/0004/40978/dataset_40978.pq",
+   "benchmark": {
+    "task": 359966,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9866,
+    "autogluon": 0.9876,
+    "best_system": "random_forest",
+    "best": 0.989
+   }
+  },
+  {
+   "id": 187,
+   "name": "wine",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 178,
+   "features": 13,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "Classic"
+   ],
+   "runs": 1192,
+   "downloads": 29,
+   "licence": "Public",
+   "summary": "1. Title of Database: Wine recognition data Updated Sept 21, 1998 by C.Blake : Added attribute information",
+   "url": "https://www.openml.org/d/187",
+   "parquet_url": "https://data.openml.org/datasets/0000/0187/dataset_187.pq"
+  },
+  {
+   "id": 40996,
+   "name": "Fashion-MNIST",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 70000,
+   "features": 784,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark",
+    "OpenML-CC18"
+   ],
+   "runs": 459,
+   "downloads": 15,
+   "licence": "Public",
+   "summary": "Fashion-MNIST is a dataset of Zalando's article images, consisting of a training set of 60,000 examples and a test set of 10,000 examples. Each example is a 28x28 grayscale image, associated with a label from 10 classes. Fashion-MNIST is intended to serve\u2026",
+   "url": "https://www.openml.org/d/40996",
+   "parquet_url": "https://data.openml.org/datasets/0004/40996/dataset_40996.pq",
+   "benchmark": {
+    "task": 359976,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 11,
+    "automl_v2": 0.2603,
+    "autogluon": 0.2571,
+    "best_system": "autogluon",
+    "best": 0.2571
+   }
+  },
+  {
+   "id": 1111,
+   "name": "KDDCup09_appetency",
+   "version": 1,
+   "target": "APPETENCY",
+   "ignore": [],
+   "rows": 50000,
+   "features": 230,
+   "classes": 2,
+   "missing": 8024152,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 223,
+   "downloads": 20,
+   "licence": "Public",
+   "summary": "Datasets from ACM KDD Cup (http://www.sigkdd.org/kddcup/index.php)",
+   "url": "https://www.openml.org/d/1111",
+   "parquet_url": "https://data.openml.org/datasets/0000/1111/dataset_1111.pq",
+   "benchmark": {
+    "task": 3945,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 11,
+    "automl_v2": 0.8043,
+    "autogluon": 0.8433,
+    "best_system": "autogluon",
+    "best": 0.8433
+   }
+  },
+  {
+   "id": 40927,
+   "name": "CIFAR_10",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 60000,
+   "features": 3072,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 160,
+   "downloads": 8,
+   "licence": "Public",
+   "summary": "0. airplane 1. automobile 2. bird 3. cat 4. deer 5. dog 6. frog 7. horse 8. ship 9. truck",
+   "url": "https://www.openml.org/d/40927",
+   "parquet_url": "https://data.openml.org/datasets/0004/40927/dataset_40927.pq"
+  },
+  {
+   "id": 40498,
+   "name": "wine-quality-white",
+   "version": 1,
+   "target": "Class",
+   "ignore": [],
+   "rows": 4898,
+   "features": 11,
+   "classes": 7,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 65,
+   "downloads": 11,
+   "licence": "Public",
+   "summary": "This dataset is public available for research. The details are described in [Cortez et al., 2009]. Please include this citation if you plan to use this database:",
+   "url": "https://www.openml.org/d/40498",
+   "parquet_url": "https://data.openml.org/datasets/0004/40498/dataset_40498.pq",
+   "benchmark": {
+    "task": 359974,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.7104,
+    "autogluon": 0.6842,
+    "best_system": "tabicl",
+    "best": 0.674
+   }
+  },
+  {
+   "id": 40923,
+   "name": "Devnagari-Script",
+   "version": 1,
+   "target": "character",
+   "ignore": [],
+   "rows": 92000,
+   "features": 1024,
+   "classes": 46,
+   "missing": 0,
+   "suites": [
+    "OpenML-CC18"
+   ],
+   "runs": 43,
+   "downloads": 21,
+   "licence": "Public",
+   "summary": "In human civilisation, languages evolved first, and then came scripts. The Devanagari script is one of the oldest scripts of India, having evolved from the ancient Brahmi script. It came to be adopted widely from around the 7th century CE, and is the\u2026",
+   "url": "https://www.openml.org/d/40923",
+   "parquet_url": "https://data.openml.org/datasets/0004/40923/dataset_40923.pq"
+  },
+  {
+   "id": 41166,
+   "name": "volkert",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 58310,
+   "features": 180,
+   "classes": 10,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 15,
+   "downloads": 1,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41166",
+   "parquet_url": "https://data.openml.org/datasets/0004/41166/dataset_41166.pq",
+   "benchmark": {
+    "task": 359985,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.8259,
+    "autogluon": 0.7396,
+    "best_system": "autogluon",
+    "best": 0.7396
+   }
+  },
+  {
+   "id": 41168,
+   "name": "jannis",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 83733,
+   "features": 54,
+   "classes": 4,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 14,
+   "downloads": 1,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41168",
+   "parquet_url": "https://data.openml.org/datasets/0004/41168/dataset_41168.pq",
+   "benchmark": {
+    "task": 211979,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.6748,
+    "autogluon": 0.6576,
+    "best_system": "autogluon",
+    "best": 0.6576
+   }
+  },
+  {
+   "id": 41169,
+   "name": "helena",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 65196,
+   "features": 27,
+   "classes": 100,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 12,
+   "downloads": 3,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41169",
+   "parquet_url": "https://data.openml.org/datasets/0004/41169/dataset_41169.pq",
+   "benchmark": {
+    "task": 359984,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 3.021,
+    "autogluon": 2.4614,
+    "best_system": "autogluon",
+    "best": 2.4614
+   }
+  },
+  {
+   "id": 40685,
+   "name": "shuttle",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 58000,
+   "features": 9,
+   "classes": 7,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 12,
+   "downloads": 5,
+   "licence": "public",
+   "summary": "Donor:",
+   "url": "https://www.openml.org/d/40685",
+   "parquet_url": "https://data.openml.org/datasets/0004/40685/dataset_40685.pq",
+   "benchmark": {
+    "task": 359987,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.0004,
+    "autogluon": 0.0005,
+    "best_system": "h2o",
+    "best": 0.0003
+   }
+  },
+  {
+   "id": 41138,
+   "name": "APSFailure",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 76000,
+   "features": 170,
+   "classes": 2,
+   "missing": 1078695,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 9,
+   "downloads": 2,
+   "licence": "CC0",
+   "summary": "This is the dataset used for the 2016 IDA Industrial Challenge, courtesy of Scania. For a full description, see http://archive.ics.uci.edu/ml/datasets/IDA2016Challenge . This dataset contains both the train and test set provided. The first 60000 samples\u2026",
+   "url": "https://www.openml.org/d/41138",
+   "parquet_url": "https://data.openml.org/datasets/0004/41138/dataset_41138.pq",
+   "benchmark": {
+    "task": 168868,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 11,
+    "automl_v2": 0.9928,
+    "autogluon": 0.9941,
+    "best_system": "autogluon",
+    "best": 0.9941
+   }
+  },
+  {
+   "id": 41142,
+   "name": "christine",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 5418,
+   "features": 1636,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 8,
+   "downloads": 2,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41142",
+   "parquet_url": "https://data.openml.org/datasets/0004/41142/dataset_41142.pq",
+   "benchmark": {
+    "task": 359973,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.8347,
+    "autogluon": 0.835,
+    "best_system": "autosklearn",
+    "best": 0.8406
+   }
+  },
+  {
+   "id": 41143,
+   "name": "jasmine",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 2984,
+   "features": 144,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 8,
+   "downloads": 2,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41143",
+   "parquet_url": "https://data.openml.org/datasets/0004/41143/dataset_41143.pq",
+   "benchmark": {
+    "task": 168911,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.8977,
+    "autogluon": 0.8969,
+    "best_system": "tabicl",
+    "best": 0.9057
+   }
+  },
+  {
+   "id": 41146,
+   "name": "sylvine",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 5124,
+   "features": 20,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 8,
+   "downloads": 2,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41146",
+   "parquet_url": "https://data.openml.org/datasets/0004/41146/dataset_41146.pq",
+   "benchmark": {
+    "task": 359972,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 14,
+    "automl_v2": 0.9911,
+    "autogluon": 0.9899,
+    "best_system": "tabicl",
+    "best": 0.9975
+   }
+  },
+  {
+   "id": 41164,
+   "name": "fabert",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 8237,
+   "features": 800,
+   "classes": 7,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 7,
+   "downloads": 1,
+   "licence": "Public",
+   "summary": "This is a \"supervised learning\" challenge in machine learning. We are making available 30 datasets, all pre-formatted in given feature representations (this means that each example consists of a fixed number of numerical coefficients). The challenge is to\u2026",
+   "url": "https://www.openml.org/d/41164",
+   "parquet_url": "https://data.openml.org/datasets/0004/41164/dataset_41164.pq",
+   "benchmark": {
+    "task": 168910,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.71,
+    "autogluon": 0.6674,
+    "best_system": "autogluon",
+    "best": 0.6674
+   }
+  },
+  {
+   "id": 41162,
+   "name": "kick",
+   "version": 1,
+   "target": "IsBadBuy",
+   "ignore": [],
+   "rows": 72983,
+   "features": 32,
+   "classes": 2,
+   "missing": 149271,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 3,
+   "downloads": 5,
+   "licence": "CC0",
+   "summary": "One of the biggest challenges of an auto dealership purchasing a used car at an auto auction is the risk of that the vehicle might have serious issues that prevent it from being sold to customers. The auto community calls these unfortunate purchases\u2026",
+   "url": "https://www.openml.org/d/41162",
+   "parquet_url": "https://data.openml.org/datasets/0004/41162/dataset_41162.pq",
+   "benchmark": {
+    "task": 359991,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.7914,
+    "autogluon": 0.7899,
+    "best_system": "automl_v2",
+    "best": 0.7914
+   }
+  },
+  {
+   "id": 41156,
+   "name": "ada",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 4147,
+   "features": 48,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 1,
+   "downloads": 1,
+   "licence": "Public",
+   "summary": "The goal of this challenge is to expose the research community to real world datasets of interest to 4Paradigm. All datasets are formatted in a uniform way, though the type of data might differ. The data are provided as preprocessed matrices, so that\u2026",
+   "url": "https://www.openml.org/d/41156",
+   "parquet_url": "https://data.openml.org/datasets/0004/41156/dataset_41156.pq",
+   "benchmark": {
+    "task": 190411,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 13,
+    "automl_v2": 0.9265,
+    "autogluon": 0.9263,
+    "best_system": "h2o",
+    "best": 0.9276
+   }
+  },
+  {
+   "id": 41144,
+   "name": "madeline",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 3140,
+   "features": 259,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 1,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "The goal of this challenge is to expose the research community to real world datasets of interest to 4Paradigm. All datasets are formatted in a uniform way, though the type of data might differ. The data are provided as preprocessed matrices, so that\u2026",
+   "url": "https://www.openml.org/d/41144",
+   "parquet_url": "https://data.openml.org/datasets/0004/41144/dataset_41144.pq",
+   "benchmark": {
+    "task": 190392,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9463,
+    "autogluon": 0.9346,
+    "best_system": "autosklearn",
+    "best": 0.9599
+   }
+  },
+  {
+   "id": 41145,
+   "name": "philippine",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 5832,
+   "features": 308,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 1,
+   "downloads": 6,
+   "licence": "Public",
+   "summary": "The goal of this challenge is to expose the research community to real world datasets of interest to 4Paradigm. All datasets are formatted in a uniform way, though the type of data might differ. The data are provided as preprocessed matrices, so that\u2026",
+   "url": "https://www.openml.org/d/41145",
+   "parquet_url": "https://data.openml.org/datasets/0004/41145/dataset_41145.pq",
+   "benchmark": {
+    "task": 190410,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.889,
+    "autogluon": 0.8832,
+    "best_system": "autosklearn",
+    "best": 0.9194
+   }
+  },
+  {
+   "id": 42733,
+   "name": "Click_prediction_small",
+   "version": 10,
+   "target": "click",
+   "ignore": [
+    "url_hash,query_id"
+   ],
+   "rows": 39948,
+   "features": 11,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 0,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "This is the same data as version 5 (OpenML ID = 1220) with 'id' features coded as nominal factor variables.",
+   "url": "https://www.openml.org/d/42733",
+   "parquet_url": "https://data.openml.org/datasets/0004/42733/dataset_42733.pq",
+   "benchmark": {
+    "task": 359992,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.6873,
+    "autogluon": 0.7066,
+    "best_system": "lightautoml",
+    "best": 0.7281
+   }
+  },
+  {
+   "id": 4541,
+   "name": "Diabetes130US",
+   "version": 1,
+   "target": "readmitted",
+   "ignore": [],
+   "rows": 101766,
+   "features": 49,
+   "classes": 3,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 0,
+   "downloads": 20,
+   "licence": "Public",
+   "summary": "This data has been prepared to analyze factors related to readmission as well as other outcomes pertaining to patients with diabetes.",
+   "url": "https://www.openml.org/d/4541",
+   "parquet_url": "https://data.openml.org/datasets/0000/4541/dataset_4541.pq",
+   "benchmark": {
+    "task": 211986,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 11,
+    "automl_v2": 0.8319,
+    "autogluon": 0.8374,
+    "best_system": "lightautoml",
+    "best": 0.8114
+   }
+  },
+  {
+   "id": 41158,
+   "name": "gina",
+   "version": 1,
+   "target": "class",
+   "ignore": [],
+   "rows": 3153,
+   "features": 970,
+   "classes": 2,
+   "missing": 0,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 0,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "The goal of this challenge is to expose the research community to real world datasets of interest to 4Paradigm. All datasets are formatted in a uniform way, though the type of data might differ. The data are provided as preprocessed matrices, so that\u2026",
+   "url": "https://www.openml.org/d/41158",
+   "parquet_url": "https://data.openml.org/datasets/0004/41158/dataset_41158.pq",
+   "benchmark": {
+    "task": 189922,
+    "metric": "roc_auc",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.9844,
+    "autogluon": 0.9885,
+    "best_system": "autogluon",
+    "best": 0.9885
+   }
+  },
+  {
+   "id": 42734,
+   "name": "okcupid-stem",
+   "version": 3,
+   "target": "job",
+   "ignore": [
+    "last_online"
+   ],
+   "rows": 50789,
+   "features": 19,
+   "classes": 3,
+   "missing": 154107,
+   "suites": [
+    "AutoML Benchmark"
+   ],
+   "runs": 0,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "User profile data for San Francisco OkCupid users published in [Kim, A. Y., & Escobedo-Land, A. (2015). OKCupid data for introductory statistics and data science courses. Journal of Statistics Education, 23(2).]. The curated dataset was downloaded from\u2026",
+   "url": "https://www.openml.org/d/42734",
+   "parquet_url": "https://data.openml.org/datasets/0004/42734/dataset_42734.pq",
+   "benchmark": {
+    "task": 359993,
+    "metric": "log_loss",
+    "budget_s": 300,
+    "systems": 12,
+    "automl_v2": 0.5677,
+    "autogluon": 0.5667,
+    "best_system": "catboost",
+    "best": 0.5653
+   }
+  },
+  {
+   "id": 40945,
+   "name": "Titanic",
+   "version": 1,
+   "target": "survived",
+   "ignore": [],
+   "rows": 1309,
+   "features": 13,
+   "classes": 2,
+   "missing": 3855,
+   "suites": [
+    "Classic"
+   ],
+   "runs": 0,
+   "downloads": 0,
+   "licence": "Public",
+   "summary": "The original Titanic dataset, describing the survival status of individual passengers on the Titanic. The titanic data does not contain information from the crew, but it does contain actual ages of half of the passengers. The principal source for data\u2026",
+   "url": "https://www.openml.org/d/40945",
+   "parquet_url": "https://data.openml.org/datasets/0004/40945/dataset_40945.pq"
+  }
+ ]
+}

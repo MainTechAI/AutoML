@@ -23,6 +23,7 @@ def have(mod):
 
 datas = [(str(ROOT / "automl_studio" / "static"), "automl_studio/static"),
          (str(ROOT / "automl_v2" / "portfolio.json"), "automl_v2"),
+         (str(ROOT / "automl_studio" / "catalog.json"), "automl_studio"),  # scientific datasets
          (str(ROOT / "desktop" / "icon.png"), "desktop")]  # the tray icon
 binaries = []
 hidden = collect_submodules("automl_studio") + collect_submodules("automl_v2") + collect_submodules("uvicorn") + [

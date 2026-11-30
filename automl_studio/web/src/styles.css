@@ -227,6 +227,15 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; 
   border-radius: var(--r-control); padding: 10px 12px; min-height: 44px; color: var(--ink); width: 100%; }
 textarea.input { min-height: 88px; resize: vertical; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.catalog { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-height: 640px; overflow: auto; }
+.catalog li { display: flex; gap: 14px; align-items: center; padding: 12px 4px; border-top: 1px solid var(--hairline); }
+.catalog-main { flex: 1; min-width: 0; }
+.catalog-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.catalog-title a { color: var(--ink); text-decoration: none; }
+.catalog-title a:hover { text-decoration: underline; }
+.catalog-summary { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.catalog-meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--ink-2); }
+.tag { border: 1px solid var(--hairline); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
 .chip { border: 1px solid var(--hairline); border-radius: 999px; padding: 6px 14px; background: transparent;
   cursor: pointer; min-height: 36px; color: var(--ink-2); }
 .chip[aria-pressed="true"] { background: var(--iris-soft); border-color: var(--iris); color: var(--ink); }
