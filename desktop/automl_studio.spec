@@ -16,7 +16,8 @@ def have(mod):
     try:
         __import__(mod)
         return True
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 - say why: a library that is installed but cannot load is left out
+        print(f"automl_studio.spec: leaving out {mod}: {type(e).__name__}: {e}")
         return False
 
 
@@ -26,7 +27,9 @@ datas = [(str(ROOT / "automl_studio" / "static"), "automl_studio/static"),
 binaries = []
 hidden = collect_submodules("automl_studio") + collect_submodules("automl_v2") + collect_submodules("uvicorn") + [
     "imblearn", "optuna", "httpx", "multipart"]
-for mod in ["optuna", "imblearn", "sklearn"] + [m for m in optional if have(m)]:
+bundled = [m for m in optional if have(m)]
+print("automl_studio.spec: optional libraries bundled:", ", ".join(bundled))
+for mod in ["optuna", "imblearn", "sklearn"] + bundled:
     datas += collect_data_files(mod)
     binaries += collect_dynamic_libs(mod)
     hidden.append(mod)
