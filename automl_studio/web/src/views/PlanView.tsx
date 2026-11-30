@@ -84,13 +84,14 @@ export default function PlanView({ flow, update, settings, goSettings, started }
     if (!plan) return;
     setBusy("run");
     setError(null);
-    const arms = compare && baseline
+    const comparing = compare && !flow.also.length;  // comparisons and experiments are for one target
+    const arms = comparing && baseline
       ? [{ ...plan }, { ...baseline, time_budget: plan.time_budget, metric: plan.metric, title: `${baseline.title} (preset)` }]
       : [plan];
-    const protocol = compare && rigorous ? { scheme: "repeated_cv", repeats, folds } : null;
+    const protocol = comparing && rigorous ? { scheme: "repeated_cv", repeats, folds } : null;
     try {
       const r = await api.post<{ id: string; notes: string[] }>("/api/runs",
-        { dataset_id: flow.dataset!.id, target: flow.target, fixes: flow.fixes, arms, protocol });
+        { dataset_id: flow.dataset!.id, target: flow.target, also: flow.also, fixes: flow.fixes, arms, protocol });
       update({ arms, runId: r.id });
       started(r.id);
     } catch (e) {
@@ -232,7 +233,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
             <p className="small muted">Starts with {plan.warm_start.length} suggested setting{plan.warm_start.length > 1 ? "s" : ""}: {plan.warm_start.map((w) => `${w.model} ${JSON.stringify(w.params)}`).join(", ")}</p>
           )}
           <label className="toggle">
-            <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} disabled={!others.length} />
+            <input type="checkbox" checked={compare && !flow.also.length} onChange={(e) => setCompare(e.target.checked)} disabled={!others.length || flow.also.length > 0} />
             <span>
               Compare with another plan using the same time
               <span className="small muted" style={{ display: "block" }}>Shows whether a change helps beyond chance.</span>

@@ -37,18 +37,39 @@ def run_dir(run_id: str) -> Path:
 
 
 def start(spec: dict) -> str:
-    run_id = storage.new_id("run")
-    folder = storage.home() / "runs" / run_id
-    folder.mkdir(parents=True)
-    spec = dict(spec, id=run_id, created=time.time())
-    storage.write_json(folder / "spec.json", spec)
-    storage.write_json(folder / "status.json", dict(state="queued"))
-    proc = mp.get_context("spawn").Process(target=execute, args=(str(folder), str(storage.home())), daemon=True)
+    return start_group([spec])[0]
+
+
+def start_group(specs: list[dict]) -> list[str]:
+    """Start runs that execute one after another in one process (several targets of one table: one model per
+    target, without competing for the CPU). Each run has its own folder, status and results; the specs of a
+    group list the group's run ids and targets."""
+    ids = []
+    for spec in specs:
+        run_id = storage.new_id("run")
+        (storage.home() / "runs" / run_id).mkdir(parents=True)
+        ids.append(run_id)
+    for run_id, spec in zip(ids, specs):
+        folder = storage.home() / "runs" / run_id
+        spec = dict(spec, id=run_id, created=time.time())
+        if len(ids) > 1:
+            spec.update(group=ids, group_targets=[s["target"] for s in specs])
+        storage.write_json(folder / "spec.json", spec)
+        storage.write_json(folder / "status.json", dict(state="queued"))
+    folders = [str(storage.home() / "runs" / r) for r in ids]
+    proc = mp.get_context("spawn").Process(target=execute_group, args=(folders, str(storage.home())), daemon=True)
     proc.start()
-    _PROCS[run_id] = proc
-    status = storage.read_json(folder / "status.json", {})
-    storage.write_json(folder / "status.json", dict(status, pid=proc.pid))
-    return run_id
+    for run_id in ids:
+        _PROCS[run_id] = proc
+        folder = storage.home() / "runs" / run_id
+        storage.write_json(folder / "status.json", dict(storage.read_json(folder / "status.json", {}) or {}, pid=proc.pid))
+    return ids
+
+
+def execute_group(folders: list[str], home: str) -> None:
+    for folder in folders:
+        if (storage.read_json(Path(folder) / "status.json", {}) or {}).get("state") == "queued":  # not cancelled
+            execute(folder, home)
 
 
 # ----------------------------------------------------------------------------- pause and resume
@@ -146,6 +167,14 @@ def cancel(run_id: str) -> None:
             pass
     storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
     _emit(folder, "cancelled")
+    spec = storage.read_json(folder / "spec.json", {}) or {}
+    for other in spec.get("group", []):  # the rest of the group ran in the same process
+        if other != run_id:
+            f = run_dir(other)
+            st = storage.read_json(f / "status.json", {}) or {}
+            if st.get("state") in ("queued", "running"):
+                storage.write_json(f / "status.json", dict(st, state="cancelled", finished=time.time()))
+                _emit(f, "cancelled")
 
 
 def status(run_id: str) -> dict:
@@ -154,6 +183,9 @@ def status(run_id: str) -> dict:
     proc = _PROCS.get(run_id)
     if st.get("state") == "running" and proc is not None and not proc.is_alive() and proc.exitcode not in (0, None):
         st = dict(st, state="failed", error=f"the run process stopped (exit code {proc.exitcode})")
+        storage.write_json(folder / "status.json", st)
+    elif st.get("state") == "queued" and proc is not None and not proc.is_alive():  # its group ended before it
+        st = dict(st, state="failed", error="the run never started: the process of its group stopped")
         storage.write_json(folder / "status.json", st)
     info = _pause_info(folder)
     if info:

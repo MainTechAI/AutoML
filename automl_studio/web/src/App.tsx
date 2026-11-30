@@ -17,6 +17,8 @@ export type View = "data" | "check" | "plan" | "run" | "results" | "research" | 
 export interface Flow {
   dataset: DatasetMeta | null;
   target: string | null;
+  /** More columns to predict: one model each, run one after another; the other targets are never inputs. */
+  also: string[];
   profile: Profile | null;
   fixes: Fix[];
   goal: string;
@@ -58,7 +60,7 @@ export default function App() {
 
 function Studio({ leave }: { leave: () => void }) {
   const [view, setView] = useState<View>("data");
-  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
+  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
@@ -173,9 +175,12 @@ function Studio({ leave }: { leave: () => void }) {
           {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
           {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
             started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
-          {view === "run" && flow.runId && <RunView key={flow.runId} runId={flow.runId} onTrials={setTrials} finished={() => setView("results")}
+          {view === "run" && flow.runId && <RunView key={flow.runId} runId={flow.runId} onTrials={setTrials}
+            finished={(firstOfGroup) => { if (firstOfGroup) update({ runId: firstOfGroup }); setView("results"); }}
+            next={(runId) => { update({ runId }); setTrials([]); }}
             restarted={(runId) => { update({ runId }); setTrials([]); }} again={() => setView("plan")} />}
-          {view === "results" && flow.runId && <ResultsView runId={flow.runId} again={() => setView("plan")}
+          {view === "results" && flow.runId && <ResultsView key={flow.runId} runId={flow.runId} again={() => setView("plan")}
+            openRun={(runId) => update({ runId })}
             trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
           {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
             setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
