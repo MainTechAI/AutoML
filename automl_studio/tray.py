@@ -107,7 +107,7 @@ def status_lines(connected: dict, window_open: bool, runs: list[dict], stats: di
     for r in runs:
         name = " → ".join(str(x) for x in (r.get("dataset"), r.get("target")) if x) or r["id"]
         if r.get("state") == "queued" or r.get("started") is None:
-            run_lines.append(f"{name} · starting")
+            run_lines.append(f"{name} · waiting to start")
         else:
             planned = f" of {_duration(r['budget'])}" if r.get("budget") else ""
             used = _duration(now - r["started"] - (r.get("paused") or 0.0))  # paused time does not count

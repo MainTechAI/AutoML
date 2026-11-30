@@ -31,7 +31,9 @@ function Ensemble({ a }: { a: ArmResult }) {
   );
 }
 
-export default function ResultsView({ runId, again, trainWinner }: { runId: string; again: () => void; trainWinner: (p: Plan) => void }) {
+export default function ResultsView({ runId, again, trainWinner, openRun }: {
+  runId: string; again: () => void; trainWinner: (p: Plan) => void; openRun: (runId: string) => void;
+}) {
   const [info, setInfo] = useState<RunInfo | null>(null);
   const [arm, setArm] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,13 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
 
   if (error) return <ErrorNote message={error} />;
   if (!info) return <p className="muted">Loading results…</p>;
-  if (!info.result) return <><Head title="No results yet" /><p className="muted">The run is {info.status.state}.</p><ErrorNote message={info.status.error ?? null} /></>;
+  const group = info.spec.group && info.spec.group_targets ? (
+    <div className="chips" role="group" aria-label="Results for">
+      {info.spec.group.map((id, i) => <button key={id} className="chip" aria-pressed={id === runId} onClick={() => id !== runId && openRun(id)}>
+        {info.spec.group_targets![i]}</button>)}
+    </div>
+  ) : null;
+  if (!info.result) return <>{group}<Head title="No results yet" /><p className="muted">The run for “{info.spec.target}” is {info.status.state}.</p><ErrorNote message={info.status.error ?? null} /></>;
   if ((info.result as ExperimentResult).kind === "experiment")
     return <ExperimentView res={info.result as ExperimentResult} trainWinner={trainWinner} />;
   const res = info.result as RunResult;
@@ -55,7 +63,8 @@ export default function ResultsView({ runId, again, trainWinner }: { runId: stri
 
   return (
     <>
-      <Head title={`Test ${METRIC_NAMES[m] ?? m}: ${fmtMetric(m, a.metrics[m])}`}>
+      {group}
+      <Head title={`${group ? `“${info.spec.target}”: t` : "T"}est ${METRIC_NAMES[m] ?? m}: ${fmtMetric(m, a.metrics[m])}`}>
         Measured once on {res.n_test.toLocaleString()} rows the model never saw.{" "}
         {a.ci[0] != null && a.ci[1] != null
           ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>

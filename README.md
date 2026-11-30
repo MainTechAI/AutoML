@@ -84,7 +84,7 @@ The app is five steps, plus Research and Settings:
 
 | Step | What happens |
 |---|---|
-| **1 Data** | A file or a connector becomes a table; you pick the column to predict. |
+| **1 Data** | A file or a connector becomes a table; you pick the column to predict, or several: each gets its own model, trained one after another, and the other columns to predict are never used as its inputs. |
 | **2 Check** | Automatic data checks, each explained, with one-click fixes. |
 | **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. |
 | **4 Run** | A live search; every trial is plotted as it finishes. |

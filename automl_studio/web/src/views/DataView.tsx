@@ -67,7 +67,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
       const meta = await api.get<DatasetMeta>(`/api/datasets/${id}`);
       memory.set("dataset", id);
       memory.set("target", null);
-      update({ dataset: meta, target: null, profile: null, fixes: [], arms: [] });
+      update({ dataset: meta, target: null, also: [], profile: null, fixes: [], arms: [] });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -75,7 +75,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
 
   function chooseTarget(t: string) {
     memory.set("target", t);
-    update({ target: t, profile: null, fixes: [], arms: [] });
+    update({ target: t, also: flow.also.filter((x) => x !== t), profile: null, fixes: [], arms: [] });
   }
 
   return (
@@ -172,10 +172,31 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
               </select>
             </label>
           </div>
+          {flow.target && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <span className="small muted">Also predict</span>
+                {flow.also.map((t) => (
+                  <span key={t} className="chip editable">{t}
+                    <button aria-label={`Stop predicting ${t}`} onClick={() => update({ also: flow.also.filter((x) => x !== t), arms: [] })}>×</button>
+                  </span>
+                ))}
+                {flow.also.length < 9 && (
+                  <select className="input" style={{ width: "auto" }} value="" aria-label="Also predict another column"
+                    onChange={(e) => e.target.value && update({ also: [...flow.also, e.target.value], arms: [] })}>
+                    <option value="">{flow.also.length ? "Add another column…" : "Another column (optional)…"}</option>
+                    {ds.columns.filter((c) => c !== flow.target && !flow.also.includes(c)).map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                )}
+              </div>
+              {flow.also.length > 0 && <p className="small muted">Each column gets its own model, trained one after another. While one is predicted,
+                the other columns to predict are left out of its inputs, because they are usually unknown when you predict.</p>}
+            </div>
+          )}
           <div className="tablewrap" tabIndex={0} aria-label="First rows of the table">
             <table className="data">
               <thead>
-                <tr>{ds.columns.map((c) => <th key={c} className={c === flow.target ? "target" : ""} scope="col">{c}</th>)}</tr>
+                <tr>{ds.columns.map((c) => <th key={c} className={c === flow.target || flow.also.includes(c) ? "target" : ""} scope="col">{c}</th>)}</tr>
               </thead>
               <tbody>
                 {(ds.preview ?? []).slice(0, 30).map((row, i) => (

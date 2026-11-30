@@ -466,6 +466,7 @@ class RunIn(BaseModel):
     test_size: float = 0.2
     seed: int = 0
     protocol: dict | None = None
+    also: list[str] = []          # more columns to predict: one model each, the other targets never as inputs
 
 
 @app.post("/api/runs")
@@ -473,6 +474,16 @@ def create_run(body: RunIn):
     meta = storage.dataset_meta(body.dataset_id)
     if body.target not in meta["columns"]:
         raise HTTPException(400, f"no column named {body.target!r}")
+    also = [t for t in dict.fromkeys(body.also) if t != body.target]
+    for t in also:
+        if t not in meta["columns"]:
+            raise HTTPException(400, f"no column named {t!r}")
+        if ((_profile(body.dataset_id, t).get("target") or {}).get("task")) == "regression":
+            raise HTTPException(400, f"“{t}” is a continuous number; choose columns with categories.")
+    if also and body.protocol:
+        raise HTTPException(400, "An experiment compares plans for one target; predict one column at a time.")
+    if len(also) > 9:
+        raise HTTPException(400, "Predict at most 10 columns in one go.")
     if not 1 <= len(body.arms) <= 4:
         raise HTTPException(400, "a run compares 1 to 4 plans")
     prof = _profile(body.dataset_id, body.target)
@@ -499,10 +510,15 @@ def create_run(body: RunIn):
                         folds=int(min(max(body.protocol.get("folds", 5), 2), 10)))
         metric = arms[0]["metric"]
         arms = [dict(a, metric=metric) for a in arms]  # one metric for a fair comparison
-    run_id = runner.start(dict(dataset_id=body.dataset_id, dataset_name=meta["name"], target=body.target, arms=arms,
-                               fixes=body.fixes, test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed,
-                               protocol=protocol))
-    return dict(id=run_id, notes=notes)
+    base = dict(dataset_id=body.dataset_id, dataset_name=meta["name"], arms=arms,
+                test_size=min(max(body.test_size, 0.1), 0.4), seed=body.seed, protocol=protocol)
+    targets = [body.target] + also
+    ids = runner.start_group([dict(base, target=t, fixes=list(body.fixes) + [  # the other targets are not inputs
+        dict(action="drop_column", column=o) for o in targets if o != t]) for t in targets])
+    if also:
+        notes.append(f"{len(targets)} targets, one model each, trained one after another. "
+                     "While predicting one, the other targets are left out of the inputs.")
+    return dict(id=ids[0], group=ids, notes=notes)
 
 
 @app.get("/api/runs")
@@ -568,7 +584,9 @@ def restart_run(run_id: str):
     if runner.status(run_id).get("state") in ("queued", "running", "paused"):
         raise HTTPException(409, "The search is still going.")
     keep = ("dataset_id", "dataset_name", "target", "arms", "fixes", "test_size", "seed", "protocol")
-    return dict(id=runner.start({k: spec[k] for k in keep if k in spec}))
+    specs = [storage.read_json(runner.run_dir(r) / "spec.json") for r in spec.get("group", [run_id])]  # a group: all of it
+    ids = runner.start_group([{k: s[k] for k in keep if k in s} for s in specs])
+    return dict(id=ids[0], group=ids)
 
 
 @app.get("/api/runs/{run_id}/model/{arm}")

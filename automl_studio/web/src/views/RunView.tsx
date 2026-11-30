@@ -4,8 +4,12 @@ import { TrialChart } from "../components/charts";
 import { Button, ErrorNote, fmtMetric, fmtSeconds, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { RunInfo, TrialEvent } from "../types";
 
-export default function RunView({ runId, onTrials, finished, restarted, again }: {
-  runId: string; onTrials: (t: TrialEvent[]) => void; finished: () => void;
+export default function RunView({ runId, onTrials, finished, next, restarted, again }: {
+  runId: string; onTrials: (t: TrialEvent[]) => void;
+  /** All done; for a group of runs (several targets), the first one's id, whose results open first. */
+  finished: (firstOfGroup?: string) => void;
+  /** A group: the next target's run, once this one is done. */
+  next: (runId: string) => void;
   restarted: (runId: string) => void; again: () => void;
 }) {
   const [info, setInfo] = useState<RunInfo | null>(null);
@@ -22,8 +26,8 @@ export default function RunView({ runId, onTrials, finished, restarted, again }:
   const pausedAtArmStart = useRef(0);     // pausedTotal when the current plan started
   const [pausedSince, setPausedSince] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const cb = useRef({ onTrials, finished });
-  cb.current = { onTrials, finished };
+  const cb = useRef({ onTrials, finished, next, info: null as RunInfo | null });
+  cb.current = { onTrials, finished, next, info };
 
   useEffect(() => {
     api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setState(r.status.state); }).catch((e) => setError(e.message));
@@ -62,7 +66,12 @@ export default function RunView({ runId, onTrials, finished, restarted, again }:
       }
     }, (status) => {
       setState(status.state);
-      if (status.state === "done") cb.current.finished();
+      if (status.state === "done") {
+        const group = cb.current.info?.spec.group;  // several targets: move on to the next one, then show the results
+        const i = group ? group.indexOf(runId) : -1;
+        if (group && i >= 0 && i < group.length - 1) cb.current.next(group[i + 1]);
+        else cb.current.finished(group?.[0]);
+      }
       if (status.state === "failed") setError(status.error ?? "The run failed.");
     });
     const tick = setInterval(() => setNow(Date.now() / 1000), 1000);
@@ -87,6 +96,7 @@ export default function RunView({ runId, onTrials, finished, restarted, again }:
   return (
     <>
       <Head title={state === "cancelled" ? "Search stopped" : state === "failed" ? "The search failed" : state === "paused" ? "Search paused" : "Searching"}>
+        {info?.spec.group ? `Target ${info.spec.group.indexOf(runId) + 1} of ${info.spec.group.length}: “${info.spec.target}”. ` : ""}
         {split ? `Split ${split.i + 1} of ${split.n}. ` : ""}
         {info && info.spec.arms.length > 1 ? `Plan ${arm + 1} of ${info.spec.arms.length}: ${plan?.title}. ` : ""}
         Every point is one model tried on data it did not train on.
@@ -132,7 +142,7 @@ export default function RunView({ runId, onTrials, finished, restarted, again }:
           <Button kind="primary" busy={busy} onClick={() => act("restart", (r) => restarted(r.id))}>Start again</Button>
           <Button onClick={again}>Change the plan</Button>
         </>}
-        {state === "done" && <Button kind="primary" onClick={finished}>See the results</Button>}
+        {state === "done" && <Button kind="primary" onClick={() => finished(info?.spec.group?.[0])}>See the results</Button>}
       </div>
     </>
   );

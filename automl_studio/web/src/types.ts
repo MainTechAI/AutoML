@@ -178,7 +178,8 @@ export interface RunResult {
 }
 
 export interface RunInfo {
-  spec: { id: string; dataset_name: string; target: string; arms: Plan[]; fixes: Fix[]; test_size: number };
+  spec: { id: string; dataset_id: string; dataset_name: string; target: string; arms: Plan[]; fixes: Fix[]; test_size: number;
+    group?: string[]; group_targets?: string[] };
   status: { state: "queued" | "running" | "done" | "failed" | "cancelled"; error?: string; started?: number };
   result: RunResult | ExperimentResult | null;
 }

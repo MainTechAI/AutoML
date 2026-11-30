@@ -22,6 +22,16 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [categorise, setCategorise] = useState<string | null>(null);
+  const [extra, setExtra] = useState<Record<string, Profile>>({});
+  useEffect(() => {  // checks for the other columns to predict
+    if (!flow.dataset) return;
+    for (const t of flow.also) {
+      if (extra[t]) continue;
+      api.get<Profile>(`/api/datasets/${flow.dataset.id}/profile?target=${encodeURIComponent(t)}`)
+        .then((p) => setExtra((old) => ({ ...old, [t]: p }))).catch((e) => setError((e as Error).message));
+    }
+  }, [flow.dataset, flow.also, extra]);
+  const extraBlocking = flow.also.some((t) => extra[t]?.target?.task === "regression");
   const prof = flow.profile;
   const catFix = (column: string) => flow.fixes.find((f) => f.action === "text_categories" && f.column === column);
   const useCategories = (column: string, model_id: string) => {
@@ -115,6 +125,41 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
         </ul>
       </section>
 
+      {flow.also.length > 0 && (
+        <section className="stack" aria-label="The other columns to predict">
+          <h2>Also predicting {flow.also.map((t) => `“${t}”`).join(", ")}</h2>
+          <p className="muted small">Each gets its own model; while one is predicted, the other columns to predict are left out of its inputs.
+            The fixes you choose apply to every model.</p>
+          {flow.also.map((t) => {
+            const p = extra[t];
+            if (!p) return <p key={t} className="muted small">Checking “{t}”…</p>;
+            const shown = p.checks.filter((c) => c.severity !== "info" && !(c.fix?.action === "drop_column" && (c.fix.column === flow.target || flow.also.includes(c.fix.column))));
+            return (
+              <div key={t} className="stack" style={{ gap: 6 }}>
+                <h3>“{t}”: {p.target?.task === "regression" ? "a continuous number, which can't be predicted here; remove it on the Data step"
+                  : `${p.target?.n_classes} possible outcomes, ${shown.length ? `${shown.length} thing${shown.length > 1 ? "s" : ""} to check` : "nothing else to check"}`}</h3>
+                {shown.length > 0 && (
+                  <ul className="checks">
+                    {shown.map((c: Check, i) => (
+                      <li key={i} className="check">
+                        <SeverityBadge severity={c.severity} />
+                        <div className="stack" style={{ gap: 4 }}><h3>{c.title}</h3><p>{c.detail}</p></div>
+                        {c.fix ? (
+                          <label className="toggle">
+                            <input type="checkbox" checked={flow.fixes.some((f) => sameFix(f, c.fix!))} onChange={() => toggle(c.fix!)} />
+                            <span className="small">{FIX_LABEL[c.fix.action]}</span>
+                          </label>
+                        ) : <span />}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {categorise && flow.dataset && (
         <TextCategories datasetId={flow.dataset.id} column={categorise} settings={settings}
           onUse={(id) => useCategories(categorise, id)} onClose={() => setCategorise(null)} />
@@ -166,7 +211,7 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
 
       <ErrorNote message={error} />
       <div className="row">
-        <Button kind="primary" onClick={next} disabled={blocking || tgt.task === "regression"}>Choose a plan</Button>
+        <Button kind="primary" onClick={next} disabled={blocking || tgt.task === "regression" || extraBlocking}>Choose a plan</Button>
         {flow.fixes.length > 0 && <span className="muted small">{flow.fixes.length} fix{flow.fixes.length > 1 ? "es" : ""} will be applied before training.</span>}
       </div>
     </>

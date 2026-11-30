@@ -37,7 +37,7 @@ def test_status_lines_runs_connections_and_gpu():
     lines = tray.status_lines({"local": True, "online": True}, True, runs, dict(STATS, gpus=gpus), now)
     assert lines["status"] == "Connected: app window and online interface"
     assert lines["runs_title"] == "Runs in progress: 2"
-    assert lines["runs"] == ["churn.csv → churned · 3:12 of 10:00", "run_b · starting"]
+    assert lines["runs"] == ["churn.csv → churned · 3:12 of 10:00", "run_b · waiting to start"]
     assert lines["gpus"] == ["GPU 7% · 1.2 of 12.0 GB · NVIDIA RTX 4070"]
     assert "2 runs" in lines["tooltip"] and "GPU 7%" in lines["tooltip"] and len(lines["tooltip"]) <= 120
     browser = tray.status_lines({"local": True}, False, [], STATS, now)
