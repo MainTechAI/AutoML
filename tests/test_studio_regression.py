@@ -99,6 +99,9 @@ def test_a_regression_run_end_to_end():
     assert a["fit"]["errors"]["median"] <= a["fit"]["errors"]["p90"] <= a["fit"]["errors"]["max"]
     assert all(r_["score"] > 0 for r_ in a["leaderboard"])  # RMSE shown positive
     assert a["importance"] and a["importance"][0]["feature"] in ("size", "area")
+    base = {b["id"]: b for b in a["baselines"]}
+    assert set(base) == {"random", "mean", "median", "linear", "tree"}
+    assert base["mean"]["better"] and base["random"]["better"] and base["mean"]["score"] > a["metrics"]["rmse"]
     c = res["comparisons"][0]
     assert c["better"] in (True, False, None) and c["ci"] is not None
     script = client.get(f"/api/runs/{r.json()['id']}/script/0", headers=h).text

@@ -4,7 +4,7 @@ import { systemName } from "../components/CatalogPicker";
 import { ArmCompare, BarList, Confusion, PredictedActual } from "../components/charts";
 import { family, Swatch } from "../components/families";
 import { Button, ErrorNote, fmtBytes, fmtMetric, fmtNumber, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
-import type { ArmResult, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
+import type { ArmResult, Baseline, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
 
 function verdict(r: RunResult, metric: string): string {
@@ -15,6 +15,55 @@ function verdict(r: RunResult, metric: string): string {
   if (!c.significant)
     return `“${a}” and “${b}” differ by ${d} ${METRIC_NAMES[metric]}, which is within what chance alone produces on this test set (p = ${c.p_holm.toFixed(2)}). Treat them as equally good.`;
   return `“${c.better ? a : b}” is better by ${d} ${METRIC_NAMES[metric]} (p = ${c.p_holm.toFixed(3)} after correction), a difference unlikely to be chance.`;
+}
+
+const GUESSES = new Set(["random", "majority", "mean", "median"]);
+
+/** One sentence on what the baselines say: is the model better than guessing, and than a simple model? */
+function baselineVerdict(rows: Baseline[], metric: string): { tone: "good" | "warn" | "info"; text: string } {
+  const name = METRIC_NAMES[metric] ?? metric;
+  const guesses = rows.filter((r) => GUESSES.has(r.id));
+  const simple = rows.filter((r) => !GUESSES.has(r.id));
+  const notBeaten = guesses.find((r) => !r.better);
+  if (notBeaten)
+    return { tone: "warn", text: `The model is not clearly better than “${notBeaten.name.toLowerCase()}” on ${name}. It may have learned little from these columns: check the target, the data checks and whether the useful columns are there.` };
+  const beats = simple.find((r) => r.worse);
+  if (beats)
+    return { tone: "warn", text: `A ${beats.name.toLowerCase()} does better than the searched model on ${name}. Consider it: it is smaller, faster and easier to explain. More search time or the Experiment comparison can tell whether the gap is real.` };
+  const tie = simple.find((r) => !r.better);
+  if (tie)
+    return { tone: "info", text: `Clearly better than guessing, but about as good as a ${tie.name.toLowerCase()} on ${name}. A simple model may be enough here, and it is easier to explain.` };
+  return { tone: "good", text: `Clearly better than guessing and than the simple models on ${name}: the search found structure they miss.` };
+}
+
+function Baselines({ a, m }: { a: ArmResult; m: string }) {
+  const rows = a.baselines ?? [];
+  if (!rows.length) return null;
+  const v = baselineVerdict(rows, m);
+  const lower = LOWER_IS_BETTER.has(m);
+  return (
+    <section className="panel stack" aria-label="Compared with simple baselines">
+      <h2>Better than guessing?</h2>
+      <div className={`notice ${v.tone === "warn" ? "" : "info"} small`}><span>{v.text}</span></div>
+      <div className="tablewrap"><table className="data">
+        <thead><tr><th scope="col">Compared with</th><th scope="col" className="n">Test {METRIC_NAMES[m] ?? m}</th>
+          <th scope="col" className="n">The model is better by</th><th scope="col">95% interval</th></tr></thead>
+        <tbody>
+          <tr><td><strong>This model</strong></td><td className="n"><strong>{fmtMetric(m, a.metrics[m])}</strong></td><td /><td /></tr>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className="wrap">{r.name}<span className="small muted" style={{ display: "block" }}>{r.about}</span></td>
+              <td className="n">{fmtMetric(m, r.score)}</td>
+              <td className="n">{r.gain >= 0 ? "" : "−"}{fmtMetric(m, Math.abs(r.gain))}</td>
+              <td className="small">{r.ci ? `${fmtMetric(m, r.ci[0])} to ${fmtMetric(m, r.ci[1])}` : "—"}
+                {" "}<span className={r.better ? "" : "muted"}>{r.better ? "· clearly better" : r.worse ? "· clearly worse" : "· not clearly different"}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      <p className="muted small">All scored on the same test rows; the simple models were fitted on the same training rows. “Better by” is positive when the model wins{lower ? " (a smaller error)" : ""}; the interval comes from 1,000 paired bootstrap resamples of the test rows.</p>
+    </section>
+  );
 }
 
 function Ensemble({ a }: { a: ArmResult }) {
@@ -138,6 +187,8 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
           {demoNote && <p className="small muted" role="status">The demo is a recording, so it has no model file to download. Install AutoML Studio to train on your own data and download the model.</p>}
         </section>
       </div>
+      <Baselines a={a} m={m} />
+
       {script && (
         <section className="panel stack">
           <h3>Predict new rows with Python</h3>

@@ -6,7 +6,9 @@ Protocol for every run:
   internal cross-validation) only sees the training rows;
 * each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
-  first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons.
+  first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons;
+* every arm is also compared with simple baselines on the same test rows (random guessing, always the same answer,
+  a simple linear model and a small tree; automl_v2.baselines), so its score has a reference point.
 
 Experiments (``protocol: {"scheme": "repeated_cv", "repeats": R, "folds": K}``) replace the single test split by
 R x K stratified cross-validation: every arm is searched and scored on each split, and arms are compared with the
@@ -627,6 +629,12 @@ def execute(folder: str, home: str) -> None:
               classes=[] if regression else [str(c) for c in enc.classes_])
         rng = np.random.default_rng(seed)
         clock = run_clock(folder)
+        try:  # the reference points every arm is compared with, fitted on the same training rows
+            from automl_v2.baselines import baseline_predictions
+            baselines = baseline_predictions(Xtr, ytr.to_numpy(dtype=float) if regression else enc.transform(ytr), Xte,
+                                             task, None if regression else [str(c) for c in enc.classes_], seed)
+        except Exception:  # noqa: BLE001 - results without baselines are still results
+            baselines = []
         arms_out = []
         for i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=i, title=plan.get("title"), time_budget=plan["time_budget"])
@@ -662,6 +670,11 @@ def execute(folder: str, home: str) -> None:
                        high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
                        category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
                        model_file=model_path.name, _proba=proba, _thr=clf.threshold_)
+            try:
+                from automl_v2.baselines import compare as compare_baselines
+                arm["baselines"] = compare_baselines(proba, yte_enc, baselines, plan["metric"], clf.threshold_, seed)
+            except Exception:  # noqa: BLE001
+                arm["baselines"] = []
             arms_out.append(arm)
             _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),
                   n_trials=arm["n_trials"])

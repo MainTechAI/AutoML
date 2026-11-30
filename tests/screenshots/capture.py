@@ -107,6 +107,7 @@ def local_walk(p, url: str, shots: Shots) -> None:
     heading(page, "Searching")
 
     heading(page, "Test ", timeout=240_000)  # a finished search opens its results
+    expect(page.get_by_role("heading", name="Better than guessing?")).to_be_visible()
     shots.take(page, "results")
     results_url = page.url
 
