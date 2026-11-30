@@ -1,0 +1,94 @@
+[build-system]
+requires = ["hatchling>=1.25", "hatch-fancy-pypi-readme>=24.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "automl-studio"
+dynamic = ["version", "readme"]
+description = "AutoML you can trust: a leak-free AutoML library (automl_v2) and a no-code local web app (AutoML Studio) with data checks, honest test results and rigorous experiments."
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "MainTechAI" }]
+keywords = ["automl", "machine-learning", "classification", "hyperparameter-optimization", "optuna", "no-code"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# automl_v2, the library (requirements-v2.txt without pytest)
+dependencies = [
+    "catboost>=1.2.7",
+    "imbalanced-learn>=0.13",
+    "joblib>=1.4",
+    "lightgbm>=4.5",
+    "numpy>=2.0",
+    "optuna>=5.1",
+    "pandas>=2.2",
+    "scikit-learn>=1.6",
+    "threadpoolctl>=3.5",
+    "xgboost>=2.1",
+]
+
+[project.optional-dependencies]
+# AutoML Studio, the web app (requirements-studio.txt)
+studio = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "psutil>=5.9",
+    "pydantic>=2.7",
+    "pyarrow>=16",
+    "openpyxl>=3.1",
+    "sqlalchemy>=2.0",
+    "fastembed>=0.9",
+    "anthropic>=2.14",
+    "openai>=1.50",
+    "google-genai>=1.0",
+]
+# the native window and the tray icon (python -m automl_studio --desktop)
+desktop = ["automl-studio[studio]", "pywebview>=5.3", "pystray>=0.19", "pillow>=10"]
+
+[project.scripts]
+automl-studio = "automl_studio.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/MainTechAI/AutoML"
+Documentation = "https://github.com/MainTechAI/AutoML#readme"
+"Online interface" = "https://automl-lab.vercel.app"
+Issues = "https://github.com/MainTechAI/AutoML/issues"
+Changelog = "https://github.com/MainTechAI/AutoML/releases"
+
+# The README with its relative links and images made absolute, so they work on pypi.org
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src|href)="(?!https?://|#|mailto:)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/MainTechAI/AutoML/master/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/MainTechAI/AutoML/blob/master/\1)'
+
+[tool.hatch.version]
+path = "automl_studio/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["automl_v2", "automl_studio"]
+# the built web UI ships; its sources, node_modules and the hosted build do not
+exclude = ["automl_studio/web"]
+
+[tool.hatch.build.targets.sdist]
+include = ["automl_v2", "automl_studio", "README.md", "LICENSE", "pyproject.toml", "requirements-*.txt"]
+exclude = ["automl_studio/web/node_modules", "automl_studio/web/dist-hosted", "**/__pycache__"]

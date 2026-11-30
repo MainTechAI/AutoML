@@ -48,14 +48,21 @@
 
 Download *AutoML Studio* for Windows, macOS or Linux from the [latest release](https://github.com/MainTechAI/AutoML/releases/latest), unzip it and start it. It opens in its own window (Windows and macOS; on Linux in your browser), and everything stays on your computer. A tray icon shows the connection, the runs in progress and CPU, RAM and GPU use, and quits the app. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on macOS right-click the app and choose *Open*. See [desktop/README.md](desktop/README.md).
 
-From a clone, the same window: `pip install pywebview` and `python -m automl_studio --desktop`.
+**From PyPI**
 
-**Web app in your browser**
+```bash
+pip install "automl-studio[studio]"     # the library and the web app
+automl-studio                           # opens http://127.0.0.1:8765/ in your browser
+pip install "automl-studio[desktop]"    # the same, in its own window with a tray icon: automl-studio --desktop
+pip install automl-studio               # only the Python library (automl_v2)
+```
+
+**From a clone**
 
 ```bash
 git clone https://github.com/MainTechAI/AutoML.git && cd AutoML
 pip install -r requirements-v2.txt -r requirements-studio.txt
-python -m automl_studio            # opens http://127.0.0.1:8765/
+python -m automl_studio            # opens http://127.0.0.1:8765/; --desktop for the window (pip install pywebview pystray)
 ```
 
 **Python API**
