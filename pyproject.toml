@@ -10,7 +10,7 @@ license = "GPL-3.0-only"
 license-files = ["LICENSE", "LICENSES/*.txt"]  # LICENSES: what the built web UI bundles
 requires-python = ">=3.11"
 authors = [{ name = "MainTechAI" }]
-keywords = ["automl", "machine-learning", "classification", "regression", "hyperparameter-optimization", "optuna", "no-code"]
+keywords = ["automl", "machine-learning", "classification", "regression", "hyperparameter-optimization", "optuna", "no-code", "pytorch", "deep-learning", "tabular"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
@@ -55,6 +55,9 @@ studio = [
 ]
 # the native window and the tray icon (python -m automl_studio --desktop)
 desktop = ["automl-studio[studio]", "pywebview>=5.3", "pystray>=0.19", "pillow>=10"]
+# neural networks in PyTorch (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN); for an NVIDIA GPU install the CUDA
+# build of PyTorch from pytorch.org first. Not in the desktop apps (too large).
+torch = ["torch>=2.2"]
 
 [project.scripts]
 automl-studio = "automl_studio.__main__:main"

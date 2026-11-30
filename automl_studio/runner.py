@@ -708,7 +708,8 @@ def predict_script(run_id: str, arm: int = 0) -> str:
     return f'''"""Predict with the model from AutoML Studio run {run_id}.
 
 Needs: pip install automl-studio (the automl_v2 library and the model libraries; add fastembed if the plan used
-text embeddings). AI text categories, if used, are inside the model file: no LLM is called.
+text embeddings, and torch if it used the PyTorch networks: pip install "automl-studio[torch]"). AI text
+categories, if used, are inside the model file: no LLM is called.
 """
 import json
 

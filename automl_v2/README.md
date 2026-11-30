@@ -16,6 +16,15 @@ clf.leaderboard_                                                  # every trial 
 clf.save("model.joblib")                                          # predictor only; joblib.load() it anywhere
 ```
 
+Neural networks in PyTorch are opt-in families (`pip install "automl-studio[torch]"`; an NVIDIA or Apple GPU is
+used automatically):
+
+```python
+clf = AutoMLClassifier(time_budget=600, models=["lightgbm", "torch_mlp", "resnet", "ft_transformer"])
+# also "lstm", "gru" and "cnn1d", which read the columns as a sequence; or use automl_v2.neural directly:
+from automl_v2.neural import TorchClassifier, TorchRegressor   # scikit-learn estimators, arch="mlp" | "resnet" | ...
+```
+
 For a numeric target, `AutoMLRegressor` runs the same search with regression models:
 
 ```python

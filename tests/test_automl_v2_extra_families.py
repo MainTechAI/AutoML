@@ -6,7 +6,7 @@ import pytest
 from automl_v2 import AutoMLClassifier
 from automl_v2.spaces import default_registry
 
-EXTRA = [k for k, v in default_registry().items() if not v.default]
+EXTRA = [k for k, v in default_registry().items() if not v.default and v.requires is None]  # the networks: test_neural.py
 
 
 def _data(n=240, classes=2, seed=0):

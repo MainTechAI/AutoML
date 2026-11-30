@@ -25,3 +25,19 @@ jobs:
       - run: python -m pip install -r requirements-ci.txt
       - run: python -m pip list
       - run: python -m pytest -q tests
+
+  # The PyTorch networks (automl_v2.neural) with the CPU build of PyTorch: the main jobs don't install it, so there
+  # tests/test_neural.py only checks that the families are listed as unavailable.
+  neural:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pytest -q tests/test_neural.py tests/test_model_guide.py

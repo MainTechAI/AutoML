@@ -55,8 +55,11 @@ Download *AutoML Studio* for Windows, macOS or Linux from the [latest release](h
 pip install "automl-studio[studio]"     # the library and the web app
 automl-studio                           # opens http://127.0.0.1:8765/ in your browser
 pip install "automl-studio[desktop]"    # the same, in its own window with a tray icon: automl-studio --desktop
+pip install "automl-studio[torch]"      # adds the PyTorch neural networks (CPU, or GPU: see below)
 pip install automl-studio               # only the Python library (automl_v2)
 ```
+
+For the neural networks on an NVIDIA GPU, install the CUDA build of PyTorch from [pytorch.org](https://pytorch.org/get-started/locally/) first (for example `pip install torch --index-url https://download.pytorch.org/whl/cu128`). The GPU is then used automatically, as is Apple's GPU on M-series Macs. The desktop apps don't include PyTorch, because it would more than double their size.
 
 **From a clone**
 
@@ -166,6 +169,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 - **Guide (a small wiki):** in the app (Guide in the sidebar) and in [docs/wiki](docs/wiki/README.md).
   - **Model families** ([docs/models.md](docs/models.md)): every family explained: how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric.
   - **Meta-learning for AutoML** ([docs/wiki/meta-learning.md](docs/wiki/meta-learning.md)): warm starts, portfolios, transfer for Bayesian optimisation, learned optimisers, LLMs and tabular foundation models, with 93 cited papers and what this project measured.
+- **Neural networks in PyTorch, on CPU or GPU** (opt-in, with `automl-studio[torch]`): an MLP, the ResNet and FT-Transformer baselines for tables (Gorishniy et al. 2021), and LSTM, GRU and 1-D CNN networks that read the columns as a sequence (offered for comparison and ordered columns, since a table's column order is arbitrary). They are tuned like any family (width, depth, dropout, learning rate, weight decay, batch size) and trained with early stopping. Inputs are clipped at 5 standard deviations, so an outlier can't throw a prediction far off. They run on an NVIDIA (CUDA) or Apple (MPS) GPU when present; GPU work is queued, so parallel trials share it safely; and saved models load on any machine with PyTorch, GPU or not.
 - **Regression families:** the same boosting, forest, SVM, kNN and MLP families as regressors, with ridge regression in place of logistic regression; opt-in: lasso, elastic net, Huber (robust to outliers), decision tree, AdaBoost, bagged trees, Gaussian process, SGD, linear SVR and a mean baseline.
 
 ### 4. Search: the `automl_v2` core
@@ -338,7 +342,8 @@ flowchart LR
 | Meta-learning: literature review and a state-of-the-art approach | 🚧 in progress | |
 | Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems done; GPU runs next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
 | Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
-| pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | 🗺️ planned next | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
+| pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | ✅ on [PyPI](https://pypi.org/project/automl-studio/); conda-forge in review | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
+| Neural networks in PyTorch (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) on CPU or GPU | ✅ opt-in, not yet benchmarked | |
 | Time-aware and grouped validation splits (dates, repeated customer IDs) | 🗺️ planned | [#95](https://github.com/MainTechAI/AutoML/issues/95) |
 | Text columns, AI categories with review, high-cardinality encodings | ✅ shipped; 🗺️ native categoricals in GBDTs | [#96](https://github.com/MainTechAI/AutoML/issues/96) |
 | Misuse guardrails for local models, EU AI Act support | 🗺️ planned | [#98](https://github.com/MainTechAI/AutoML/issues/98) |

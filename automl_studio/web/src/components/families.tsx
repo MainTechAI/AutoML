@@ -4,7 +4,7 @@
 // ▲ linear / kernel / neighbours, ◆ neural network and stackers. Every family is a unique colour + shape,
 // and the legend and tooltips name it, so identity never rests on colour alone.
 
-export type Shape = "circle" | "square" | "triangle" | "diamond" | "plus" | "star" | "hexagon" | "cross";
+export type Shape = "circle" | "square" | "triangle" | "diamond" | "plus" | "star" | "hexagon" | "cross" | "pentagon" | "chevron";
 
 export const FAMILIES: Record<string, { label: string; shape: Shape; color: string }> = {
   lightgbm: { label: "LightGBM", shape: "circle", color: "var(--fam-blue)" },
@@ -38,6 +38,13 @@ export const FAMILIES: Record<string, { label: string; shape: Shape; color: stri
   huber: { label: "Huber", shape: "star", color: "var(--fam-violet)" },
   linear_svr: { label: "Linear SVR", shape: "hexagon", color: "var(--fam-violet)" },
   stack_ridge: { label: "Stack (ridge)", shape: "diamond", color: "var(--fam-magenta)" },
+  // neural networks in PyTorch (opt-in): two more shapes, each with a validated colour triple
+  torch_mlp: { label: "MLP (PyTorch)", shape: "pentagon", color: "var(--fam-blue)" },
+  resnet: { label: "ResNet", shape: "pentagon", color: "var(--fam-orange)" },
+  ft_transformer: { label: "FT-Transformer", shape: "pentagon", color: "var(--fam-aqua)" },
+  lstm: { label: "LSTM", shape: "chevron", color: "var(--fam-yellow)" },
+  gru: { label: "GRU", shape: "chevron", color: "var(--fam-magenta)" },
+  cnn1d: { label: "1-D CNN", shape: "chevron", color: "var(--fam-violet)" },
 };
 
 const ORDER = Object.keys(FAMILIES);
@@ -77,6 +84,14 @@ export function Marker({ model, x, y, r = 5, hollow = false, opacity = 1 }: {
       ? Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.6 : r * 1.35; return [x + rr * Math.cos(a), y + rr * Math.sin(a)]; })
       : Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3, rr = r * 1.1; return [x + rr * Math.cos(a), y + rr * Math.sin(a)]; });
     return <path d={`M${pts.map((p) => p.map((v) => v.toFixed(2)).join(",")).join(" L")} Z`} strokeLinejoin="round" {...common} />;
+  }
+  if (f.shape === "pentagon") {
+    const pts = Array.from({ length: 5 }, (_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5, rr = r * 1.15; return [x + rr * Math.cos(a), y + rr * Math.sin(a)]; });
+    return <path d={`M${pts.map((p) => p.map((v) => v.toFixed(2)).join(",")).join(" L")} Z`} strokeLinejoin="round" {...common} />;
+  }
+  if (f.shape === "chevron") {  // a downward arrowhead: unlike the triangle, it points down and has a notch
+    const s = r * 1.2;
+    return <path d={`M${x - s},${y - s * 0.75} L${x},${y - s * 0.1} L${x + s},${y - s * 0.75} L${x},${y + s} Z`} strokeLinejoin="round" {...common} />;
   }
   if (f.shape === "diamond") {
     const s = r * 1.2;
