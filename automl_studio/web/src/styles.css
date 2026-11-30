@@ -397,3 +397,9 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
   .guide-badges { grid-column: 1 / -1; justify-content: flex-start; }
 }
 table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; text-overflow: clip; }
+
+/* feedback */
+.star { border: 0; background: none; color: var(--fam-yellow); font-size: 24px; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 6px; }
+.star:focus-visible { outline: 2px solid var(--iris); }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
+.feedback-item { border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; background: var(--glass); }

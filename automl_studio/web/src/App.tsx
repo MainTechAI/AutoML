@@ -10,10 +10,11 @@ import RunView from "./views/RunView";
 import ResultsView from "./views/ResultsView";
 import ResearchView from "./views/ResearchView";
 import GuideView from "./views/GuideView";
+import FeedbackView from "./views/FeedbackView";
 import SettingsView from "./views/SettingsView";
 import ConnectView from "./views/ConnectView";
 
-export type View = "data" | "check" | "plan" | "run" | "results" | "guide" | "research" | "settings";
+export type View = "data" | "check" | "plan" | "run" | "results" | "guide" | "research" | "feedback" | "settings";
 
 export interface Flow {
   dataset: DatasetMeta | null;
@@ -89,7 +90,7 @@ function Studio({ leave }: { leave: () => void }) {
         if (v) setView(v);
       }).catch(() => memory.set("dataset", null));
     else if (run && (link.get("view") === "results" || link.get("view") === "run")) setView(link.get("view") as View);
-    else if (["research", "settings", "guide"].includes(link.get("view") ?? "")) setView(link.get("view") as View);
+    else if (["research", "settings", "guide", "feedback"].includes(link.get("view") ?? "")) setView(link.get("view") as View);
   }, [update]);
 
   useEffect(() => {
@@ -107,6 +108,7 @@ function Studio({ leave }: { leave: () => void }) {
     run: !!flow.runId,
     results: false,
     guide: false,
+    feedback: false,
     research: false,
     settings: false,
   };
@@ -117,6 +119,7 @@ function Studio({ leave }: { leave: () => void }) {
     run: !!flow.runId,
     results: !!flow.runId,
     guide: true,
+    feedback: true,
     research: true,
     settings: true,
   };
@@ -165,6 +168,14 @@ function Studio({ leave }: { leave: () => void }) {
               </button>
             </li>
             <li>
+              <button className="nav" aria-current={view === "feedback" ? "page" : undefined} onClick={() => setView("feedback")}>
+                <span className="ico" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3.5 4.5h13v8.5h-7l-4 3v-3h-2z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+                </span>
+                <span className="label">Feedback</span>
+              </button>
+            </li>
+            <li>
               <button className="nav" aria-current={view === "settings" ? "page" : undefined} onClick={() => setView("settings")}>
                 <span className="ico" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3 6h9M15 6h2M3 14h2M8 14h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="13.5" cy="6" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /><circle cx="6.5" cy="14" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
@@ -201,6 +212,7 @@ function Studio({ leave }: { leave: () => void }) {
           {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
             setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
           {view === "guide" && <GuideView task={flow.profile?.target ? (flow.profile.target.task === "regression" ? "regression" : "classification") : null} />}
+          {view === "feedback" && <FeedbackView settings={settings} goSettings={() => setView("settings")} />}
           {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
         </main>
       </div>

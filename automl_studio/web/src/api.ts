@@ -91,14 +91,14 @@ export function disconnect() {
 
 export class ApiError extends Error {}
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   if (__HOSTED__ && demo) {
     const { demoRequest } = await import("./demo");
     return demoRequest<T>(method, path, body);
   }
   const token = connection?.token ?? "";
   const base = connection?.base ?? "";
-  const init: RequestInit = { method, headers: { "x-studio-token": token } };
+  const init: RequestInit = { method, headers: { ...headers, "x-studio-token": token } };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
@@ -128,6 +128,11 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
+  /** With extra request headers (e.g. the feedback maintainer token). */
+  with: (headers: Record<string, string>) => ({
+    get: <T>(path: string) => request<T>("GET", path, undefined, headers),
+    post: <T>(path: string, body?: unknown) => request<T>("POST", path, body, headers),
+  }),
 };
 
 export function withToken(path: string): string {
