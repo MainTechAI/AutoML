@@ -7,7 +7,7 @@ name = "automl-studio"
 dynamic = ["version", "readme"]
 description = "AutoML you can trust: a leak-free AutoML library (automl_v2) and a no-code local web app (AutoML Studio) with data checks, honest test results and rigorous experiments."
 license = "GPL-3.0-only"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSES/*.txt"]  # LICENSES: what the built web UI bundles
 requires-python = ">=3.11"
 authors = [{ name = "MainTechAI" }]
 keywords = ["automl", "machine-learning", "classification", "hyperparameter-optimization", "optuna", "no-code"]
@@ -90,5 +90,5 @@ packages = ["automl_v2", "automl_studio"]
 exclude = ["automl_studio/web"]
 
 [tool.hatch.build.targets.sdist]
-include = ["automl_v2", "automl_studio", "README.md", "LICENSE", "pyproject.toml", "requirements-*.txt"]
+include = ["automl_v2", "automl_studio", "README.md", "LICENSE", "LICENSES", "pyproject.toml", "requirements-*.txt"]
 exclude = ["automl_studio/web/node_modules", "automl_studio/web/dist-hosted", "**/__pycache__"]

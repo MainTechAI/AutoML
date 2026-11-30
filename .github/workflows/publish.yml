@@ -27,6 +27,7 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check --strict dist/*
+          python -m zipfile -l dist/*.whl | grep -q "licenses/LICENSES/react.txt" && echo "third-party licenses are in the wheel"
       - name: The tag matches the package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
