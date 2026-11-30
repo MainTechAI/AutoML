@@ -1,0 +1,60 @@
+name: screenshots
+
+# Drives AutoML Studio in a headless browser and takes a screenshot at each step (tests/screenshots/capture.py):
+# upload, checks, plan, live search, pause, results (desktop, light theme, phone) and the hosted demo. A browser
+# error, a failed request or a missing step fails the job. The screenshots are kept as an artifact for 30 days.
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+    paths: ["automl_studio/**", "automl_v2/**", "tests/screenshots/**", ".github/workflows/screenshots.yml"]
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AUTOML_STUDIO_HOME: ${{ github.workspace }}/studio-home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-v2.txt
+            requirements-studio.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: automl_studio/web/package-lock.json
+      - name: Install
+        run: |
+          python -m pip install -r requirements-v2.txt -r requirements-studio.txt "playwright>=1.48"
+          python -m playwright install --with-deps chromium
+      - name: Hosted build
+        working-directory: automl_studio/web
+        run: npm ci && npm run build:hosted
+      - name: Start the studio and the hosted build
+        run: |
+          python -m automl_studio --no-browser --port 8765 > studio.log 2>&1 &
+          (cd automl_studio/web/dist-hosted && python -m http.server 4173 --bind 127.0.0.1 > ../../../hosted.log 2>&1 &)
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8765/ > /dev/null && curl -sf http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+      - name: Walk through the app
+        run: python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --hosted http://127.0.0.1:4173/ --out screenshots
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Screenshots" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download the **screenshots** artifact below. Taken:" >> "$GITHUB_STEP_SUMMARY"
+          ls screenshots 2>/dev/null | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            screenshots/
+            studio.log
+          retention-days: 30

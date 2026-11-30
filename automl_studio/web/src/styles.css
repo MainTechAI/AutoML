@@ -294,7 +294,7 @@ table.data td.n, table.data th.n { text-align: right; font-variant-numeric: tabu
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 15px; }
 .kv dt { color: var(--ink-2); }
-.kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 
 .papers { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .papers li { display: grid; grid-template-columns: 4.5em 1fr; gap: 10px; }
@@ -344,6 +344,7 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
 .legend .legend-item .muted { font-variant-numeric: tabular-nums; }
 .families { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
 .families > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 520px) { .kv .families > span { white-space: normal; } }  /* long family names wrap on phones */
 
 /* hosted interface */
 .connect-stage { max-width: 860px; margin: 40px auto; }
