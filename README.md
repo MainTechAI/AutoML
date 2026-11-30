@@ -189,6 +189,14 @@ Comment, description and ticket columns carry real signal, and every distinct se
 - **What the model relies on:** permutation importance, a confusion matrix, and a leaderboard of the best trials.
 - **Use it:** download the model and a Python script that applies the same column fixes and predicts new rows.
 
+### Feedback
+
+**Feedback** in the sidebar sends a message to the project: an idea, a bug, praise or a question, with an optional rating.
+- **Signed or anonymous.** Name and email are optional; the email is never published.
+- **Anonymous means anonymous.** Your own AI model (the one in Settings; a local model works) rewrites the message in neutral English and removes names and other personal details, so your writing style can't identify you. You see and can edit the result before anything is sent, and the original never leaves your computer: the app refuses to send an anonymous message that didn't come from that rewrite. No name, email or system details are sent with it.
+- **Publishing is your choice.** Messages may be published (anonymous ones as anonymous, signed ones with the name only if you gave one); untick the box to keep a message private. Nothing is published before the maintainer approves it.
+- **Where it goes:** a function on [automl-lab.vercel.app](https://automl-lab.vercel.app) stores each message as a private file in a Vercel Blob store in Frankfurt (`automl_studio/web/api/`). Published messages appear under *What others said*.
+
 ### 6. Compare plans, or run a real experiment
 
 - **Quick comparison:** up to 4 plans trained on the same rows and scored on the same test rows. Paired bootstrap, Holm correction, and a plain verdict ("within what chance alone produces").

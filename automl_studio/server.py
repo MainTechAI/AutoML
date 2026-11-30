@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, clustering, connectors, presets, profiling, runner, settings, storage, text_categories
+from . import __version__, assistant, clustering, connectors, feedback, presets, profiling, runner, settings, storage, text_categories
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -45,7 +45,7 @@ _cluster_cache: dict[tuple, dict] = {}
 def _cors_headers(origin: str) -> dict:
     return {"Access-Control-Allow-Origin": origin, "Vary": "Origin",
             "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
-            "Access-Control-Allow-Headers": "x-studio-token, content-type",
+            "Access-Control-Allow-Headers": "x-studio-token, x-admin-token, content-type",
             "Access-Control-Allow-Private-Network": "true",  # Chrome: a public page calling a local server
             "Access-Control-Max-Age": "600"}
 
@@ -721,6 +721,76 @@ def _static_file(path: str) -> Path | None:
     except (OSError, ValueError):
         return None
     return target if target.is_relative_to(root) and target.is_file() else None
+
+
+# ----------------------------------------------------------------------------- feedback
+class RewriteIn(BaseModel):
+    message: str
+
+
+class FeedbackIn(BaseModel):
+    message: str
+    category: str = "other"
+    rating: int | None = None
+    anonymous: bool = False
+    rewrite_id: str | None = None     # anonymous: the rewrite this message comes from (see feedback.anonymise)
+    name: str | None = None
+    email: str | None = None
+    publish: bool = True
+    website: str | None = None        # a field people never fill in
+
+
+async def _feedback_service(method: str, path: str = "", body: dict | None = None, token: str | None = None):
+    import httpx
+    url = feedback.FEEDBACK_URL + path
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            r = await client.request(method, url, json=body,
+                                     headers={"x-admin-token": token} if token else None)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Couldn't reach the feedback service ({type(e).__name__}). Check the internet "
+                                 "connection and try again; your message is kept in the form.") from e
+    try:
+        data = r.json()
+    except ValueError:
+        data = {"error": r.text[:300]}
+    if r.status_code >= 400:
+        raise HTTPException(r.status_code, data.get("error") or f"The feedback service answered {r.status_code}.")
+    return data
+
+
+@app.post("/api/feedback/rewrite")
+async def feedback_rewrite(body: RewriteIn):
+    """Anonymous feedback: the user's own AI rewrites the message; nothing is sent anywhere yet."""
+    if not body.message.strip():
+        raise HTTPException(400, "The message is empty.")
+    try:
+        return await asyncio.to_thread(feedback.anonymise, _provider(), body.message)
+    except LLMError as e:
+        _err(e, 502)
+
+
+@app.post("/api/feedback")
+async def feedback_send(body: FeedbackIn):
+    if body.anonymous and not feedback.rewrite_known(body.rewrite_id):
+        raise HTTPException(400, "Anonymous feedback is sent only after your AI has rewritten it. Prepare the "
+                                 "anonymous version first.")
+    return await _feedback_service("POST", body=feedback.payload(body.model_dump()))
+
+
+@app.get("/api/feedback/published")
+async def feedback_published():
+    return await _feedback_service("GET")
+
+
+@app.get("/api/feedback/admin")
+async def feedback_admin_list(request: Request):
+    return await _feedback_service("GET", "-admin", token=request.headers.get("x-admin-token"))
+
+
+@app.post("/api/feedback/admin")
+async def feedback_admin_set(request: Request):
+    return await _feedback_service("POST", "-admin", await request.json(), token=request.headers.get("x-admin-token"))
 
 
 @app.get("/{path:path}", response_class=HTMLResponse)
