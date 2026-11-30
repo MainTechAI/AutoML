@@ -3,3 +3,5 @@ automl_studio/static/** binary
 automl_studio/web/** text eol=lf
 *.sh text eol=lf
 *.sbatch text eol=lf
+# imported verbatim into the web bundle (?raw): the bundle must be byte-identical on every OS
+docs/wiki/*.md text eol=lf
