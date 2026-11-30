@@ -148,7 +148,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
   - **Best quality** (30 min)
   - **Small and fast model** (under 2 MB and 50 ms per prediction)
 - **Plain-language controls:** search time, the metric to optimise, how to treat rare outcomes (class weights, threshold tuning, over- or under-sampling, SMOTE), model size and prediction-time limits, and model families.
-- **Model families:** LightGBM, XGBoost, CatBoost, scikit-learn histogram boosting, random forest, extra trees, logistic regression, SVM, k-nearest neighbours, neural network (MLP).
+- **Model families:** LightGBM, XGBoost, CatBoost, scikit-learn histogram boosting, random forest, extra trees, logistic regression, SVM, k-nearest neighbours, neural network (MLP). **12 more, opt-in** (the classic models of the original auto_ml; not part of the benchmarked default): linear and quadratic discriminant analysis, Gaussian naive Bayes, decision tree, AdaBoost, bagged trees, Gaussian process, SGD linear model, linear SVM, ridge, nearest centroid, and a class-frequency baseline.
 
 ### 4. Search: the `automl_v2` core
 

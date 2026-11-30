@@ -451,6 +451,8 @@ class AutoMLClassifier:
         reg = default_registry()
         if self.models is not None:
             reg = {k: v for k, v in reg.items() if k in self.models}
+        else:  # the default search: the benchmarked families; extra families only when named
+            reg = {k: v for k, v in reg.items() if v.default}
         self.registry_ = {k: v for k, v in reg.items() if v.applicable(self.ctx_)}
         if not self.registry_:
             raise ValueError("no applicable models")

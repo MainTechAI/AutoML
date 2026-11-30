@@ -37,7 +37,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
   started: (runId: string) => void;
 }) {
   const [presets, setPresets] = useState<Plan[]>([]);
-  const [models, setModels] = useState<{ name: string; title: string }[]>([]);
+  const [models, setModels] = useState<{ name: string; title: string; default?: boolean }[]>([]);
   const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? null);
   const [ai, setAi] = useState<AiPlan | null>(null);
   const [compare, setCompare] = useState(!!flow.protocol);
@@ -101,7 +101,8 @@ export default function PlanView({ flow, update, settings, goSettings, started }
   }
 
   const set = (patch: Partial<Plan>) => setPlan((p) => (p ? { ...p, ...patch, id: p.id === "ai" ? "ai" : "custom" } : p));
-  const selectedModels = plan?.models ?? models.map((m) => m.name);
+  const defaults = models.filter((m) => m.default !== false).map((m) => m.name);
+  const selectedModels = plan?.models ?? defaults;  // null: the default (benchmarked) families
   const textColumns = (flow.profile?.columns ?? []).filter((c) => c.kind === "text" && c.name !== flow.target).map((c) => c.name);
   const hasCategories = flow.fixes.some((f) => f.action === "text_categories");
   const text = plan?.text ?? { method: "tfidf", embedder: "balanced", categories: true };
@@ -216,18 +217,24 @@ export default function PlanView({ flow, update, settings, goSettings, started }
           )}
           <div className="stack" style={{ gap: 8 }}>
             <span className="small muted">Model families to try</span>
-            <div className="chips">
-              {models.map((m) => {
-                const on = selectedModels.includes(m.name);
-                return (
-                  <button key={m.name} className="chip" aria-pressed={on}
-                    onClick={() => {
-                      const next = on ? selectedModels.filter((x) => x !== m.name) : [...selectedModels, m.name];
-                      set({ models: next.length === models.length ? null : next.length ? next : selectedModels });
-                    }}>{m.title}</button>
-                );
-              })}
-            </div>
+            {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
+              <div key={gi} className="stack" style={{ gap: 6 }}>
+                {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models or for small tables.</span>}
+                <div className="chips">
+                  {group.map((m) => {
+                    const on = selectedModels.includes(m.name);
+                    return (
+                      <button key={m.name} className="chip" aria-pressed={on}
+                        onClick={() => {
+                          const next = on ? selectedModels.filter((x) => x !== m.name) : [...selectedModels, m.name];
+                          const isDefault = next.length === defaults.length && next.every((x) => defaults.includes(x));
+                          set({ models: isDefault ? null : next.length ? next : selectedModels });
+                        }}>{m.title}</button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
           {plan.warm_start.length > 0 && (
             <p className="small muted">Starts with {plan.warm_start.length} suggested setting{plan.warm_start.length > 1 ? "s" : ""}: {plan.warm_start.map((w) => `${w.model} ${JSON.stringify(w.params)}`).join(", ")}</p>
