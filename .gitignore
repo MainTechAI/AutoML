@@ -11,3 +11,6 @@ meta_learning/unused/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# tests/screenshots/capture.py output
+/screenshots/

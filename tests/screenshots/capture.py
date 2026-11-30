@@ -1,0 +1,156 @@
+"""Walk through AutoML Studio in a real browser and take a screenshot at each step (CI: .github/workflows/screenshots.yml).
+
+    python -m automl_studio --no-browser --port 8765 &          # an empty AUTOML_STUDIO_HOME
+    python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --out screenshots
+    python tests/screenshots/capture.py --hosted http://127.0.0.1:4173/ --out screenshots   # the Vercel build
+
+The local walk: upload a table, pick the target, the data checks, the plan, a live search, pause, resume and the
+results, then the results on a phone and in the light theme. The hosted walk: the connect page and the demo.
+Any error in the browser console, a failed request or a step that does not appear fails the script, so this is
+also an end-to-end test. Screenshots are named NN-step.png in the order taken.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from playwright.sync_api import Page, expect, sync_playwright
+
+TIMEOUT = 30_000
+
+
+def sample_table(path: Path) -> Path:
+    """A small churn-like table: an ID column (flagged by the checks), numbers, categories and a date."""
+    rng = np.random.RandomState(0)
+    n = 600
+    tenure = rng.randint(1, 72, n)
+    plan = rng.choice(["basic", "plus", "pro"], n)
+    churn = (rng.rand(n) < 1 / (1 + np.exp(0.08 * tenure - 2 + (plan == "pro") * 1.0))).astype(int)
+    pd.DataFrame({"customer_id": [f"C{i:05d}" for i in range(n)], "tenure": tenure, "plan": plan,
+                  "monthly_charges": rng.normal(60, 20, n).round(2),
+                  "signup_date": pd.date_range("2022-01-01", periods=n, freq="D").strftime("%Y-%m-%d"),
+                  "churn": np.where(churn == 1, "yes", "no")}).to_csv(path, index=False)
+    return path
+
+
+class Shots:
+    def __init__(self, out: Path):
+        self.out, self.n, self.errors = out, 0, []
+        out.mkdir(parents=True, exist_ok=True)
+
+    def watch(self, page: Page, where: str) -> None:
+        page.on("console", lambda m: m.type == "error" and self.errors.append(f"{where}: console: {m.text}"))
+        page.on("pageerror", lambda e: self.errors.append(f"{where}: page error: {e}"))
+        page.on("requestfailed", lambda r: r.failure != "net::ERR_ABORTED"  # navigation and closed streams
+                and self.errors.append(f"{where}: request failed: {r.url} {r.failure}"))
+
+    def take(self, page: Page, name: str, full_page: bool = True) -> None:
+        self.n += 1
+        page.wait_for_timeout(400)  # let transitions settle
+        path = self.out / f"{self.n:02d}-{name}.png"
+        page.screenshot(path=str(path), full_page=full_page)
+        print(f"  {path.name}", flush=True)
+
+
+def heading(page: Page, text: str, timeout: int = TIMEOUT) -> None:
+    expect(page.locator("main h1")).to_contain_text(text, timeout=timeout)
+
+
+def local_walk(p, url: str, shots: Shots) -> None:
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme="dark", device_scale_factor=1)
+    page = ctx.new_page()
+    shots.watch(page, "local")
+    page.set_default_timeout(TIMEOUT)
+
+    page.goto(url)
+    heading(page, "What do you want to predict?")
+    shots.take(page, "data-empty")
+
+    csv = sample_table(Path(tempfile.mkdtemp()) / "churn.csv")
+    page.locator("input[type=file]").set_input_files(str(csv))
+    target = page.locator("select.input").first
+    expect(target).to_be_visible()
+    target.select_option("churn")
+    shots.take(page, "data-preview")
+
+    page.get_by_role("button", name="Check the data").click()
+    heading(page, "Predicting")
+    shots.take(page, "check")
+
+    page.get_by_role("button", name="Choose a plan").click()
+    heading(page, "How should the search run?")
+    page.get_by_text("Quick look", exact=True).click()
+    shots.take(page, "plan")
+
+    page.get_by_role("button", name="Start the search").click()
+    heading(page, "Searching")
+    expect(page.get_by_role("heading", name="Every trial")).to_be_visible(timeout=90_000)
+    page.wait_for_timeout(3000)
+    shots.take(page, "run")
+
+    page.get_by_role("button", name="Pause").click()
+    heading(page, "Search paused")
+    shots.take(page, "run-paused")
+    page.get_by_role("button", name="Resume").click()
+    heading(page, "Searching")
+
+    heading(page, "Test ", timeout=240_000)  # a finished search opens its results
+    shots.take(page, "results")
+    results_url = page.url
+
+    for name, opts in [("results-light", dict(viewport={"width": 1366, "height": 900}, color_scheme="light")),
+                       ("results-phone", dict(viewport={"width": 390, "height": 844}, color_scheme="dark",
+                                              is_mobile=True, has_touch=True, device_scale_factor=2))]:
+        c = browser.new_context(**opts)
+        pg = c.new_page()
+        shots.watch(pg, name)
+        pg.goto(results_url)
+        heading(pg, "Test ")
+        shots.take(pg, name)
+        c.close()
+    browser.close()
+
+
+def hosted_walk(p, url: str, shots: Shots) -> None:
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme="dark")
+    page = ctx.new_page()
+    shots.watch(page, "hosted")
+    page.set_default_timeout(TIMEOUT)
+    page.goto(url)
+    heading(page, "AutoML Studio, in your browser")
+    shots.take(page, "hosted-connect")
+    page.get_by_role("button", name="Try the demo").click()
+    heading(page, "What do you want to predict?")
+    shots.take(page, "hosted-demo-data")
+    browser.close()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", help="a running local studio, e.g. http://127.0.0.1:8765/")
+    ap.add_argument("--hosted", help="the hosted build served locally, e.g. http://127.0.0.1:4173/")
+    ap.add_argument("--out", default="screenshots")
+    args = ap.parse_args()
+    shots = Shots(Path(args.out))
+    with sync_playwright() as p:
+        if args.url:
+            print("local studio:", flush=True)
+            local_walk(p, args.url, shots)
+        if args.hosted:
+            print("hosted interface:", flush=True)
+            hosted_walk(p, args.hosted, shots)
+    if shots.errors:
+        print("\nBrowser errors:\n" + "\n".join(shots.errors), file=sys.stderr)
+        return 1
+    print(f"\n{shots.n} screenshots in {args.out}, no browser errors")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
