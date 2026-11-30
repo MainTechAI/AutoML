@@ -97,7 +97,7 @@ The app is five steps, plus Research and Settings:
 |---|---|
 | **1 Data** | A file or a connector becomes a table; you pick the column to predict, or several: each gets its own model, trained one after another, and the other columns to predict are never used as its inputs. Categories are classification; numbers (prices, amounts, durations) are regression. |
 | **2 Check** | Automatic data checks, each explained, with one-click fixes, and groups of similar rows to explore. |
-| **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. |
+| **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. The Model guide explains every model family. |
 | **4 Run** | A live search; every trial is plotted as it finishes. |
 | **5 Results** | Test scores with intervals, the model, what it relies on, and a download. |
 
@@ -163,6 +163,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
   - **Small and fast model** (under 2 MB and 50 ms per prediction)
 - **Plain-language controls:** search time, the metric to optimise (for a number: RMSE, MAE or R², each explained), how to treat rare outcomes (class weights, threshold tuning, over- or under-sampling, SMOTE), model size and prediction-time limits, and model families.
 - **Model families:** LightGBM, XGBoost, CatBoost, scikit-learn histogram boosting, random forest, extra trees, logistic regression, SVM, k-nearest neighbours, neural network (MLP). **12 more, opt-in** (the classic models of the original auto_ml; not part of the benchmarked default): linear and quadratic discriminant analysis, Gaussian naive Bayes, decision tree, AdaBoost, bagged trees, Gaussian process, SGD linear model, linear SVM, ridge, nearest centroid, and a class-frequency baseline.
+- **Model guide:** every family explained in the app (Model guide in the sidebar) and in [docs/models.md](docs/models.md): how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric.
 - **Regression families:** the same boosting, forest, SVM, kNN and MLP families as regressors, with ridge regression in place of logistic regression; opt-in: lasso, elastic net, Huber (robust to outliers), decision tree, AdaBoost, bagged trees, Gaussian process, SGD, linear SVR and a mean baseline.
 
 ### 4. Search: the `automl_v2` core

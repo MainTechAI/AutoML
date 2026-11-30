@@ -32,13 +32,14 @@ const EMBEDDERS: Record<string, string> = {
   best: "Best: Qwen3 embedding, multilingual (1.1 GB)",
 };
 
-export default function PlanView({ flow, update, settings, goSettings, started }: {
-  flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void;
+export default function PlanView({ flow, update, settings, goSettings, goGuide, started }: {
+  flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void; goGuide: () => void;
   started: (runId: string) => void;
 }) {
   const [presets, setPresets] = useState<Plan[]>([]);
   const [catalog, setCatalog] = useState<Record<"classification" | "regression", { name: string; title: string; default?: boolean }[]>>({ classification: [], regression: [] });
-  const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? null);
+  const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? flow.draft ?? null);
+  useEffect(() => { if (plan) update({ draft: plan }); }, [plan, update]);  // survives a visit to the guide or settings
   const [ai, setAi] = useState<AiPlan | null>(null);
   const [compare, setCompare] = useState(!!flow.protocol);
   const [against, setAgainst] = useState<string | null>(null);
@@ -224,7 +225,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
             </div>
           )}
           <div className="stack" style={{ gap: 8 }}>
-            <span className="small muted">Model families to try</span>
+            <span className="small muted">Model families to try · <button className="linkish" onClick={goGuide}>What are they? Open the model guide</button></span>
             {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
               <div key={gi} className="stack" style={{ gap: 6 }}>
                 {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models or for small tables.</span>}
