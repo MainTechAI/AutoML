@@ -41,6 +41,9 @@ jobs:
       - name: Install
         shell: bash
         run: |
+          # XGBoost on macOS needs the OpenMP runtime to import; without it the build silently left XGBoost's
+          # native library out (PyInstaller bundles libomp with the app, users install nothing)
+          if [ "$RUNNER_OS" = "macOS" ]; then brew install libomp; fi
           python -m pip install -r requirements-v2.txt -r requirements-studio.txt "pyinstaller>=6.10" \
             "pystray>=0.19" "pillow>=10"
           # XGBoost's CPU build: the default Linux and Windows wheels add CUDA code and NVIDIA NCCL (~270 MB on
