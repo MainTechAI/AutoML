@@ -30,6 +30,7 @@ def main(csv_path: str, target: str, budget: int = 60):
     fx["target"] = target
     prof = c.get(f"/api/datasets/{ds['id']}/profile", params={"target": target}).json()
     fx["profile"] = prof
+    fx["clusters"] = c.get(f"/api/datasets/{ds['id']}/clusters", params={"target": target}).json()
     presets = c.get("/api/presets", params={"dataset_id": ds["id"], "target": target}).json()
     fx["presets"] = presets
     fixes = [ch["fix"] for ch in prof["checks"] if ch["fix"] and ch["severity"] != "info"]

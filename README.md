@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/MainTechAI/AutoML/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/MainTechAI/AutoML/actions/workflows/tests.yml/badge.svg"></a>
   <a href="https://github.com/MainTechAI/AutoML/actions/workflows/studio.yml"><img alt="studio" src="https://github.com/MainTechAI/AutoML/actions/workflows/studio.yml/badge.svg"></a>
+  <a href="https://pypi.org/project/automl-studio/"><img alt="PyPI" src="https://img.shields.io/pypi/v/automl-studio?color=3776ab"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776ab">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-0e6e73"></a>
 </p>
@@ -48,7 +49,7 @@
 
 Download *AutoML Studio* for Windows, macOS or Linux from the [latest release](https://github.com/MainTechAI/AutoML/releases/latest), unzip it and start it. It opens in its own window (Windows and macOS; on Linux in your browser), and everything stays on your computer. A tray icon shows the connection, the runs in progress and CPU, RAM and GPU use, and quits the app. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on macOS right-click the app and choose *Open*. See [desktop/README.md](desktop/README.md).
 
-**From PyPI**
+**From PyPI** ([automl-studio](https://pypi.org/project/automl-studio/))
 
 ```bash
 pip install "automl-studio[studio]"     # the library and the web app
@@ -92,7 +93,7 @@ The app is five steps, plus Research and Settings:
 | Step | What happens |
 |---|---|
 | **1 Data** | A file or a connector becomes a table; you pick the column to predict, or several: each gets its own model, trained one after another, and the other columns to predict are never used as its inputs. |
-| **2 Check** | Automatic data checks, each explained, with one-click fixes. |
+| **2 Check** | Automatic data checks, each explained, with one-click fixes, and groups of similar rows to explore. |
 | **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. |
 | **4 Run** | A live search; every trial is plotted as it finishes. |
 | **5 Results** | Test scores with intervals, the model, what it relies on, and a download. |
@@ -126,6 +127,15 @@ Before any model is trained, deterministic checks look for:
 - **Dataset problems:** duplicate rows and very small data.
 
 Critical fixes are on by default; everything else is your call. The AI assistant can add a second opinion (below).
+
+**Groups in your data (clustering).** To explore a table before modelling, the Check step can split the rows into groups of similar rows:
+- **Found without the target:** k-means on the usable columns. Numbers are standardised, categories one-hot encoded, and IDs, free text and dates left out. The other columns to predict and the columns your fixes drop are left out too.
+- **The number of groups** is the one with the best silhouette score (2 to 8), or your choice. The app says plainly whether the groups are clearly apart or overlap.
+- **What you see:**
+  - a map of the rows (PCA);
+  - for each group, what sets it apart, in words: “tenure” lower: 8.2 on average vs 32.4;
+  - how often each outcome occurs in each group, against the whole table.
+- **Exploration only:** the models never use the groups.
 
 ### Free text, with AI categories you review
 
