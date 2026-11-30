@@ -4,7 +4,7 @@
 // ▲ linear / kernel / neighbours, ◆ neural network and stackers. Every family is a unique colour + shape,
 // and the legend and tooltips name it, so identity never rests on colour alone.
 
-export type Shape = "circle" | "square" | "triangle" | "diamond";
+export type Shape = "circle" | "square" | "triangle" | "diamond" | "plus" | "star" | "hexagon" | "cross";
 
 export const FAMILIES: Record<string, { label: string; shape: Shape; color: string }> = {
   lightgbm: { label: "LightGBM", shape: "circle", color: "var(--fam-blue)" },
@@ -19,6 +19,19 @@ export const FAMILIES: Record<string, { label: string; shape: Shape; color: stri
   mlp: { label: "Neural network", shape: "diamond", color: "var(--fam-blue)" },
   stack_logreg: { label: "Stack (logistic)", shape: "diamond", color: "var(--fam-magenta)" },
   stack_lgbm: { label: "Stack (LightGBM)", shape: "diamond", color: "var(--fam-green)" },
+  // extra families (opt-in): four more shapes, each with one of the validated colour triples
+  decision_tree: { label: "Decision tree", shape: "plus", color: "var(--fam-blue)" },
+  adaboost: { label: "AdaBoost", shape: "plus", color: "var(--fam-orange)" },
+  bagging: { label: "Bagged trees", shape: "plus", color: "var(--fam-aqua)" },
+  lda: { label: "LDA", shape: "star", color: "var(--fam-yellow)" },
+  qda: { label: "QDA", shape: "star", color: "var(--fam-magenta)" },
+  naive_bayes: { label: "Naive Bayes", shape: "star", color: "var(--fam-violet)" },
+  sgd: { label: "Linear (SGD)", shape: "hexagon", color: "var(--fam-aqua)" },
+  linear_svc: { label: "Linear SVM", shape: "hexagon", color: "var(--fam-violet)" },
+  ridge: { label: "Ridge", shape: "hexagon", color: "var(--fam-red)" },
+  gaussian_process: { label: "Gaussian process", shape: "cross", color: "var(--fam-blue)" },
+  nearest_centroid: { label: "Nearest centroid", shape: "cross", color: "var(--fam-magenta)" },
+  dummy: { label: "Baseline", shape: "cross", color: "var(--fam-green)" },
 };
 
 const ORDER = Object.keys(FAMILIES);
@@ -47,6 +60,17 @@ export function Marker({ model, x, y, r = 5, hollow = false, opacity = 1 }: {
   if (f.shape === "triangle") {
     const s = r * 1.25;
     return <path d={`M${x},${y - s} L${x + s * 0.94},${y + s * 0.62} L${x - s * 0.94},${y + s * 0.62} Z`} strokeLinejoin="round" {...common} />;
+  }
+  if (f.shape === "plus" || f.shape === "cross") {
+    const s = r * 1.15, w = r * 0.42;  // a thick plus; the cross is the same shape turned 45 degrees
+    const d = `M${x - w},${y - s} H${x + w} V${y - w} H${x + s} V${y + w} H${x + w} V${y + s} H${x - w} V${y + w} H${x - s} V${y - w} H${x - w} Z`;
+    return <path d={d} transform={f.shape === "cross" ? `rotate(45 ${x} ${y})` : undefined} strokeLinejoin="round" {...common} />;
+  }
+  if (f.shape === "star" || f.shape === "hexagon") {
+    const pts = f.shape === "star"
+      ? Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.6 : r * 1.35; return [x + rr * Math.cos(a), y + rr * Math.sin(a)]; })
+      : Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3, rr = r * 1.1; return [x + rr * Math.cos(a), y + rr * Math.sin(a)]; });
+    return <path d={`M${pts.map((p) => p.map((v) => v.toFixed(2)).join(",")).join(" L")} Z`} strokeLinejoin="round" {...common} />;
   }
   if (f.shape === "diamond") {
     const s = r * 1.2;

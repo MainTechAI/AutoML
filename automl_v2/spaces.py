@@ -8,6 +8,12 @@ XGBoost ranges as tuples that were never sampled).
 ``portfolio`` holds configurations that are evaluated *before* TPE starts. Today it
 is library defaults plus a few robust settings; this is also where meta-learned
 warm-start configurations belong (see ``AutoMLClassifier(warm_start=...)``).
+
+``default=False`` marks an *extra* family: searched only when asked for by name
+(``models=[...]``). The default search (``models=None``) is the ten families the
+benchmark measured; the extras are the classic models of the original auto_ml
+(discriminant analysis, naive Bayes, single trees, AdaBoost, bagging, Gaussian
+processes, linear models, nearest centroid and a class-frequency baseline).
 """
 from __future__ import annotations
 
@@ -41,6 +47,7 @@ class ModelSpec:
     suggest: Callable[[Any], dict]
     portfolio: list[dict] = field(default_factory=lambda: [{}])
     applicable: Callable[[Context], bool] = lambda ctx: True
+    default: bool = True                        # False: an extra family, searched only when named in models=
 
 
 def _has(mod: str) -> bool:
@@ -161,6 +168,125 @@ def _mlp_build(p, ctx):
                          max_iter=500, random_state=ctx.random_state)
 
 
+# --------------------------------------------------------------------------- extra (opt-in) families
+def _lda_build(p, ctx):
+    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+    return LinearDiscriminantAnalysis(solver="lsqr", shrinkage=p.get("shrinkage", "auto"))
+
+
+def _qda_build(p, ctx):
+    from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+    return QuadraticDiscriminantAnalysis(reg_param=p.get("reg_param", 0.1))  # 0 is singular with one-hot columns
+
+
+def _nb_build(p, ctx):
+    from sklearn.naive_bayes import GaussianNB
+    return GaussianNB(var_smoothing=p.get("var_smoothing", 1e-9))
+
+
+def _tree_build(p, ctx):
+    from sklearn.tree import DecisionTreeClassifier
+    return DecisionTreeClassifier(max_depth=p.get("max_depth"), min_samples_leaf=p.get("min_samples_leaf", 1),
+                                  criterion=p.get("criterion", "gini"), class_weight=ctx.class_weight,
+                                  random_state=ctx.random_state)
+
+
+def _ada_build(p, ctx):
+    from sklearn.ensemble import AdaBoostClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    return AdaBoostClassifier(DecisionTreeClassifier(max_depth=p.get("max_depth", 1), class_weight=ctx.class_weight),
+                              n_estimators=p.get("n_estimators", 50), learning_rate=p.get("learning_rate", 1.0),
+                              random_state=ctx.random_state)
+
+
+def _bagging_build(p, ctx):
+    from sklearn.ensemble import BaggingClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    return BaggingClassifier(DecisionTreeClassifier(class_weight=ctx.class_weight), n_estimators=p.get("n_estimators", 10),
+                             max_samples=p.get("max_samples", 1.0), max_features=p.get("max_features", 1.0),
+                             n_jobs=ctx.n_jobs, random_state=ctx.random_state)
+
+
+def _gp_build(p, ctx):
+    from sklearn.gaussian_process import GaussianProcessClassifier
+    from sklearn.gaussian_process.kernels import RBF, Matern
+    kernel = {"rbf": RBF(), "matern15": Matern(nu=1.5), "matern25": Matern(nu=2.5)}[p.get("kernel", "rbf")]
+    return GaussianProcessClassifier(1.0 * kernel, n_jobs=ctx.n_jobs, random_state=ctx.random_state)
+
+
+def _sgd_build(p, ctx):
+    from sklearn.linear_model import SGDClassifier
+    return SGDClassifier(loss=p.get("loss", "log_loss"), alpha=p.get("alpha", 1e-4), penalty=p.get("penalty", "l2"),
+                         class_weight=ctx.class_weight, random_state=ctx.random_state)
+
+
+def _calibrated(make):
+    """For models without probabilities (linear SVM, ridge): Platt scaling over 3 internal folds."""
+    def build(p, ctx):
+        from sklearn.calibration import CalibratedClassifierCV
+        return CalibratedClassifierCV(make(p, ctx), cv=3)
+    return build
+
+
+def _linear_svc(p, ctx):
+    from sklearn.svm import LinearSVC
+    return LinearSVC(C=p.get("C", 1.0), class_weight=ctx.class_weight, random_state=ctx.random_state)
+
+
+def _ridge(p, ctx):
+    from sklearn.linear_model import RidgeClassifier
+    return RidgeClassifier(alpha=p.get("alpha", 1.0), class_weight=ctx.class_weight)
+
+
+def _centroid_build(p, ctx):
+    from sklearn.neighbors import NearestCentroid
+    return NearestCentroid(shrink_threshold=p.get("shrink_threshold"))
+
+
+def _dummy_build(p, ctx):
+    from sklearn.dummy import DummyClassifier
+    return DummyClassifier(strategy="prior")
+
+
+def extra_families() -> list[ModelSpec]:
+    return [
+        ModelSpec("lda", "dense", _lda_build,
+                  lambda t: dict(shrinkage=t.suggest_float("lda_shrinkage", 1e-4, 1.0, log=True)), default=False),
+        ModelSpec("qda", "dense", _qda_build,
+                  lambda t: dict(reg_param=t.suggest_float("qda_reg_param", 1e-3, 1.0, log=True)),
+                  applicable=lambda c: c.n_features <= 300, default=False),
+        ModelSpec("naive_bayes", "dense", _nb_build,
+                  lambda t: dict(var_smoothing=t.suggest_float("nb_var_smoothing", 1e-12, 1.0, log=True)), default=False),
+        ModelSpec("decision_tree", "tree", _tree_build,
+                  lambda t: dict(max_depth=t.suggest_int("dt_max_depth", 2, 30),
+                                 min_samples_leaf=t.suggest_int("dt_min_samples_leaf", 1, 100, log=True),
+                                 criterion=t.suggest_categorical("dt_criterion", ["gini", "entropy"])), default=False),
+        ModelSpec("adaboost", "tree", _ada_build,
+                  lambda t: dict(n_estimators=t.suggest_int("ada_n_estimators", 25, 500, log=True),
+                                 learning_rate=t.suggest_float("ada_learning_rate", 0.01, 2.0, log=True),
+                                 max_depth=t.suggest_int("ada_max_depth", 1, 4)), default=False),
+        ModelSpec("bagging", "tree", _bagging_build,
+                  lambda t: dict(n_estimators=t.suggest_int("bag_n_estimators", 10, 200, log=True),
+                                 max_samples=t.suggest_float("bag_max_samples", 0.3, 1.0),
+                                 max_features=t.suggest_float("bag_max_features", 0.3, 1.0)), default=False),
+        ModelSpec("gaussian_process", "dense", _gp_build,
+                  lambda t: dict(kernel=t.suggest_categorical("gp_kernel", ["rbf", "matern15", "matern25"])),
+                  applicable=lambda c: c.n_rows <= 2_000, default=False),  # fitting is cubic in the rows
+        ModelSpec("sgd", "dense", _sgd_build,
+                  lambda t: dict(loss=t.suggest_categorical("sgd_loss", ["log_loss", "modified_huber"]),
+                                 alpha=t.suggest_float("sgd_alpha", 1e-6, 1e-1, log=True),
+                                 penalty=t.suggest_categorical("sgd_penalty", ["l2", "l1", "elasticnet"])), default=False),
+        ModelSpec("linear_svc", "dense", _calibrated(_linear_svc),
+                  lambda t: dict(C=t.suggest_float("lsvc_C", 1e-3, 1e2, log=True)), default=False),
+        ModelSpec("ridge", "dense", _calibrated(_ridge),
+                  lambda t: dict(alpha=t.suggest_float("ridge_alpha", 1e-3, 1e3, log=True)), default=False),
+        ModelSpec("nearest_centroid", "dense", _centroid_build,
+                  lambda t: dict(shrink_threshold=t.suggest_categorical("nc_shrink", [None, 0.1, 0.3, 1.0])),
+                  default=False),
+        ModelSpec("dummy", "dense", _dummy_build, lambda t: {}, default=False),
+    ]
+
+
 def default_registry() -> dict[str, ModelSpec]:
     reg: list[ModelSpec] = []
     if _has("lightgbm"):
@@ -193,4 +319,4 @@ def default_registry() -> dict[str, ModelSpec]:
                                  learning_rate_init=t.suggest_float("mlp_lr", 1e-4, 1e-2, log=True)),
                   applicable=lambda c: c.n_rows >= 200),
     ]
-    return {m.name: m for m in reg}
+    return {m.name: m for m in reg + extra_families()}

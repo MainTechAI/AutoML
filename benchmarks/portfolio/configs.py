@@ -22,6 +22,8 @@ def main():
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     configs = []
     for name, spec in default_registry().items():
+        if not spec.default:  # the learned portfolio covers the benchmarked families only
+            continue
         for p in spec.portfolio:  # today's defaults are candidates too
             configs.append(dict(model=name, params=p, source="default"))
         study = optuna.create_study(sampler=optuna.samplers.RandomSampler(seed=args.seed))
@@ -32,7 +34,7 @@ def main():
     for i, c in enumerate(configs):
         c["id"] = f"c{i:03d}"
     (HERE / "configs.json").write_text(json.dumps(configs, indent=1, default=float))
-    print(f"{len(configs)} configurations over {len(default_registry())} families")
+    print(f"{len(configs)} configurations over {len({c['model'] for c in configs})} families")
 
 
 if __name__ == "__main__":

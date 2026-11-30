@@ -79,7 +79,7 @@ the search uses.
 |---|---|---|
 | `time_budget` | 300 | seconds for search, stacking and ensembling |
 | `metric` | `"roc_auc"` | optimised metric (greater is better internally; `log_loss` is negated) |
-| `models` | all installed | restrict to model families, e.g. `["lightgbm", "logreg"]` |
+| `models` | the 10 benchmarked families | restrict to model families, e.g. `["lightgbm", "logreg"]`; the 12 extra families (`lda`, `qda`, `naive_bayes`, `decision_tree`, `adaboost`, `bagging`, `gaussian_process`, `sgd`, `linear_svc`, `ridge`, `nearest_centroid`, `dummy`) are searched only when named here |
 | `max_model_bytes`, `max_predict_ms` | none | limits on the saved predictor |
 | `portfolio` | `"auto"` | learned from 15 min up, else defaults; or `"learned"`, `"defaults"`, a list of configurations |
 | `stacking` | `True` | level-2 stackers as ensemble candidates |

@@ -22,13 +22,26 @@ MODEL_INFO = {
     "svm": "Support vector machine",
     "knn": "k-nearest neighbours",
     "mlp": "Neural network (MLP)",
+    # extra families (off by default)
+    "lda": "Linear discriminant analysis",
+    "qda": "Quadratic discriminant analysis",
+    "naive_bayes": "Gaussian naive Bayes",
+    "decision_tree": "Decision tree",
+    "adaboost": "AdaBoost",
+    "bagging": "Bagged decision trees",
+    "gaussian_process": "Gaussian process",
+    "sgd": "Linear model (SGD)",
+    "linear_svc": "Linear SVM",
+    "ridge": "Ridge classifier",
+    "nearest_centroid": "Nearest centroid",
+    "dummy": "Baseline (class frequencies)",
 }
 FAST_MODELS = ["lightgbm", "hist_gb", "logreg", "random_forest"]
 COMPACT_MODELS = ["lightgbm", "hist_gb", "logreg"]
 
 
 def available_models() -> list[dict]:
-    return [dict(name=k, title=MODEL_INFO.get(k, k)) for k in default_registry()]
+    return [dict(name=k, title=MODEL_INFO.get(k, k), default=v.default) for k, v in default_registry().items()]
 
 
 def default_metric(prof: dict) -> str:
