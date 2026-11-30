@@ -197,7 +197,7 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
         <div className="spread">
           <div>
             <h2>Second opinion</h2>
-            <p className="muted">An AI model reads the column statistics above (no rows, unless you allow it in Settings) and points out risks the checks can't see, like columns recorded after the outcome.</p>
+            <p className="muted">An AI model reads a summary of your table (column names, types and statistics; never rows unless you allow it in Settings) and points out risks the checks can't see, like columns recorded after the outcome.</p>
           </div>
           {hasKey ? <Button onClick={askReview} busy={reviewing}>{review ? "Ask again" : "Review my problem"}</Button>
             : <Button onClick={goSettings}>Connect an AI model</Button>}

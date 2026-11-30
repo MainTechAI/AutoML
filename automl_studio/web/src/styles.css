@@ -168,9 +168,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border: 1px solid var(--glass-edge);
   box-shadow: var(--shadow);
 }
-.glass::before { /* specular rim: brightest along the top-left edge, like light on a lens */
+.glass::before { /* specular rim: brightest along the top-left edge, like light on a lens. A fixed length, not a
+  percentage: a percentage made the sheen grow and shrink with the content, so a panel looked darker and more
+  transparent whenever its content got shorter (e.g. filtering the guide). */
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(135deg, rgba(255,255,255,.45), rgba(255,255,255,0) 38%);
+  background: linear-gradient(135deg, rgba(255,255,255,.45), rgba(255,255,255,0) 420px);
   mix-blend-mode: soft-light;
 }
 
@@ -417,3 +419,4 @@ table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; t
 .wiki .wiki-table { margin: 6px 0 14px; }
 .wiki h2:last-of-type + ul li { font-size: 14px; }
 .wiki .wiki-table td, .wiki .wiki-table th { white-space: normal; max-width: none; overflow: visible; }
+.guide-metrics td { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }

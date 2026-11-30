@@ -41,7 +41,7 @@
 - **Honest numbers.** Every score comes from rows the search never saw, with a 95% confidence interval. Comparisons use paired tests and say plainly when a difference is just noise.
 - **Problems are caught before training.** Target leakage, ID columns, constant or mostly empty columns, class imbalance, rare classes and duplicates are found automatically and fixed in one click.
 - **No code, no black box.** The whole flow runs in the browser, and every step shows what was tried and why.
-- **Your data stays on your computer.** The AI assistant is optional and sees column statistics only, unless you allow sample rows.
+- **Your data stays on your computer.** Everything is trained and stored locally; nothing is uploaded. The AI assistant is optional, and with a local model (Ollama, LM Studio) nothing leaves your computer at all. A cloud AI you connect gets a summary of the table, never your rows, unless you turn that on in Settings.
 
 ## Quick start
 
@@ -216,7 +216,15 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 | **Research** | Searches OpenAlex and arXiv, summarises the evidence with citations, and writes a pre-registered experiment protocol (hypotheses, baselines, validation, test, minimum effect). | Citations to papers that were not retrieved are removed; "Set up this experiment" carries the protocol into the Plan step. |
 
 **Privacy:**
-- Only column names, types and statistics are sent; sample rows are opt-in.
+- **Your data stays on your computer.** Training, models and results never leave it, and the AI assistant is off until you connect one.
+- **With a local model** (Ollama, LM Studio), nothing leaves your computer at all.
+- **With a cloud provider** (Claude, OpenAI, Gemini), the AI gets a summary of the table, not the table:
+  - column names and types;
+  - missing and distinct counts and numeric summaries (minimum, maximum, mean, spread);
+  - the outcome's categories and how often each occurs;
+  - the data checks.
+- **No rows are ever sent** unless you turn on *Let the AI see sample rows* in Settings. Then it also gets the first five rows and each column's most common values.
+- **AI text categories** are the one feature that needs actual texts: it sends a sample of the text column you chose, and asks you to confirm before using a cloud provider.
 - Every prompt and answer is logged locally.
 - API keys live in the OS keychain (or a user-only file) and never reach the browser in full.
 - Claude needs an API key, because Anthropic doesn't allow third-party apps to use a Claude.ai subscription.

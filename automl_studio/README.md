@@ -1,8 +1,9 @@
 # AutoML Studio
 
-A local web app for building classification models without writing code, on top of the `automl_v2` core.
-It runs on your computer; data never leaves it unless you turn on an AI provider, and even then only column
-statistics are sent by default.
+A local web app for building classification and regression models without writing code, on top of the
+`automl_v2` core. Your data stays on your computer: training, models and results never leave it. The optional AI
+assistant gets a summary of the table (column names, types and statistics), never your rows, unless you allow
+sample rows in Settings; with a local model (Ollama, LM Studio) nothing leaves your computer at all.
 
 ```bash
 pip install -r requirements-v2.txt -r requirements-studio.txt
@@ -76,7 +77,7 @@ Anthropic, OpenAI and Gemini use their own SDKs; Ollama is called over its local
 Every answer must match a JSON schema, using the provider's structured-output mode. A failed validation is sent back once for correction. Every prompt and answer is stored in `~/.automl_studio/llm_log/`.
 
 **Privacy and security**
-- Sample rows are sent only if you allow it in Settings.
+- Your data stays on your computer. A cloud AI provider receives a summary of the table (column names, types, missing and distinct counts, numeric summaries, the outcome's categories, the data checks), never rows; rows are sent only if you allow sample rows in Settings. With a local model nothing leaves the computer.
 - Keys go to the OS keychain when `keyring` is installed, otherwise to a file only your user can read. They are never sent back to the browser in full.
 - The server listens on 127.0.0.1 only and rejects non-localhost Host headers (DNS rebinding).
 - Every API call needs a per-session token that only the served page knows.

@@ -123,8 +123,8 @@ export default function SettingsView({ settings, onChange }: { settings: Setting
         <label className="toggle">
           <input type="checkbox" checked={settings.share_samples} onChange={(e) => save({ share_samples: e.target.checked })} />
           <span>
-            Let the AI see the first five rows and the most common values of each column
-            <span className="small muted" style={{ display: "block" }}>Off by default: only column names, types and statistics are sent. Every request and answer is kept in the studio's llm_log folder.</span>
+            Let the AI see sample rows: the first five rows and the most common values of each column
+            <span className="small muted" style={{ display: "block" }}>Off by default. Your data stays on your computer: without this, a cloud AI gets only a summary of the table (column names and types, missing and distinct counts, numeric summaries, the outcome's categories), never rows. A local model (Ollama, LM Studio) keeps everything on your computer either way. Every request and answer is kept in the studio's llm_log folder.</span>
           </span>
         </label>
       </section>
