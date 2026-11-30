@@ -165,6 +165,10 @@ def regression_walk(p, url: str, shots: Shots) -> None:
     page.get_by_role("button", name="LightGBM").first.click()
     expect(page.get_by_role("heading", name="Strengths").first).to_be_visible()
     shots.take(page, "guide", full_page=False)
+    page.get_by_role("tab", name="Meta-learning").click()
+    expect(page.get_by_role("heading", name="Meta-learning for AutoML")).to_be_visible()
+    shots.take(page, "guide-meta-learning", full_page=False)
+    page.get_by_role("tab", name="Model families").click()
     page.get_by_role("button", name="Plan", exact=True).click()
     heading(page, "How should the search run?")
     expect(page.get_by_role("button", name="Quick look")).to_have_attribute("aria-pressed", "true")  # kept

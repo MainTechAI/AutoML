@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Swatch } from "../components/families";
+import Markdown from "../components/Markdown";
+import { memory } from "../api";
 import { ErrorNote, Head } from "../components/ui";
 import type { Task } from "../types";
 
@@ -87,7 +89,40 @@ function Card({ f, open, toggle, task }: { f: Family; open: boolean; toggle: () 
   );
 }
 
-export default function GuideView({ task: current }: { task: Task | null }) {
+// The wiki: the model guide (generated from the search spaces) and articles from docs/wiki (built from cited sources).
+const ARTICLES = [
+  { id: "models", title: "Model families" },
+  { id: "meta-learning", title: "Meta-learning", load: () => import("../../../../docs/wiki/meta-learning.md?raw") },
+] as const;
+
+function Article({ id }: { id: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const a = ARTICLES.find((x) => x.id === id);
+    if (a && "load" in a) a.load().then((m) => setText(m.default)).catch((e) => setError(String(e)));
+  }, [id]);
+  if (error) return <ErrorNote message={error} />;
+  return text ? <Markdown source={text} /> : <p className="muted">Loading…</p>;
+}
+
+export default function GuideView({ task }: { task: Task | null }) {
+  const [article, setArticle] = useState<string>(() => memory.get("guide-article") ?? "models");
+  useEffect(() => { memory.set("guide-article", article); }, [article]);
+  return (
+    <>
+      <div className="chips wiki-tabs" role="tablist" aria-label="Guide articles">
+        {ARTICLES.map((a) => (
+          <button key={a.id} role="tab" className="chip" aria-selected={article === a.id} aria-pressed={article === a.id}
+            onClick={() => setArticle(a.id)}>{a.title}</button>
+        ))}
+      </div>
+      {article === "models" ? <ModelGuide task={task} /> : <Article id={article} />}
+    </>
+  );
+}
+
+function ModelGuide({ task: current }: { task: Task | null }) {
   const [guide, setGuide] = useState<Guide | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [task, setTask] = useState<Task | "all">(current ?? "all");

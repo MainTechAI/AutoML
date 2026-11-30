@@ -156,7 +156,7 @@ function Studio({ leave }: { leave: () => void }) {
                 <span className="ico" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3.5 4.5c2-.8 4.2-.8 6.5.6 2.3-1.4 4.5-1.4 6.5-.6v11c-2-.8-4.2-.8-6.5.6-2.3-1.4-4.5-1.4-6.5-.6z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M10 5.1v11" stroke="currentColor" strokeWidth="1.6" /></svg>
                 </span>
-                <span className="label">Model guide</span>
+                <span className="label">Guide</span>
               </button>
             </li>
             <li>

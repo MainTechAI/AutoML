@@ -163,7 +163,9 @@ Comment, description and ticket columns carry real signal, and every distinct se
   - **Small and fast model** (under 2 MB and 50 ms per prediction)
 - **Plain-language controls:** search time, the metric to optimise (for a number: RMSE, MAE or R², each explained), how to treat rare outcomes (class weights, threshold tuning, over- or under-sampling, SMOTE), model size and prediction-time limits, and model families.
 - **Model families:** LightGBM, XGBoost, CatBoost, scikit-learn histogram boosting, random forest, extra trees, logistic regression, SVM, k-nearest neighbours, neural network (MLP). **12 more, opt-in** (the classic models of the original auto_ml; not part of the benchmarked default): linear and quadratic discriminant analysis, Gaussian naive Bayes, decision tree, AdaBoost, bagged trees, Gaussian process, SGD linear model, linear SVM, ridge, nearest centroid, and a class-frequency baseline.
-- **Model guide:** every family explained in the app (Model guide in the sidebar) and in [docs/models.md](docs/models.md): how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric.
+- **Guide (a small wiki):** in the app (Guide in the sidebar) and in [docs/wiki](docs/wiki/README.md).
+  - **Model families** ([docs/models.md](docs/models.md)): every family explained: how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric.
+  - **Meta-learning for AutoML** ([docs/wiki/meta-learning.md](docs/wiki/meta-learning.md)): warm starts, portfolios, transfer for Bayesian optimisation, learned optimisers, LLMs and tabular foundation models, with 93 cited papers and what this project measured.
 - **Regression families:** the same boosting, forest, SVM, kNN and MLP families as regressors, with ridge regression in place of logistic regression; opt-in: lasso, elastic net, Huber (robust to outliers), decision tree, AdaBoost, bagged trees, Gaussian process, SGD, linear SVR and a mean baseline.
 
 ### 4. Search: the `automl_v2` core
