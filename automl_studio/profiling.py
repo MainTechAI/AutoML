@@ -12,6 +12,7 @@ import pandas as pd
 
 MAX_PROFILE_ROWS = 50_000   # checks run on a sample; enough for every statistic below
 LEAK_SCORE = 0.98           # one column alone predicting the target this well is almost never real
+TASKS = ("classification", "regression")
 FIX_ACTIONS = ("drop_column", "convert_datetime", "drop_rare_classes", "text_categories")
 
 
@@ -43,6 +44,32 @@ def _check(cid, severity, title, detail, column=None, fix=None):
     return dict(id=cid, severity=severity, title=title, detail=detail, column=column, fix=fix)
 
 
+def _single_column_r2(x: pd.Series, y: pd.Series) -> float:
+    """R^2 of a depth-6 tree on one column (3-fold CV): the leakage screen for a numeric target."""
+    from sklearn.model_selection import KFold, cross_val_score
+    from sklearn.tree import DecisionTreeRegressor
+    if pd.api.types.is_numeric_dtype(x):
+        X = x.fillna(x.median() if x.notna().any() else 0).to_numpy().reshape(-1, 1)
+    else:
+        X = x.astype(str).astype("category").cat.codes.to_numpy().reshape(-1, 1)
+    if len(y) < 30 or y.nunique() < 2:
+        return 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return float(cross_val_score(DecisionTreeRegressor(max_depth=6, random_state=0), X, y,
+                                     cv=KFold(3, shuffle=True, random_state=0), scoring="r2").mean())
+
+
+def target_task(df: pd.DataFrame, target: str, kind: str | None = None) -> str:
+    """"regression" for a numeric column with many different values, else "classification" (binary or
+    multiclass). A numeric column with few values (ratings, counts) is a classification by default."""
+    s = df[target]
+    kind = kind or _kind(s.sample(min(len(s), MAX_PROFILE_ROWS), random_state=0) if len(s) > MAX_PROFILE_ROWS else s)
+    if kind == "numeric" and s.nunique() > max(20, 0.05 * len(df)):
+        return "regression"
+    return "classification"
+
+
 def _single_column_score(x: pd.Series, y: pd.Series) -> float:
     """Balanced accuracy of a depth-3 tree on one column (3-fold CV). Fast leakage screen."""
     from sklearn.model_selection import cross_val_score
@@ -60,7 +87,11 @@ def _single_column_score(x: pd.Series, y: pd.Series) -> float:
                                      scoring="balanced_accuracy").mean())
 
 
-def profile(df: pd.DataFrame, target: str | None = None) -> dict:
+def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None) -> dict:
+    """``task``: None decides from the column (``target_task``); "regression" or "classification" overrides it
+    (a numeric target can be predicted either as a number or as categories)."""
+    if task not in (None, *TASKS):
+        raise ValueError(f"task must be one of {TASKS}")
     n = len(df)
     sample = df.sample(MAX_PROFILE_ROWS, random_state=0) if n > MAX_PROFILE_ROWS else df
     columns, checks = [], []
@@ -121,15 +152,35 @@ def profile(df: pd.DataFrame, target: str | None = None) -> dict:
         y = sample[target]
         counts = df[target].astype(str).where(df[target].notna()).value_counts()
         kind_y = next(col["kind"] for col in columns if col["name"] == target)
-        task = "binary" if len(counts) == 2 else "multiclass"
-        if kind_y == "numeric" and df[target].nunique() > max(20, 0.05 * n):
-            task = "regression"
+        auto = target_task(df, target, kind_y)
+        chosen = task or auto
+        if chosen == "regression" and kind_y != "numeric":
+            chosen = "classification"
+            checks.append(_check("not_numeric", "warning", f"“{target}” is not a number",
+                                 "It can only be predicted as categories.", target))
+        task = "regression" if chosen == "regression" else ("binary" if len(counts) == 2 else "multiclass")
         tgt = dict(name=target, task=task, classes=[dict(value=str(k), count=int(v)) for k, v in counts.head(50).items()],
-                   n_classes=int(len(counts)), missing=int(df[target].isna().sum()))
+                   n_classes=int(len(counts)), missing=int(df[target].isna().sum()),
+                   numeric=kind_y == "numeric", suggested_task=auto)
         if task == "regression":
-            checks.append(_check("regression", "critical", f"“{target}” is a continuous number",
-                                 "This studio builds classifiers so far. Choose a column with a few categories, or "
-                                 "group the numbers into ranges first.", target))
+            v = pd.to_numeric(df[target], errors="coerce").dropna()
+            tgt["classes"], tgt["n_classes"] = [], 0
+            q = v.quantile([0.0, 0.25, 0.5, 0.75, 1.0]).tolist()
+            skew = float(v.skew()) if len(v) > 2 else 0.0
+            hist, edges = np.histogram(v, bins=min(30, max(5, int(np.sqrt(len(v))))))
+            tgt["stats"] = dict(mean=float(v.mean()), std=float(v.std()) if len(v) > 1 else 0.0, min=q[0], q1=q[1],
+                                median=q[2], q3=q[3], max=q[4], skew=skew, unique=int(v.nunique()),
+                                histogram=dict(counts=hist.tolist(), edges=[float(e) for e in edges]))
+            if pd.to_numeric(df[target], errors="coerce").notna().sum() < df[target].notna().sum():
+                checks.append(_check("target_not_numeric", "warning", f"Some values of “{target}” are not numbers",
+                                     "Those rows are left out of training and testing.", target))
+            if abs(skew) > 2 and v.min() >= 0:
+                checks.append(_check("skewed_target", "info", f"“{target}” is strongly skewed (skewness {skew:.1f})",
+                                     "A few very large values dominate RMSE, so the model works hardest on them. If "
+                                     "typical rows matter more, judge models by MAE.", target))
+            if len(v) < 2 or v.nunique() < 2:
+                checks.append(_check("one_class", "critical", "The target has only one value",
+                                     "A model needs the target to vary to learn from it.", target))
         elif len(counts) < 2:
             checks.append(_check("one_class", "critical", "The target has only one value",
                                  "A model needs at least two outcomes to learn from.", target))
@@ -151,22 +202,25 @@ def profile(df: pd.DataFrame, target: str | None = None) -> dict:
         if tgt["missing"]:
             checks.append(_check("target_missing", "info", f"{tgt['missing']} rows have no target value",
                                  "They are left out of training and testing.", target))
-        if task != "regression" and len(counts) >= 2:
-            yy = y.astype(str)
-            ok = y.notna()
+        regression = task == "regression"
+        if regression or len(counts) >= 2:
+            yy = pd.to_numeric(y, errors="coerce") if regression else y.astype(str)
+            ok = yy.notna() if regression else y.notna()
+            score_fn = _single_column_r2 if regression else _single_column_score
+            what = "R²" if regression else "balanced accuracy"
             for col in columns:
                 c = col["name"]
                 if c == target or col["kind"] == "empty" or (col["unique"] <= 1 and col["missing"] == 0):
                     continue
-                score = _single_column_score(sample.loc[ok, c], yy[ok])
+                score = score_fn(sample.loc[ok, c], yy[ok])
                 if score >= LEAK_SCORE:
                     checks.append(_check("leakage", "critical", f"“{c}” predicts the target almost perfectly",
-                                         f"On its own it reaches {score:.1%} balanced accuracy. This usually means "
+                                         f"On its own it reaches {score:.1%} {what}. This usually means "
                                          "it is recorded after the outcome (target leakage) and won't be available "
                                          "when you predict.", c, dict(action="drop_column", column=c)))
                     continue
                 miss = sample.loc[ok, c].isna()
-                if 0.02 < miss.mean() < 0.98 and _single_column_score(miss.astype(int), yy[ok]) >= 0.95:
+                if 0.02 < miss.mean() < 0.98 and score_fn(miss.astype(int), yy[ok]) >= 0.95:
                     checks.append(_check("missing_leak", "critical", f"Whether “{c}” is filled reveals the target",
                                          "The column is empty for one outcome and filled for another, typical for "
                                          "fields completed after the event (e.g. a cancellation date).", c,
@@ -186,10 +240,18 @@ def llm_view(prof: dict, df: pd.DataFrame | None = None, share_samples: bool = F
     return view
 
 
-def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict]) -> tuple[pd.DataFrame, list[str]]:
-    """Apply fix actions; returns the new frame and a human-readable log."""
-    df = df[df[target].notna()].copy()
+def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict],
+                task: str = "classification") -> tuple[pd.DataFrame, list[str]]:
+    """Apply fix actions; returns the new frame and a human-readable log. For regression the target becomes
+    numbers and rows without a numeric target are dropped."""
     log = []
+    if task == "regression":
+        y = pd.to_numeric(df[target], errors="coerce")
+        bad = int((y.isna() & df[target].notna()).sum())
+        df = df.assign(**{target: y})
+        if bad:
+            log.append(f"Left out {bad} rows whose “{target}” is not a number")
+    df = df[df[target].notna()].copy()
     for fx in fixes or []:
         action, col = fx.get("action"), fx.get("column")
         if action not in FIX_ACTIONS:
@@ -211,7 +273,7 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict]) -> tuple[pd.Da
                     df[f"{col}_{part}"] = vals
             df = df.drop(columns=[col])
             log.append(f"Split “{col}” into date parts")
-        elif action == "drop_rare_classes":
+        elif action == "drop_rare_classes" and task != "regression":
             counts = df[target].value_counts()
             keep = counts[counts >= int(fx.get("min_count", 5))].index
             removed = int((~df[target].isin(keep)).sum())

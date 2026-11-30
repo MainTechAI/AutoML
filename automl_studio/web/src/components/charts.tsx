@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { TrialEvent } from "../types";
 import { family, Marker, sortFamilies, Swatch } from "./families";
-import { fmtMetric, METRIC_NAMES } from "./ui";
+import { fmtMetric, fmtNumber, LOWER_IS_BETTER, METRIC_NAMES } from "./ui";
 
 // Thin marks, recessive grid, hover tooltips on every mark. Text uses text tokens. Trials are coloured and
 // shaped by model family (families.tsx); single-series charts use --series.
@@ -37,7 +37,7 @@ export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; m
   const { tip, setTip } = useTip();
   const [focus, setFocus] = useState<string | null>(null);
   const W = 720, H = 260, L = 52, R = 16, T = 14, B = 34;
-  const lower = metric === "log_loss";
+  const lower = LOWER_IS_BETTER.has(metric);
   const data = trials.filter((t) => Number.isFinite(t.score));
   const { x, y, best, yt, xt } = useMemo(() => {
     const scores = data.map((d) => d.score);
@@ -79,7 +79,7 @@ export function TrialChart({ trials, metric, budget }: { trials: TrialEvent[]; m
           {yt.map((v) => <line key={v} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />)}
         </g>
         <g className="axis">
-          {yt.map((v) => <text key={v} x={L - 8} y={y(v) + 4} textAnchor="end">{v.toFixed(3)}</text>)}
+          {yt.map((v) => <text key={v} x={L - 8} y={y(v) + 4} textAnchor="end">{fmtMetric(metric, v)}</text>)}
           {xt.map((v) => <text key={v} x={x(v)} y={H - 10} textAnchor="middle">{Math.round(v)} s</text>)}
         </g>
         {best.length > 1 && (
@@ -210,6 +210,90 @@ export function ArmCompare({ arms, metric }: { arms: { title: string; value: num
           );
         })}
       </svg>
+      {tip}
+    </div>
+  );
+}
+
+/** How a numeric target's values are spread: one bar per bin, hover for the range and count. */
+export function Histogram({ counts, edges, label }: { counts: number[]; edges: number[]; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { tip, setTip } = useTip();
+  const W = 640, H = 170, L = 8, R = 8, T = 8, B = 26;
+  const max = Math.max(...counts, 1);
+  const bw = (W - L - R) / counts.length;
+  return (
+    <div className="chart" ref={ref} onMouseLeave={() => setTip(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        {counts.map((c, i) => {
+          const h = ((H - T - B) * c) / max;
+          return (
+            <g key={i}>
+              <rect x={L + i * bw + 1} y={H - B - h} width={Math.max(1, bw - 2)} height={h} rx={2} fill="var(--series)" />
+              <rect x={L + i * bw} y={T} width={bw} height={H - T - B} fill="transparent"
+                onMouseMove={(e) => {
+                  const box = ref.current!.getBoundingClientRect();
+                  setTip({ x: e.clientX - box.left, y: e.clientY - box.top,
+                    text: `${fmtNumber(edges[i])} to ${fmtNumber(edges[i + 1])}: ${c.toLocaleString()} rows` });
+                }} />
+            </g>
+          );
+        })}
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--hairline)" />
+        <g className="axis">
+          <text x={L} y={H - 8} textAnchor="start">{fmtNumber(edges[0])}</text>
+          <text x={W / 2} y={H - 8} textAnchor="middle">{fmtNumber((edges[0] + edges[edges.length - 1]) / 2)}</text>
+          <text x={W - R} y={H - 8} textAnchor="end">{fmtNumber(edges[edges.length - 1])}</text>
+        </g>
+      </svg>
+      {tip}
+    </div>
+  );
+}
+
+/** Predicted against actual values on the test rows, with the line where they are equal. */
+export function PredictedActual({ actual, predicted, target }: { actual: number[]; predicted: number[]; target: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { tip, setTip } = useTip();
+  const W = 520, H = 380, L = 64, R = 14, T = 12, B = 42;
+  const { lo, hi, t } = useMemo(() => {
+    const all = [...actual, ...predicted];
+    let lo = Math.min(...all), hi = Math.max(...all);
+    const pad = (hi - lo) * 0.04 || 1;
+    lo -= pad;
+    hi += pad;
+    return { lo, hi, t: ticks(lo, hi, 4) };
+  }, [actual, predicted]);
+  const x = (v: number) => L + ((v - lo) / (hi - lo)) * (W - L - R);
+  const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  return (
+    <div className="chart" ref={ref} onMouseLeave={() => setTip(null)} style={{ maxWidth: W + 40 }}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`Predicted against actual “${target}” for ${actual.length} test rows; points on the diagonal are exact`}>
+        <g className="grid">
+          {t.map((v) => <line key={`h${v}`} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />)}
+          {t.map((v) => <line key={`v${v}`} x1={x(v)} x2={x(v)} y1={T} y2={H - B} />)}
+        </g>
+        <g className="axis">
+          {t.map((v) => <text key={`y${v}`} x={L - 8} y={y(v) + 4} textAnchor="end">{fmtNumber(v)}</text>)}
+          {t.map((v) => <text key={`x${v}`} x={x(v)} y={H - B + 16} textAnchor="middle">{fmtNumber(v)}</text>)}
+          <text x={L + (W - L - R) / 2} y={H - 6} textAnchor="middle">Actual</text>
+          <text x={14} y={T + (H - T - B) / 2} textAnchor="middle" transform={`rotate(-90 14 ${T + (H - T - B) / 2})`}>Predicted</text>
+        </g>
+        <line x1={x(lo)} y1={y(lo)} x2={x(hi)} y2={y(hi)} stroke="var(--ink-3)" strokeDasharray="4 4" strokeWidth={1.5} />
+        {actual.map((a, i) => (
+          <circle key={i} cx={x(a)} cy={y(predicted[i])} r={3} fill="var(--series)" fillOpacity={0.45}
+            onMouseMove={(e) => {
+              const box = ref.current!.getBoundingClientRect();
+              setTip({ x: e.clientX - box.left, y: e.clientY - box.top,
+                text: `Actual ${fmtNumber(a)}, predicted ${fmtNumber(predicted[i])} (off by ${fmtNumber(Math.abs(predicted[i] - a))})` });
+            }} />
+        ))}
+      </svg>
+      <div className="legend">
+        <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="var(--series)" fillOpacity={0.6} /></svg>One test row</span>
+        <span><svg width="18" height="12" aria-hidden="true"><path d="M1 6h16" stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Exact predictions</span>
+      </div>
       {tip}
     </div>
   );

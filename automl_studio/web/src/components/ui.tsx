@@ -9,8 +9,22 @@ export const METRIC_NAMES: Record<string, string> = {
   f1: "F1",
   f1_macro: "F1 (macro)",
   mcc: "Matthews correlation",
+  rmse: "RMSE",
+  mae: "MAE",
+  r2: "R²",
 };
-export const LOWER_IS_BETTER = new Set(["log_loss"]);
+export const CLASSIFICATION_METRICS = ["roc_auc", "log_loss", "accuracy", "balanced_accuracy", "f1", "f1_macro", "mcc"];
+export const REGRESSION_METRICS = ["rmse", "mae", "r2"];
+export const LOWER_IS_BETTER = new Set(["log_loss", "rmse", "mae"]);
+
+/** A number in the target's own units: four significant digits, thousands separated. */
+export function fmtNumber(v: number | null | undefined): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const a = Math.abs(v);
+  if (a >= 1000) return Math.round(v).toLocaleString();
+  if (a === 0) return "0";
+  return (+v.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 });
+}
 
 /** An AI model is usable: a key is set, or the provider runs locally and needs none (Ollama, LM Studio). */
 export function aiReady(settings: { provider: string; keys: Record<string, string | null>; providers: { name: string; needs_key: boolean }[] } | null): boolean {
@@ -21,7 +35,8 @@ export function aiReady(settings: { provider: string; keys: Record<string, strin
 
 export function fmtMetric(metric: string, v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return metric === "log_loss" ? v.toFixed(3) : v.toFixed(3);
+  if (metric === "rmse" || metric === "mae") return fmtNumber(v);  // errors are in the target's units
+  return v.toFixed(3);
 }
 
 export function fmtBytes(b: number | null | undefined): string {

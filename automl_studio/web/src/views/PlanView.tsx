@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
-import { aiReady, Button, ErrorNote, fmtSeconds, Head, METRIC_NAMES } from "../components/ui";
+import { aiReady, Button, CLASSIFICATION_METRICS, ErrorNote, fmtSeconds, Head, METRIC_NAMES, REGRESSION_METRICS } from "../components/ui";
 import type { Fix, Plan, Settings } from "../types";
 
 interface AiPlan {
@@ -32,13 +32,14 @@ const EMBEDDERS: Record<string, string> = {
   best: "Best: Qwen3 embedding, multilingual (1.1 GB)",
 };
 
-export default function PlanView({ flow, update, settings, goSettings, started }: {
-  flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void;
+export default function PlanView({ flow, update, settings, goSettings, goGuide, started }: {
+  flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void; goGuide: () => void;
   started: (runId: string) => void;
 }) {
   const [presets, setPresets] = useState<Plan[]>([]);
-  const [models, setModels] = useState<{ name: string; title: string; default?: boolean }[]>([]);
-  const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? null);
+  const [catalog, setCatalog] = useState<Record<"classification" | "regression", { name: string; title: string; default?: boolean }[]>>({ classification: [], regression: [] });
+  const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? flow.draft ?? null);
+  useEffect(() => { if (plan) update({ draft: plan }); }, [plan, update]);  // survives a visit to the guide or settings
   const [ai, setAi] = useState<AiPlan | null>(null);
   const [compare, setCompare] = useState(!!flow.protocol);
   const [against, setAgainst] = useState<string | null>(null);
@@ -51,7 +52,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
 
   useEffect(() => {
     if (!flow.dataset || !flow.target) return;
-    api.get<Plan[]>(`/api/presets?dataset_id=${flow.dataset.id}&target=${encodeURIComponent(flow.target)}`)
+    api.get<Plan[]>(`/api/presets?dataset_id=${flow.dataset.id}&target=${encodeURIComponent(flow.target)}${flow.task ? `&task=${flow.task}` : ""}`)
       .then((ps) => {
         setPresets(ps);
         setPlan((p) => {
@@ -60,14 +61,15 @@ export default function PlanView({ flow, update, settings, goSettings, started }
         });
       })
       .catch((e) => setError((e as Error).message));
-    api.get<{ models: { name: string; title: string }[] }>("/api/health").then((h) => setModels(h.models)).catch(() => undefined);
-  }, [flow.dataset, flow.target]);
+    api.get<{ models: { name: string; title: string }[]; regression_models?: { name: string; title: string }[] }>("/api/health")
+      .then((h) => setCatalog({ classification: h.models, regression: h.regression_models ?? [] })).catch(() => undefined);
+  }, [flow.dataset, flow.target, flow.task]);
 
   async function askPlan() {
     setBusy("ai");
     setError(null);
     try {
-      const r = await api.post<AiPlan>("/api/assistant/plan", { dataset_id: flow.dataset!.id, target: flow.target, goal: flow.goal });
+      const r = await api.post<AiPlan>("/api/assistant/plan", { dataset_id: flow.dataset!.id, target: flow.target, goal: flow.goal, task: flow.task });
       setAi(r);
       setPlan({ ...r.plan, id: "ai" });
       setCompare(true);
@@ -91,7 +93,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
     const protocol = comparing && rigorous ? { scheme: "repeated_cv", repeats, folds } : null;
     try {
       const r = await api.post<{ id: string; notes: string[] }>("/api/runs",
-        { dataset_id: flow.dataset!.id, target: flow.target, also: flow.also, fixes: flow.fixes, arms, protocol });
+        { dataset_id: flow.dataset!.id, target: flow.target, also: flow.also, fixes: flow.fixes, arms, protocol, task: flow.task });
       update({ arms, runId: r.id });
       started(r.id);
     } catch (e) {
@@ -100,6 +102,8 @@ export default function PlanView({ flow, update, settings, goSettings, started }
     }
   }
 
+  const regression = (plan?.task ?? presets[0]?.task) === "regression";
+  const models = catalog[regression ? "regression" : "classification"];
   const set = (patch: Partial<Plan>) => setPlan((p) => (p ? { ...p, ...patch, id: p.id === "ai" ? "ai" : "custom" } : p));
   const defaults = models.filter((m) => m.default !== false).map((m) => m.name);
   const selectedModels = plan?.models ?? defaults;  // null: the default (benchmarked) families
@@ -169,15 +173,20 @@ export default function PlanView({ flow, update, settings, goSettings, started }
             <label className="field">
               Judge models by
               <select className="input" value={plan.metric} onChange={(e) => set({ metric: e.target.value })}>
-                {Object.entries(METRIC_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                {(regression ? REGRESSION_METRICS : CLASSIFICATION_METRICS).map((k) => <option key={k} value={k}>{METRIC_NAMES[k]}</option>)}
               </select>
+              {regression && <span className="small muted">{plan.metric === "mae" ? "Typical size of an error, in the target's units; every error counts the same."
+                : plan.metric === "r2" ? "Share of the variation the model explains: 1 is perfect, 0 is no better than always predicting the mean."
+                : "Typical size of an error, in the target's units; large errors count more."}</span>}
             </label>
-            <label className="field">
-              Rare outcomes
-              <select className="input" value={plan.imbalance ?? ""} onChange={(e) => set({ imbalance: e.target.value || null })}>
-                {Object.entries(IMBALANCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </label>
+            {!regression && (
+              <label className="field">
+                Rare outcomes
+                <select className="input" value={plan.imbalance ?? ""} onChange={(e) => set({ imbalance: e.target.value || null })}>
+                  {Object.entries(IMBALANCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+            )}
             <label className="field">
                 Max model size (MB)
                 <input className="input" type="number" min={0} step={0.5} placeholder="No limit"
@@ -216,7 +225,7 @@ export default function PlanView({ flow, update, settings, goSettings, started }
             </div>
           )}
           <div className="stack" style={{ gap: 8 }}>
-            <span className="small muted">Model families to try</span>
+            <span className="small muted">Model families to try · <button className="linkish" onClick={goGuide}>What are they? Open the model guide</button></span>
             {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
               <div key={gi} className="stack" style={{ gap: 6 }}>
                 {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models or for small tables.</span>}

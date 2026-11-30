@@ -1,28 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, disconnect, HOSTED, memory, mode } from "./api";
 import Backdrop from "./components/Backdrop";
-import { aiReady } from "./components/ui";
-import type { DatasetMeta, Fix, Plan, Profile, Settings, TrialEvent } from "./types";
+import { aiReady, LOWER_IS_BETTER } from "./components/ui";
+import type { DatasetMeta, Fix, Plan, Profile, Settings, Task, TrialEvent } from "./types";
 import DataView from "./views/DataView";
 import CheckView from "./views/CheckView";
 import PlanView from "./views/PlanView";
 import RunView from "./views/RunView";
 import ResultsView from "./views/ResultsView";
 import ResearchView from "./views/ResearchView";
+import GuideView from "./views/GuideView";
 import SettingsView from "./views/SettingsView";
 import ConnectView from "./views/ConnectView";
 
-export type View = "data" | "check" | "plan" | "run" | "results" | "research" | "settings";
+export type View = "data" | "check" | "plan" | "run" | "results" | "guide" | "research" | "settings";
 
 export interface Flow {
   dataset: DatasetMeta | null;
   target: string | null;
   /** More columns to predict: one model each, run one after another; the other targets are never inputs. */
   also: string[];
+  /** How a numeric target is predicted, when the user overrides the detected choice. */
+  task: Task | null;
   profile: Profile | null;
   fixes: Fix[];
   goal: string;
   arms: Plan[];
+  /** The plan being edited on the Plan step, kept while the user visits the guide or settings. */
+  draft: Plan | null;
   runId: string | null;
   /** Set by Research: run the comparison as an experiment (repeated cross-validation). */
   protocol: { repeats: number; folds: number; metric?: string } | null;
@@ -60,7 +65,7 @@ export default function App() {
 
 function Studio({ leave }: { leave: () => void }) {
   const [view, setView] = useState<View>("data");
-  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], profile: null, fixes: [], goal: "", arms: [], runId: null, protocol: null });
+  const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], task: null, profile: null, fixes: [], goal: "", arms: [], draft: null, runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
@@ -84,7 +89,7 @@ function Studio({ leave }: { leave: () => void }) {
         if (v) setView(v);
       }).catch(() => memory.set("dataset", null));
     else if (run && (link.get("view") === "results" || link.get("view") === "run")) setView(link.get("view") as View);
-    else if (link.get("view") === "research" || link.get("view") === "settings") setView(link.get("view") as View);
+    else if (["research", "settings", "guide"].includes(link.get("view") ?? "")) setView(link.get("view") as View);
   }, [update]);
 
   useEffect(() => {
@@ -101,6 +106,7 @@ function Studio({ leave }: { leave: () => void }) {
     plan: flow.arms.length > 0,
     run: !!flow.runId,
     results: false,
+    guide: false,
     research: false,
     settings: false,
   };
@@ -110,6 +116,7 @@ function Studio({ leave }: { leave: () => void }) {
     plan: done.data,
     run: !!flow.runId,
     results: !!flow.runId,
+    guide: true,
     research: true,
     settings: true,
   };
@@ -117,7 +124,7 @@ function Studio({ leave }: { leave: () => void }) {
 
   return (
     <>
-      <Backdrop trials={trials} better={metric === "log_loss" ? "lower" : "higher"} />
+      <Backdrop trials={trials} better={LOWER_IS_BETTER.has(metric) ? "lower" : "higher"} />
       <div className="shell">
         <nav className="rail glass" aria-label="Steps">
           <div className="brand">
@@ -141,6 +148,14 @@ function Studio({ leave }: { leave: () => void }) {
           </ol>
           <div className="sep" />
           <ul className="navlist">
+            <li>
+              <button className="nav" aria-current={view === "guide" ? "page" : undefined} onClick={() => setView("guide")}>
+                <span className="ico" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3.5 4.5c2-.8 4.2-.8 6.5.6 2.3-1.4 4.5-1.4 6.5-.6v11c-2-.8-4.2-.8-6.5.6-2.3-1.4-4.5-1.4-6.5-.6z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M10 5.1v11" stroke="currentColor" strokeWidth="1.6" /></svg>
+                </span>
+                <span className="label">Model guide</span>
+              </button>
+            </li>
             <li>
               <button className="nav" aria-current={view === "research" ? "page" : undefined} onClick={() => setView("research")}>
                 <span className="ico" aria-hidden="true">
@@ -174,6 +189,7 @@ function Studio({ leave }: { leave: () => void }) {
           {view === "data" && <DataView flow={flow} update={update} next={() => setView("check")} />}
           {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
           {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
+            goGuide={() => setView("guide")}
             started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
           {view === "run" && flow.runId && <RunView key={flow.runId} runId={flow.runId} onTrials={setTrials}
             finished={(firstOfGroup) => { if (firstOfGroup) update({ runId: firstOfGroup }); setView("results"); }}
@@ -184,6 +200,7 @@ function Studio({ leave }: { leave: () => void }) {
             trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
           {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
             setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
+          {view === "guide" && <GuideView task={flow.profile?.target ? (flow.profile.target.task === "regression" ? "regression" : "classification") : null} />}
           {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
         </main>
       </div>

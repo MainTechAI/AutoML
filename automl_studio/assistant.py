@@ -16,12 +16,20 @@ from .llm import Provider, ask
 
 Severity = Literal["info", "warning", "critical"]
 FixAction = Literal["drop_column", "convert_datetime", "drop_rare_classes", "none"]
-Metric = Literal["roc_auc", "log_loss", "accuracy", "balanced_accuracy", "f1", "f1_macro", "mcc"]
+Metric = Literal["roc_auc", "log_loss", "accuracy", "balanced_accuracy", "f1", "f1_macro", "mcc", "rmse", "mae", "r2"]
 Imbalance = Optional[Literal["class_weight", "threshold", "oversample", "undersample", "smote"]]
 
 SYSTEM = ("You are a senior machine-learning engineer helping someone who does not write code build a "
-          "classification model from a table. Be concrete and plain-spoken; name columns. Only rely on the "
-          "profile you are given; if something cannot be known from it, say so instead of guessing.")
+          "model from a table: a classifier when the target is categories, a regression model when it is a "
+          "number (the profile's target.task says which). Be concrete and plain-spoken; name columns. Only rely "
+          "on the profile you are given; if something cannot be known from it, say so instead of guessing.")
+
+
+def _metrics_note(prof: dict) -> str:
+    task = presets.task_of(prof)
+    return (f"Task: {task}. Allowed metrics for it: {presets.METRICS_BY_TASK[task]}"
+            + (" (rmse and mae: lower is better, in the target's units; r2: share of variance explained)."
+               if task == "regression" else "."))
 
 
 # ----------------------------------------------------------------------------- review
@@ -41,20 +49,24 @@ class Risk(BaseModel):
 class Review(BaseModel):
     summary: str = Field(description="Two or three sentences: what is being predicted and how ready the data is")
     risks: list[Risk]
-    metric: Metric = Field(description="Metric that best fits the goal and the class balance")
+    metric: Metric = Field(description="Metric that best fits the goal and the target (class balance, or for a "
+                                       "number whether large errors matter more: rmse, or typical ones: mae)")
     metric_reason: str
     questions: list[str] = Field(description="Questions whose answers would change the setup (e.g. timing of a column)")
 
 
-def review(provider: Provider, df, target: str, goal: str = "", share_samples: bool = False) -> dict:
-    prof = profiling.profile(df, target)
+def review(provider: Provider, df, target: str, goal: str = "", share_samples: bool = False,
+           task: str | None = None) -> dict:
+    prof = profiling.profile(df, target, task)
     view = profiling.llm_view(prof, df, share_samples)
-    prompt = (f"Goal stated by the user: {goal or '(not given)'}\nTarget column: {target}\n\n"
+    prompt = (f"Goal stated by the user: {goal or '(not given)'}\nTarget column: {target}\n{_metrics_note(prof)}\n\n"
               f"Data profile (JSON):\n{json.dumps(view, default=str)[:60000]}\n\n"
               "Review this problem before any model is trained. Confirm or dismiss each automatic check, add risks "
               "the checks missed (leakage, label definition, sampling, time ordering, fairness), and give a fix "
               "where one of the allowed actions applies. Otherwise use action 'none'.")
     out = ask(provider, SYSTEM, prompt, Review, effort="medium", log_name="review").model_dump()
+    if out["metric"] not in presets.METRICS_BY_TASK[presets.task_of(prof)]:
+        out["metric"] = presets.default_metric(prof)
     cols = set(df.columns)
     for r in out["risks"]:  # a fix may only touch columns that exist
         if r["fix"]["action"] != "none" and r["fix"]["column"] not in cols:
@@ -84,12 +96,15 @@ class PlanOut(BaseModel):
 
 
 def propose_plan(provider: Provider, df, target: str, goal: str = "", share_samples: bool = False,
-                 constraints: dict | None = None) -> dict:
-    prof = profiling.profile(df, target)
-    models = presets.available_models()
+                 constraints: dict | None = None, task: str | None = None) -> dict:
+    prof = profiling.profile(df, target, task)
+    task = presets.task_of(prof)
+    models = presets.available_models(task)
     prompt = (f"Goal: {goal or '(not given)'}\nTarget: {target}\nConstraints from the user: "
               f"{json.dumps(constraints or {})}\n\nAvailable model families (use these exact names): "
-              f"{json.dumps(models)}\nMetrics: {presets.METRICS}\n\nData profile:\n"
+              f"{json.dumps(models)}\n{_metrics_note(prof)}"
+              + (" There are no classes, so imbalance must be null." if task == "regression" else "")
+              + "\n\nData profile:\n"
               f"{json.dumps(profiling.llm_view(prof, df, share_samples), default=str)[:60000]}\n\n"
               "Propose an AutoML search plan. Pick model families that suit the data size and feature types, a "
               "time budget proportional to the data, the metric, an imbalance strategy if needed, size/latency "
@@ -98,7 +113,7 @@ def propose_plan(provider: Provider, df, target: str, goal: str = "", share_samp
               "(e.g. learning_rate, num_leaves, n_estimators, max_depth, min_samples_leaf, C).")
     raw = ask(provider, SYSTEM, prompt, PlanOut, effort="high", log_name="plan").model_dump()
     n_classes = (prof.get("target") or {}).get("n_classes", 2)
-    plan, notes = presets.validate_plan(dict(raw, models=raw["models"] or None), n_classes)
+    plan, notes = presets.validate_plan(dict(raw, models=raw["models"] or None), n_classes, task)
     cols = set(df.columns)
     fixes = [f for f in raw["fixes"] if f["action"] != "none" and f["column"] in cols]
     return dict(plan=dict(plan, title=raw["title"]), rationale=raw["rationale"], risks=raw["risks"], fixes=fixes,

@@ -85,10 +85,22 @@ def test_stopping_a_group_stops_the_targets_still_waiting_and_start_again_restar
     runner.cancel(again["id"])
 
 
-def test_continuous_extra_targets_and_experiments_are_refused():
+def test_a_numeric_extra_target_is_predicted_as_a_number():
     client, h, ds, plan = _setup()
     r = client.post("/api/runs", headers=h, json=dict(dataset_id=ds["id"], target="churn", also=["amount"], arms=[plan]))
-    assert r.status_code == 400 and "continuous" in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    first, second = r.json()["group"]
+    spec1 = storage.read_json(runner.run_dir(first) / "spec.json")
+    spec2 = storage.read_json(runner.run_dir(second) / "spec.json")
+    assert spec1["task"] == "classification" and spec1["arms"][0]["metric"] == "roc_auc"
+    assert spec2["task"] == "regression" and spec2["arms"][0]["metric"] == "rmse"
+    assert spec2["arms"][0]["models"] == ["ridge", "hist_gb"]  # logistic regression becomes ridge regression
+    assert any("“amount” is predicted as a number" in n for n in r.json()["notes"])
+    runner.cancel(first)
+
+
+def test_experiments_and_unknown_extra_targets_are_refused():
+    client, h, ds, plan = _setup()
     r = client.post("/api/runs", headers=h, json=dict(dataset_id=ds["id"], target="churn", also=["segment"],
                                                       arms=[plan, dict(plan, title="q")],
                                                       protocol=dict(scheme="repeated_cv", repeats=2, folds=2)))

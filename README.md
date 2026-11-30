@@ -3,7 +3,7 @@
 <h1 align="center">AutoML Studio</h1>
 
 <p align="center">
-  <b>Build classification models you can trust, from a spreadsheet, without writing code.</b><br>
+  <b>Build classification and regression models you can trust, from a spreadsheet, without writing code.</b><br>
   A local web app and Python library: data checks that catch leakage, an AutoML search with honest test results,
   rigorous experiments, data connectors, and an optional AI assistant that works with Claude, GPT, Gemini or local models.
 </p>
@@ -69,7 +69,7 @@ python -m automl_studio            # opens http://127.0.0.1:8765/; --desktop for
 **Python API**
 
 ```python
-from automl_v2 import AutoMLClassifier
+from automl_v2 import AutoMLClassifier, AutoMLRegressor
 
 clf = AutoMLClassifier(time_budget=300, metric="roc_auc",            # or accuracy, balanced_accuracy, f1, log_loss, ...
                        max_model_bytes=5_000_000, max_predict_ms=50)  # limits the saved model must meet
@@ -77,6 +77,9 @@ clf.fit(X_train, y_train)          # pandas DataFrame or numpy array; categorica
 clf.predict_proba(X_test)
 clf.leaderboard_                   # every trial with its score, size, latency and ensemble weight
 clf.save("model.joblib")           # the fitted predictor only; joblib.load() it anywhere
+
+reg = AutoMLRegressor(time_budget=300, metric="rmse")                # or mae, r2: a number instead of a class
+reg.fit(X_train, prices).predict(X_test)
 ```
 
 **The original 2020 PyQt GUI (legacy)**
@@ -92,9 +95,9 @@ The app is five steps, plus Research and Settings:
 
 | Step | What happens |
 |---|---|
-| **1 Data** | A file or a connector becomes a table; you pick the column to predict, or several: each gets its own model, trained one after another, and the other columns to predict are never used as its inputs. |
+| **1 Data** | A file or a connector becomes a table; you pick the column to predict, or several: each gets its own model, trained one after another, and the other columns to predict are never used as its inputs. Categories are classification; numbers (prices, amounts, durations) are regression. |
 | **2 Check** | Automatic data checks, each explained, with one-click fixes, and groups of similar rows to explore. |
-| **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. |
+| **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. The Model guide explains every model family. |
 | **4 Run** | A live search; every trial is plotted as it finishes. |
 | **5 Results** | Test scores with intervals, the model, what it relies on, and a download. |
 
@@ -123,7 +126,8 @@ Before any model is trained, deterministic checks look for:
 - **Columns that teach the wrong thing:** ID-like, constant, mostly empty.
 - **Free text and many-valued categories,** which get their own treatment instead of being treated as plain categories (see below).
 - **Dates:** split into year, month, weekday and hour in one click.
-- **Target problems:** imbalance with metric advice, rare classes, missing labels, and continuous targets, which are not supported yet.
+- **Target problems:** imbalance with metric advice, rare classes, missing labels; for a number, its distribution (histogram, quartiles) and strong skew, with advice on RMSE or MAE.
+- **Category or number:** a numeric target with many values is predicted as a number (regression), one with a few values (ratings, counts) as categories; one click switches.
 - **Dataset problems:** duplicate rows and very small data.
 
 Critical fixes are on by default; everything else is your call. The AI assistant can add a second opinion (below).
@@ -134,7 +138,7 @@ Critical fixes are on by default; everything else is your call. The AI assistant
 - **What you see:**
   - a map of the rows (PCA);
   - for each group, what sets it apart, in words: “tenure” lower: 8.2 on average vs 32.4;
-  - how often each outcome occurs in each group, against the whole table.
+  - how often each outcome occurs in each group, or for a number its average and median there, against the whole table.
 - **Exploration only:** the models never use the groups.
 
 ### Free text, with AI categories you review
@@ -157,17 +161,19 @@ Comment, description and ticket columns carry real signal, and every distinct se
   - **Balanced** (5 min)
   - **Best quality** (30 min)
   - **Small and fast model** (under 2 MB and 50 ms per prediction)
-- **Plain-language controls:** search time, the metric to optimise, how to treat rare outcomes (class weights, threshold tuning, over- or under-sampling, SMOTE), model size and prediction-time limits, and model families.
+- **Plain-language controls:** search time, the metric to optimise (for a number: RMSE, MAE or R², each explained), how to treat rare outcomes (class weights, threshold tuning, over- or under-sampling, SMOTE), model size and prediction-time limits, and model families.
 - **Model families:** LightGBM, XGBoost, CatBoost, scikit-learn histogram boosting, random forest, extra trees, logistic regression, SVM, k-nearest neighbours, neural network (MLP). **12 more, opt-in** (the classic models of the original auto_ml; not part of the benchmarked default): linear and quadratic discriminant analysis, Gaussian naive Bayes, decision tree, AdaBoost, bagged trees, Gaussian process, SGD linear model, linear SVM, ridge, nearest centroid, and a class-frequency baseline.
+- **Model guide:** every family explained in the app (Model guide in the sidebar) and in [docs/models.md](docs/models.md): how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric.
+- **Regression families:** the same boosting, forest, SVM, kNN and MLP families as regressors, with ridge regression in place of logistic regression; opt-in: lasso, elastic net, Huber (robust to outliers), decision tree, AdaBoost, bagged trees, Gaussian process, SGD, linear SVR and a mean baseline.
 
 ### 4. Search: the `automl_v2` core
 
 - **Leak-free pipelines:** encoding, imputation, scaling and resampling are fitted inside each cross-validation fold.
-- **Stratified, shuffled k-fold** with out-of-fold predictions. The returned model is the bag of fold models that was validated.
+- **Stratified, shuffled k-fold** with out-of-fold predictions (for regression, stratified on quantile bins of the target, so every fold sees the whole range). The returned model is the bag of fold models that was validated.
 - **Text and high-cardinality columns:** text features (TF-IDF + SVD, or local sentence embeddings) and frequency + target encoding, all inside the folds; trusted feature steps such as reviewed AI categories travel inside the saved model.
 - **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets kept apart from the benchmark; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
 - **Parallel trials** when single trials are cheap (TPE with a constant liar), one trial with all cores on big data.
-- **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits, cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
+- **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits (regression: ridge on the best models' predictions, and LightGBM on the columns plus predictions), cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
 - **Real constraints:** model size and single-row latency are feasibility constraints, checked again on the object that is saved.
 - **Greedy ensemble selection** (Caruana 2004) over out-of-fold predictions, within the size and latency limits.
 - **Threshold tuning** for binary label metrics.
@@ -317,7 +323,8 @@ flowchart LR
 | Time-aware and grouped validation splits (dates, repeated customer IDs) | 🗺️ planned | [#95](https://github.com/MainTechAI/AutoML/issues/95) |
 | Text columns, AI categories with review, high-cardinality encodings | ✅ shipped; 🗺️ native categoricals in GBDTs | [#96](https://github.com/MainTechAI/AutoML/issues/96) |
 | Misuse guardrails for local models, EU AI Act support | 🗺️ planned | [#98](https://github.com/MainTechAI/AutoML/issues/98) |
-| Regression, time series, explainability and model cards, MLflow, deployment | 🗺️ planned | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
+| Regression: `AutoMLRegressor` and every studio step (checks, plans, runs, experiments, results with predicted against actual) | ✅ not yet benchmarked like classification | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
+| Time series, explainability and model cards, MLflow, deployment | 🗺️ planned | [#81](https://github.com/MainTechAI/AutoML/issues/81) |
 
 ✅ available · 🚧 in progress · 🗺️ planned. Ideas and pull requests are welcome; open an issue first for larger changes.
 
@@ -326,7 +333,7 @@ flowchart LR
 | Path | What it is |
 |---|---|
 | [`automl_studio/`](automl_studio/README.md) | The web app: FastAPI backend (`server.py`, `runner.py`, `profiling.py`, `connectors.py`, `assistant.py`, `llm.py`) and the React UI (`web/`, built into `static/`). |
-| [`automl_v2/`](automl_v2/README.md) | The search core and Python API (`AutoMLClassifier`). |
+| [`automl_v2/`](automl_v2/README.md) | The search core and Python API (`AutoMLClassifier`, `AutoMLRegressor`). |
 | [`benchmarks/`](benchmarks/README.md) | Benchmark runner, Slurm scripts, container specs, aggregation and [results](benchmarks/RESULTS.md). |
 | `auto_ml/` | The original 2020 engine and PyQt desktop GUI. |
 | `meta_learning/` | OpenML meta-features and evaluation parsers for the legacy warm start (experimental). |

@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, mode, withToken } from "../api";
 import { systemName } from "../components/CatalogPicker";
-import { ArmCompare, BarList, Confusion } from "../components/charts";
+import { ArmCompare, BarList, Confusion, PredictedActual } from "../components/charts";
 import { family, Swatch } from "../components/families";
-import { Button, ErrorNote, fmtBytes, fmtMetric, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
+import { Button, ErrorNote, fmtBytes, fmtMetric, fmtNumber, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { ArmResult, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
 
@@ -11,7 +11,7 @@ function verdict(r: RunResult, metric: string): string {
   const c = r.comparisons[0];
   if (!c) return "";
   const a = r.arms[c.arm].title, b = r.arms[c.versus].title;
-  const d = Math.abs(c.difference).toFixed(3);
+  const d = fmtMetric(metric, Math.abs(c.difference));
   if (!c.significant)
     return `“${a}” and “${b}” differ by ${d} ${METRIC_NAMES[metric]}, which is within what chance alone produces on this test set (p = ${c.p_holm.toFixed(2)}). Treat them as equally good.`;
   return `“${c.better ? a : b}” is better by ${d} ${METRIC_NAMES[metric]} (p = ${c.p_holm.toFixed(3)} after correction), a difference unlikely to be chance.`;
@@ -81,7 +81,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
         Measured once on {res.n_test.toLocaleString()} rows the model never saw.{" "}
         {a.ci[0] != null && a.ci[1] != null
           ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>
-          : <>The test rows have too few examples of some class for a confidence interval{lower ? "; lower is better" : ""}.</>}
+          : <>{a.fit ? "Too few test rows" : "The test rows have too few examples of some class"} for a confidence interval{lower ? "; lower is better" : ""}.</>}
       </Head>
 
       {published?.benchmark && (() => {
@@ -149,15 +149,28 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
         <section className="panel stack">
           <h2>Which columns matter</h2>
           <p className="muted small">How much the test score drops when a column's values are shuffled. Near zero means the model barely uses it.</p>
-          <BarList label="Column importance" format={(v) => v.toFixed(3)}
-            items={a.importance.slice(0, 12).map((x) => ({ name: x.feature, value: x.importance, note: `± ${x.std.toFixed(3)}` }))} />
+          <BarList label="Column importance" format={(v) => fmtMetric(m, v)}
+            items={a.importance.slice(0, 12).map((x) => ({ name: x.feature, value: x.importance, note: `± ${fmtMetric(m, x.std)}` }))} />
         </section>
       )}
 
-      <section className="panel stack">
-        <h2>Where it is right and wrong</h2>
-        <Confusion matrix={a.confusion} classes={a.classes} />
-      </section>
+      {a.fit ? (
+        <section className="panel stack">
+          <h2>How close the predictions are</h2>
+          <p className="small">Half of the test predictions are within {fmtNumber(a.fit.errors.median)} of the true value, and 90% within {fmtNumber(a.fit.errors.p90)}.
+            {" "}The largest error is {fmtNumber(a.fit.errors.max)}.
+            {Math.abs(a.fit.errors.bias) > 0.1 * a.fit.errors.median
+              ? ` On average the model predicts ${fmtNumber(Math.abs(a.fit.errors.bias))} too ${a.fit.errors.bias > 0 ? "high" : "low"}.`
+              : " It is not systematically too high or too low."}</p>
+          <PredictedActual actual={a.fit.actual} predicted={a.fit.predicted} target={info.spec.target} />
+          <p className="muted small">Each point is a test row{a.fit.actual.length < res.n_test ? ` (a random ${a.fit.actual.length} of ${res.n_test.toLocaleString()})` : ""}. Points on the dashed line are exact; points above it are predicted too high.</p>
+        </section>
+      ) : a.confusion && (
+        <section className="panel stack">
+          <h2>Where it is right and wrong</h2>
+          <Confusion matrix={a.confusion} classes={a.classes} />
+        </section>
+      )}
 
       <section className="panel stack">
         <h2>Best models found</h2>

@@ -14,6 +14,12 @@ warm-start configurations belong (see ``AutoMLClassifier(warm_start=...)``).
 benchmark measured; the extras are the classic models of the original auto_ml
 (discriminant analysis, naive Bayes, single trees, AdaBoost, bagging, Gaussian
 processes, linear models, nearest centroid and a class-frequency baseline).
+
+``default_registry("regression")`` is the regression zoo (``regression_registry``): the same
+boosting, forest, kNN, SVM and MLP families as regressors, ridge regression in place of
+logistic regression, and as extras lasso, elastic net, Huber, single trees, AdaBoost,
+bagging, Gaussian processes, SGD, linear SVR and a mean baseline. Families shared by name
+with classification keep the same search-space parameter names.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ class Context:
     random_state: int = 0
     n_jobs: int = 1
     class_weight: str | None = None  # "balanced" or None
+    task: str = "classification"     # or "regression"
 
 
 @dataclass
@@ -287,7 +294,11 @@ def extra_families() -> list[ModelSpec]:
     ]
 
 
-def default_registry() -> dict[str, ModelSpec]:
+def default_registry(task: str = "classification") -> dict[str, ModelSpec]:
+    if task == "regression":
+        return regression_registry()
+    if task != "classification":
+        raise ValueError(f"unknown task {task!r}")
     reg: list[ModelSpec] = []
     if _has("lightgbm"):
         reg.append(ModelSpec("lightgbm", "native", _lgbm_build, _lgbm_suggest,
@@ -320,3 +331,220 @@ def default_registry() -> dict[str, ModelSpec]:
                   applicable=lambda c: c.n_rows >= 200),
     ]
     return {m.name: m for m in reg + extra_families()}
+
+
+# =========================================================================== regression
+def _scaled_target(model):
+    """Standardise the target for models whose fit depends on its scale (SVR's epsilon and C, MLP, SGD)."""
+    from sklearn.compose import TransformedTargetRegressor
+    from sklearn.preprocessing import StandardScaler
+    return TransformedTargetRegressor(regressor=model, transformer=StandardScaler())
+
+
+def _lgbm_reg(p, ctx):
+    from lightgbm import LGBMRegressor
+    return LGBMRegressor(n_estimators=p.get("n_estimators", 300), learning_rate=p.get("learning_rate", 0.05),
+                         num_leaves=p.get("num_leaves", 31), min_child_samples=p.get("min_child_samples", 20),
+                         colsample_bytree=p.get("colsample_bytree", 1.0), subsample=p.get("subsample", 1.0),
+                         subsample_freq=1 if p.get("subsample", 1.0) < 1.0 else 0,
+                         reg_lambda=p.get("reg_lambda", 0.0), random_state=ctx.random_state, n_jobs=ctx.n_jobs,
+                         verbose=-1)
+
+
+def _xgb_reg(p, ctx):
+    from xgboost import XGBRegressor
+    return XGBRegressor(n_estimators=p.get("n_estimators", 300), learning_rate=p.get("learning_rate", 0.05),
+                        max_depth=p.get("max_depth", 6), min_child_weight=p.get("min_child_weight", 1.0),
+                        subsample=p.get("subsample", 1.0), colsample_bytree=p.get("colsample_bytree", 1.0),
+                        reg_lambda=p.get("reg_lambda", 1.0), reg_alpha=p.get("reg_alpha", 0.0),
+                        tree_method="hist", random_state=ctx.random_state, n_jobs=ctx.n_jobs, verbosity=0)
+
+
+def _cat_reg(p, ctx):
+    from catboost import CatBoostRegressor
+    return CatBoostRegressor(iterations=p.get("iterations", 500), learning_rate=p.get("learning_rate", None),
+                             depth=p.get("depth", 6), l2_leaf_reg=p.get("l2_leaf_reg", 3.0), loss_function="RMSE",
+                             random_seed=ctx.random_state, thread_count=ctx.n_jobs, verbose=0,
+                             allow_writing_files=False)
+
+
+def _hgb_reg(p, ctx):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    return HistGradientBoostingRegressor(
+        learning_rate=p.get("learning_rate", 0.1), max_iter=p.get("max_iter", 200),
+        max_leaf_nodes=p.get("max_leaf_nodes", 31), min_samples_leaf=p.get("min_samples_leaf", 20),
+        l2_regularization=p.get("l2_regularization", 0.0), max_features=p.get("max_features", 1.0),
+        categorical_features=[i for i, m in enumerate(ctx.cat_mask) if m] or None,
+        early_stopping=False, random_state=ctx.random_state)
+
+
+def _forest_reg(cls_name):
+    def build(p, ctx):
+        from sklearn import ensemble
+        cls = getattr(ensemble, cls_name)
+        return cls(n_estimators=p.get("n_estimators", 300), max_features=p.get("max_features", 1.0),
+                   min_samples_leaf=p.get("min_samples_leaf", 1), n_jobs=ctx.n_jobs, random_state=ctx.random_state)
+    return build
+
+
+def _forest_reg_suggest(prefix):
+    def suggest(t):
+        return dict(max_features=t.suggest_float(f"{prefix}_max_features", 0.05, 1.0),
+                    min_samples_leaf=t.suggest_int(f"{prefix}_min_samples_leaf", 1, 32, log=True))
+    return suggest
+
+
+def _ridge_reg(p, ctx):
+    from sklearn.linear_model import Ridge
+    return Ridge(alpha=p.get("alpha", 1.0))
+
+
+def _svr(p, ctx):
+    from sklearn.svm import SVR
+    return _scaled_target(SVR(C=p.get("C", 1.0), gamma=p.get("gamma", "scale"), epsilon=p.get("epsilon", 0.1)))
+
+
+def _knn_reg(p, ctx):
+    from sklearn.neighbors import KNeighborsRegressor
+    return KNeighborsRegressor(n_neighbors=p.get("n_neighbors", 15), weights=p.get("weights", "distance"),
+                               n_jobs=ctx.n_jobs)
+
+
+def _mlp_reg(p, ctx):
+    from sklearn.neural_network import MLPRegressor
+    width, depth = p.get("width", 128), p.get("depth", 2)
+    return _scaled_target(MLPRegressor(hidden_layer_sizes=(width,) * depth, alpha=p.get("alpha", 1e-4),
+                                       learning_rate_init=p.get("learning_rate_init", 1e-3), early_stopping=True,
+                                       max_iter=500, random_state=ctx.random_state))
+
+
+def _lasso(p, ctx):
+    from sklearn.linear_model import Lasso
+    return _scaled_target(Lasso(alpha=p.get("alpha", 0.01), max_iter=5000))
+
+
+def _elastic_net(p, ctx):
+    from sklearn.linear_model import ElasticNet
+    return _scaled_target(ElasticNet(alpha=p.get("alpha", 0.01), l1_ratio=p.get("l1_ratio", 0.5), max_iter=5000))
+
+
+def _huber(p, ctx):
+    from sklearn.linear_model import HuberRegressor
+    return _scaled_target(HuberRegressor(epsilon=p.get("epsilon", 1.35), alpha=p.get("alpha", 1e-4), max_iter=1000))
+
+
+def _tree_reg(p, ctx):
+    from sklearn.tree import DecisionTreeRegressor
+    return DecisionTreeRegressor(max_depth=p.get("max_depth"), min_samples_leaf=p.get("min_samples_leaf", 1),
+                                 random_state=ctx.random_state)
+
+
+def _ada_reg(p, ctx):
+    from sklearn.ensemble import AdaBoostRegressor
+    from sklearn.tree import DecisionTreeRegressor
+    return AdaBoostRegressor(DecisionTreeRegressor(max_depth=p.get("max_depth", 3)),
+                             n_estimators=p.get("n_estimators", 50), learning_rate=p.get("learning_rate", 1.0),
+                             loss=p.get("loss", "linear"), random_state=ctx.random_state)
+
+
+def _bagging_reg(p, ctx):
+    from sklearn.ensemble import BaggingRegressor
+    from sklearn.tree import DecisionTreeRegressor
+    return BaggingRegressor(DecisionTreeRegressor(), n_estimators=p.get("n_estimators", 10),
+                            max_samples=p.get("max_samples", 1.0), max_features=p.get("max_features", 1.0),
+                            n_jobs=ctx.n_jobs, random_state=ctx.random_state)
+
+
+def _gp_reg(p, ctx):
+    from sklearn.gaussian_process import GaussianProcessRegressor
+    from sklearn.gaussian_process.kernels import RBF, Matern, WhiteKernel
+    kernel = {"rbf": RBF(), "matern15": Matern(nu=1.5), "matern25": Matern(nu=2.5)}[p.get("kernel", "rbf")]
+    return GaussianProcessRegressor(1.0 * kernel + WhiteKernel(), normalize_y=True, random_state=ctx.random_state)
+
+
+def _sgd_reg(p, ctx):
+    from sklearn.linear_model import SGDRegressor
+    return _scaled_target(SGDRegressor(loss=p.get("loss", "squared_error"), alpha=p.get("alpha", 1e-4),
+                                       penalty=p.get("penalty", "l2"), random_state=ctx.random_state))
+
+
+def _linear_svr(p, ctx):
+    from sklearn.svm import LinearSVR
+    return _scaled_target(LinearSVR(C=p.get("C", 1.0), epsilon=p.get("epsilon", 0.0), max_iter=5000,
+                                    random_state=ctx.random_state))
+
+
+def _dummy_reg(p, ctx):
+    from sklearn.dummy import DummyRegressor
+    return DummyRegressor(strategy="mean")
+
+
+def regression_registry() -> dict[str, ModelSpec]:
+    reg: list[ModelSpec] = []
+    if _has("lightgbm"):
+        reg.append(ModelSpec("lightgbm", "native", _lgbm_reg, _lgbm_suggest,
+                             portfolio=[{}, dict(learning_rate=0.03, num_leaves=128, min_child_samples=5,
+                                                 colsample_bytree=0.7, n_estimators=600)]))
+    if _has("catboost"):
+        reg.append(ModelSpec("catboost", "native", _cat_reg, _cat_suggest,
+                             applicable=lambda c: c.n_rows * c.n_features <= 5_000_000))
+    if _has("xgboost"):
+        reg.append(ModelSpec("xgboost", "native", _xgb_reg, _xgb_suggest))
+    reg += [
+        ModelSpec("hist_gb", "native", _hgb_reg, _hgb_suggest),
+        ModelSpec("random_forest", "tree", _forest_reg("RandomForestRegressor"), _forest_reg_suggest("rf")),
+        ModelSpec("extra_trees", "tree", _forest_reg("ExtraTreesRegressor"), _forest_reg_suggest("et")),
+        ModelSpec("ridge", "dense", _ridge_reg,
+                  lambda t: dict(alpha=t.suggest_float("ridge_alpha", 1e-3, 1e3, log=True))),
+        ModelSpec("svm", "dense", _svr,
+                  lambda t: dict(C=t.suggest_float("svm_C", 1e-2, 1e3, log=True),
+                                 gamma=t.suggest_float("svm_gamma", 1e-4, 1.0, log=True),
+                                 epsilon=t.suggest_float("svm_epsilon", 1e-3, 1.0, log=True)),
+                  applicable=lambda c: c.n_rows <= 5_000),
+        ModelSpec("knn", "dense", _knn_reg,
+                  lambda t: dict(n_neighbors=t.suggest_int("knn_n_neighbors", 1, 100, log=True),
+                                 weights=t.suggest_categorical("knn_weights", ["uniform", "distance"])),
+                  applicable=lambda c: c.n_rows <= 50_000),
+        ModelSpec("mlp", "dense", _mlp_reg,
+                  lambda t: dict(width=t.suggest_int("mlp_width", 16, 512, log=True),
+                                 depth=t.suggest_int("mlp_depth", 1, 3),
+                                 alpha=t.suggest_float("mlp_alpha", 1e-6, 1e-1, log=True),
+                                 learning_rate_init=t.suggest_float("mlp_lr", 1e-4, 1e-2, log=True)),
+                  applicable=lambda c: c.n_rows >= 200),
+        # extra (opt-in) families
+        ModelSpec("lasso", "dense", _lasso,
+                  lambda t: dict(alpha=t.suggest_float("lasso_alpha", 1e-5, 1.0, log=True)), default=False),
+        ModelSpec("elastic_net", "dense", _elastic_net,
+                  lambda t: dict(alpha=t.suggest_float("enet_alpha", 1e-5, 1.0, log=True),
+                                 l1_ratio=t.suggest_float("enet_l1_ratio", 0.05, 0.95)), default=False),
+        ModelSpec("huber", "dense", _huber,
+                  lambda t: dict(epsilon=t.suggest_float("huber_epsilon", 1.05, 3.0),
+                                 alpha=t.suggest_float("huber_alpha", 1e-6, 1.0, log=True)), default=False),
+        ModelSpec("decision_tree", "tree", _tree_reg,
+                  lambda t: dict(max_depth=t.suggest_int("dt_max_depth", 2, 30),
+                                 min_samples_leaf=t.suggest_int("dt_min_samples_leaf", 1, 100, log=True)),
+                  default=False),
+        ModelSpec("adaboost", "tree", _ada_reg,
+                  lambda t: dict(n_estimators=t.suggest_int("ada_n_estimators", 25, 500, log=True),
+                                 learning_rate=t.suggest_float("ada_learning_rate", 0.01, 2.0, log=True),
+                                 max_depth=t.suggest_int("ada_max_depth", 1, 6),
+                                 loss=t.suggest_categorical("ada_loss", ["linear", "square", "exponential"])),
+                  default=False),
+        ModelSpec("bagging", "tree", _bagging_reg,
+                  lambda t: dict(n_estimators=t.suggest_int("bag_n_estimators", 10, 200, log=True),
+                                 max_samples=t.suggest_float("bag_max_samples", 0.3, 1.0),
+                                 max_features=t.suggest_float("bag_max_features", 0.3, 1.0)), default=False),
+        ModelSpec("gaussian_process", "dense", _gp_reg,
+                  lambda t: dict(kernel=t.suggest_categorical("gp_kernel", ["rbf", "matern15", "matern25"])),
+                  applicable=lambda c: c.n_rows <= 2_000, default=False),
+        ModelSpec("sgd", "dense", _sgd_reg,
+                  lambda t: dict(loss=t.suggest_categorical("sgd_loss", ["squared_error", "huber"]),
+                                 alpha=t.suggest_float("sgd_alpha", 1e-6, 1e-1, log=True),
+                                 penalty=t.suggest_categorical("sgd_penalty", ["l2", "l1", "elasticnet"])),
+                  default=False),
+        ModelSpec("linear_svr", "dense", _linear_svr,
+                  lambda t: dict(C=t.suggest_float("lsvr_C", 1e-3, 1e2, log=True),
+                                 epsilon=t.suggest_float("lsvr_epsilon", 1e-4, 1.0, log=True)), default=False),
+        ModelSpec("dummy", "dense", _dummy_reg, lambda t: {}, default=False),
+    ]
+    return {m.name: m for m in reg}

@@ -74,3 +74,14 @@ def test_endpoint_caches_and_reports_errors(tmp_path, monkeypatch):
     assert body["k"] == 3 and "plan" not in body["columns"] and body["target"] == "churned"
     assert client.get(f"/api/datasets/{ds['id']}/clusters", params={"target": "nope"}, headers=h).status_code == 404
     assert client.get(f"/api/datasets/{ds['id']}/clusters", params={"target": "churned", "k": 12}, headers=h).status_code == 422
+
+
+def test_a_numeric_target_is_described_by_its_average_per_group():
+    df, lab = _table()
+    df["spend_next_year"] = np.where(lab == 1, 900.0, 100.0) + np.random.default_rng(0).normal(0, 10, len(df))
+    r = clusters(df.drop(columns=["churned"]), "spend_next_year", task="regression")
+    assert "spend_next_year" not in r["columns"]
+    nums = [g["target_numbers"] for g in r["groups"]]
+    assert all("outcomes" not in g for g in r["groups"])
+    assert max(n["mean"] for n in nums) > 850 and min(n["mean"] for n in nums) < 150
+    assert len({round(n["overall_mean"], 6) for n in nums}) == 1
