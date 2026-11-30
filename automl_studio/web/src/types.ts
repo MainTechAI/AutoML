@@ -74,8 +74,10 @@ export interface Profile {
 }
 
 export interface CatalogEntry {
-  id: number;
+  id: number | string;  // an OpenML dataset id, or a name for a dataset downloaded from its publisher
   name: string;
+  task?: "classification" | "regression";
+  source?: string;  // the publisher when not OpenML, e.g. "U.S. EIA"
   target: string;
   rows: number;
   features: number;

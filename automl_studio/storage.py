@@ -149,8 +149,17 @@ def read_table(path: Path, original_name: str, sheet: str | None = None) -> pd.D
     return pd.read_csv(path, sep=sep, low_memory=False)
 
 
+def _plain_dtypes(df: pd.DataFrame) -> pd.DataFrame:
+    """Columns typed by Arrow (Parquet files from NREL, for example) become ordinary NumPy columns: pandas doesn't
+    implement every operation for them (``%`` on double[pyarrow] raises), and the rest of the app expects NumPy."""
+    for c in df.columns:
+        if isinstance(df[c].dtype, pd.ArrowDtype):
+            df[c] = pd.Series(df[c].to_numpy(dtype=object, na_value=None), index=df.index).infer_objects()
+    return df
+
+
 def save_dataset(df: pd.DataFrame, name: str, source: dict | None = None) -> dict:
-    df = df.copy()
+    df = _plain_dtypes(df.copy())
     df.columns = [str(c).strip() or f"column_{i}" for i, c in enumerate(df.columns)]
     if df.columns.duplicated().any():
         seen: dict[str, int] = {}

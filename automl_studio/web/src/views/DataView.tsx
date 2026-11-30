@@ -62,13 +62,13 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
     }
   }
 
-  async function open(id: string, target: string | null = null) {
+  async function open(id: string, target: string | null = null, task: Flow["task"] = null) {
     setError(null);
     try {
       const meta = await api.get<DatasetMeta>(`/api/datasets/${id}`);
       memory.set("dataset", id);
       memory.set("target", target);
-      update({ dataset: meta, target, also: [], task: null, profile: null, fixes: [], arms: [], draft: null });
+      update({ dataset: meta, target, also: [], task, profile: null, fixes: [], arms: [], draft: null });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -94,7 +94,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
         ))}
       </div>
 
-      {source === "catalog" && <CatalogPicker imported={(m, target) => { setSource("file"); setRecent((old) => [m, ...old]); open(m.id, target); }} />}
+      {source === "catalog" && <CatalogPicker imported={(m, target, task) => { setSource("file"); setRecent((old) => [m, ...old]); open(m.id, target, task); }} />}
 
       {source !== "file" && connectors.find((c) => c.name === source) && (
         <ConnectorForm key={source} connector={connectors.find((c) => c.name === source)!} imported={(m) => { setSource("file"); open(m.id); }} />
@@ -167,6 +167,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
               <h2>{ds.name}</h2>
               <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns
                 {ds.source && ds.source.connector === "openml" && <>, from <a href={ds.source.url ?? "#"} target="_blank" rel="noreferrer">OpenML</a></>}
+                {ds.source && ds.source.connector === "catalog" && <>, from <a href={ds.source.url ?? "#"} target="_blank" rel="noreferrer">{ds.source.name ?? "its publisher"}</a></>}
                 {ds.source && ds.source.connector !== "file" && ds.source.connector !== "openml" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
             </div>
             <label className="field" style={{ minWidth: 260 }}>

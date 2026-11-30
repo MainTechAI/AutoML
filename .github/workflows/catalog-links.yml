@@ -1,0 +1,35 @@
+name: catalog links
+
+# The scientific datasets download from OpenML, the U.S. EIA and NREL. Their servers change without notice (OpenML
+# moved its file host in 2026 and every "Use" button broke), so check the real links weekly and whenever the
+# catalogue or its download code changes.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - automl_studio/catalog.json
+      - automl_studio/server.py
+      - automl_studio/storage.py
+      - benchmarks/build_studio_catalog.py
+      - tests/test_catalog_live.py
+      - .github/workflows/catalog-links.yml
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-v2.txt
+            requirements-studio.txt
+      - run: python -m pip install -r requirements-v2.txt -r requirements-studio.txt
+      - run: python -m pytest -q tests/test_catalog_live.py
+        env:
+          AUTOML_LIVE_TESTS: "1"
