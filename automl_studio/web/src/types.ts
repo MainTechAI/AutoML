@@ -171,6 +171,8 @@ export interface ArmResult {
   classes: string[];
   /** Regression: predicted against actual test values (a sample) and the size of the errors. */
   fit?: { actual: number[]; predicted: number[]; errors: { median: number; p90: number; max: number; bias: number } } | null;
+  /** The model against simple baselines on the same test rows; gain > 0 means the model is better. */
+  baselines?: Baseline[];
   importance: { feature: string; importance: number; std: number }[] | null;
   leaderboard: { trial: number; model: string; score: number; fit_s: number; size_kb: number; latency_ms: number; feasible: boolean; ensemble_weight: number; source: string }[];
   ensemble: { model: string; weight: number }[];
@@ -181,6 +183,17 @@ export interface ArmResult {
   threshold_note?: string | null;
   n_trials: number;
   fit_seconds: number;
+}
+
+export interface Baseline {
+  id: "random" | "majority" | "mean" | "median" | "linear" | "tree";
+  name: string;
+  about: string;
+  score: number;
+  gain: number;
+  ci: [number, number] | null;
+  better: boolean;
+  worse: boolean;
 }
 
 export interface Comparison {

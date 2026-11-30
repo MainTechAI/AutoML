@@ -396,3 +396,4 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
   .guide-head { grid-template-columns: auto minmax(0, 1fr); }
   .guide-badges { grid-column: 1 / -1; justify-content: flex-start; }
 }
+table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; text-overflow: clip; }

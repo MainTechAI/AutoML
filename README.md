@@ -99,7 +99,7 @@ The app is five steps, plus Research and Settings:
 | **2 Check** | Automatic data checks, each explained, with one-click fixes, and groups of similar rows to explore. |
 | **3 Plan** | Presets, an AI-proposed plan, or your own settings and limits. The Model guide explains every model family. |
 | **4 Run** | A live search; every trial is plotted as it finishes. |
-| **5 Results** | Test scores with intervals, the model, what it relies on, and a download. |
+| **5 Results** | Test scores with intervals, how much better the model is than guessing and than simple models, the model, what it relies on, and a download. |
 
 ### 1. Bring your data
 
@@ -183,6 +183,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 ### 5. Results you can act on
 
 - **Test score from rows held out before the search**, with a 95% bootstrap interval, plus accuracy, balanced accuracy, ROC AUC, log loss, F1 and MCC.
+- **Better than guessing?** The model is scored against random guessing, always giving the same answer (the most common class, or the mean and median of a number), and two simple models fitted on the same training rows (logistic or ridge regression, and a depth-3 decision tree). Each comparison has a 95% paired-bootstrap interval, and a plain verdict says whether the search beat them or whether a simple model would do (`automl_v2.baselines` in Python).
 - **The model you get:** which models it combines, the saved file size, and the time for one prediction, each against your limits.
 - **Labels that make sense on imbalanced data:** for two-outcome problems the decision threshold is chosen to maximise F1 on the search's validation predictions (like H2O), so a rare outcome such as churn is actually predicted. It is saved with the model.
 - **What the model relies on:** permutation importance, a confusion matrix, and a leaderboard of the best trials.
