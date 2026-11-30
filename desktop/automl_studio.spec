@@ -58,5 +58,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, i
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)  # noqa: F821
 if sys.platform == "darwin":
     app = BUNDLE(coll, name=f"{NAME}.app", icon=icon, bundle_identifier="org.maintechai.automlstudio",  # noqa: F821
-                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "2.2.0",
+                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "2.3.0",
                              "LSMinimumSystemVersion": "12.0"})
