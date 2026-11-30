@@ -131,10 +131,15 @@ function Studio({ leave }: { leave: () => void }) {
       <div className="shell">
         <nav className="rail glass" aria-label="Steps">
           <div className="brand">
-            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="15" fill="var(--lagoon)" />
-              <ellipse cx="16" cy="17" rx="9" ry="6" fill="none" stroke="#e6f3f4" strokeWidth="2" />
-              <ellipse cx="16" cy="17" rx="4" ry="2.5" fill="none" stroke="#e6f3f4" strokeWidth="2" />
+            <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">{/* the Constellation logo (docs/images/logo.svg) */}
+              <defs><linearGradient id="brand-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#15909a" /><stop offset="1" stopColor="#0b5a63" /></linearGradient></defs>
+              <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#brand-g)" />
+              <g fill="none" stroke="#e8f6f7" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" opacity="0.55">
+                <polyline points="15,44 25,24 36,36 48,16" /><polyline points="25,24 19,15" /><polyline points="36,36 47,45" />
+              </g>
+              <circle cx="15" cy="44" r="4" fill="#e8f6f7" /><circle cx="25" cy="24" r="4.5" fill="#e8f6f7" />
+              <circle cx="19" cy="15" r="3" fill="#e8f6f7" opacity="0.8" /><circle cx="36" cy="36" r="4" fill="#e8f6f7" />
+              <circle cx="47" cy="45" r="3" fill="#e8f6f7" opacity="0.8" /><circle cx="48" cy="16" r="6.5" fill="#7cf2c9" />
             </svg>
             AutoML Studio
           </div>

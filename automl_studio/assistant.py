@@ -1,6 +1,8 @@
 """AI features: problem review, search-plan proposal, and literature-grounded research reports.
 
-The LLM only ever sees the data profile (schema and statistics; sample rows only if the user opted in) and
+The data stays on the user's computer. The LLM only ever sees a summary of the table (profiling.llm_view: column
+names and types, missing and distinct counts, numeric summaries, the target's categories and the checks; sample rows
+and each column's most common values only if the user opted in) and
 returns JSON that is validated here. Its suggestions are treated as hypotheses: plans are checked against the
 model registry, fixes against the allowed actions, citations against the papers actually retrieved.
 """
