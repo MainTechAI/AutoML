@@ -36,7 +36,15 @@ MODEL_INFO = {
     "ridge": "Ridge classifier",
     "nearest_centroid": "Nearest centroid",
     "dummy": "Baseline (class frequencies)",
+    # neural networks in PyTorch (optional extra: automl-studio[torch]), CPU or GPU
+    "torch_mlp": "Neural network (PyTorch MLP)",
+    "resnet": "ResNet (PyTorch)",
+    "ft_transformer": "FT-Transformer (PyTorch)",
+    "lstm": "LSTM over columns (PyTorch)",
+    "gru": "GRU over columns (PyTorch)",
+    "cnn1d": "1-D CNN over columns (PyTorch)",
 }
+TORCH_HINT = 'Needs PyTorch: pip install "automl-studio[torch]" (a GPU is used automatically when present)'
 # regression: the same names where the family is the same, regression titles where they differ
 MODEL_INFO_REGRESSION = dict(
     MODEL_INFO, ridge="Ridge regression", svm="Support vector regression", sgd="Linear model (SGD)",
@@ -52,8 +60,16 @@ def task_of(prof: dict | None) -> str:
 
 
 def available_models(task: str = "classification") -> list[dict]:
+    """Every family for the task; ``available`` is False when its optional library (e.g. PyTorch) is missing, and
+    ``needs`` says how to install it."""
     info = MODEL_INFO_REGRESSION if task == "regression" else MODEL_INFO
-    return [dict(name=k, title=info.get(k, k), default=v.default) for k, v in default_registry(task).items()]
+    out = []
+    for k, v in default_registry(task, include_unavailable=True).items():
+        row = dict(name=k, title=info.get(k, k), default=v.default, available=v.installed())
+        if not row["available"]:
+            row["needs"] = TORCH_HINT if v.requires == "torch" else f"Needs the {v.requires} package"
+        out.append(row)
+    return out
 
 
 def default_metric(prof: dict) -> str:
@@ -70,7 +86,7 @@ def presets(prof: dict) -> list[dict]:
     tgt = prof.get("target") or {}
     task = task_of(prof)
     imbalance = "class_weight" if task == "classification" and tgt.get("minority_share", 1) < 0.1 else None
-    have = {m["name"] for m in available_models(task)}
+    have = {m["name"] for m in available_models(task) if m["available"]}
     swap = lambda names: [LINEAR[task] if m == "logreg" else m for m in names]  # noqa: E731
     n = prof.get("n_rows", 0)
     plans = [

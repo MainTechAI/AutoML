@@ -27,7 +27,8 @@ GROUPS = [
     ("linear", "Linear models", "A weighted sum of the columns. Fast, interpretable, strong when relationships are "
      "roughly straight lines."),
     ("kernel", "Kernel and neighbour methods", "Predict from how similar a row is to the training rows."),
-    ("neural", "Neural networks", "Layers of weighted sums with non-linear steps in between."),
+    ("neural", "Neural networks", "Layers of weighted sums with non-linear steps in between. The PyTorch families run "
+     "on an NVIDIA or Apple GPU when there is one, and need the optional PyTorch install."),
     ("probabilistic", "Probabilistic models", "Model how the data are distributed in each class."),
     ("baseline", "Baselines", "Ignore the columns; the score any real model has to beat."),
     ("stack", "Stackers", "Models trained on other models' predictions; built automatically after the search."),
@@ -385,6 +386,95 @@ FAMILIES: list[dict] = [
                "Nature 323.", "https://doi.org/10.1038/323533a0"),
               ("scikit-learn user guide: neural network models", SKL + "neural_networks_supervised.html")],
     ),
+    dict(
+        id="torch_mlp", name="Neural network (PyTorch MLP)", group="neural",
+        summary="A multilayer perceptron in PyTorch: like the scikit-learn MLP, but trained on a GPU when there is one.",
+        how="Layers of weighted sums with ReLU activations and dropout, trained with AdamW and weight decay, with early "
+            "stopping on 10% of the training rows and the best epoch kept. Inputs are clipped at 5 standard deviations "
+            "so one extreme value can't throw a prediction far off. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["Fast on a GPU", "Dropout and weight decay are tuned",
+              "Plain MLPs with well-tuned regularisation beat specialised architectures and even XGBoost on 40 "
+              "datasets in one large study"],
+        cons=["Tree models still usually win on medium-sized tables (around 10,000 rows)", "Sensitive to its settings",
+              "Needs the PyTorch install"],
+        use_when=["You have a GPU and many rows", "Smooth relationships between numeric columns",
+                  "As a diverse member of an ensemble of trees"],
+        avoid_when=["Small tables (used from 100 rows)", "A CPU-only machine with a short search budget"],
+        refs=[("Kadra, Lindauer, Hutter & Grabocka (2021). Well-tuned simple nets excel on tabular datasets. NeurIPS.",
+               "https://arxiv.org/abs/2106.11189"),
+              ("Grinsztajn, Oyallon & Varoquaux (2022). Why do tree-based models still outperform deep learning on tabular "
+               "data? NeurIPS Datasets and Benchmarks.", "https://arxiv.org/abs/2207.08815")],
+    ),
+    dict(
+        id="resnet", name="ResNet (PyTorch)", group="neural",
+        summary="An MLP with residual connections and batch normalisation: a strong, simple deep-learning baseline for tables.",
+        how="A first layer maps the columns to a hidden width; each residual block adds a small two-layer network's "
+            "output to its input (with batch normalisation and dropout), which makes deeper networks train reliably. "
+            "Trained like the PyTorch MLP. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["A strong baseline that earlier deep-learning work often left out", "Trains deeper networks stably",
+              "Fast on a GPU"],
+        cons=["No universally better choice than gradient boosting", "Needs the PyTorch install"],
+        use_when=["You want a solid neural network for a table", "With a GPU and many rows"],
+        avoid_when=["Small tables", "When boosting already wins and you need a small model"],
+        refs=[("Gorishniy, Rubachev, Khrulkov & Babenko (2021). Revisiting deep learning models for tabular data. NeurIPS.",
+               "https://arxiv.org/abs/2106.11959"), ("Grinsztajn, Oyallon & Varoquaux (2022). Why do tree-based models still outperform deep learning on tabular "
+               "data? NeurIPS Datasets and Benchmarks.", "https://arxiv.org/abs/2207.08815")],
+    ),
+    dict(
+        id="ft_transformer", name="FT-Transformer (PyTorch)", group="neural",
+        summary="A Transformer for tables: every column becomes a token, and attention learns how columns interact.",
+        how="The feature tokenizer turns each column's value into a vector (the value times a learned vector, plus a "
+            "learned bias); a classification token is added, and Transformer layers let every column attend to every "
+            "other. The classification token's final state predicts the target. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["Outperformed the other deep-learning architectures on most tasks in its benchmark",
+              "Learns interactions between columns"],
+        cons=["Attention cost grows with the square of the number of columns: used here for up to 100 columns",
+              "Slow on a CPU", "Still no universally better choice than gradient boosting"],
+        use_when=["A GPU, enough rows, and columns that interact"],
+        avoid_when=["Many columns", "CPU-only machines with short budgets"],
+        refs=[("Gorishniy, Rubachev, Khrulkov & Babenko (2021). Revisiting deep learning models for tabular data. NeurIPS.",
+               "https://arxiv.org/abs/2106.11959"), ("Vaswani et al. (2017). Attention is all you need. NeurIPS.", "https://arxiv.org/abs/1706.03762")],
+    ),
+    dict(
+        id="lstm", name="LSTM over columns (PyTorch)", group="neural",
+        summary="A recurrent network that reads the columns one after another; for comparison, since a table has no order.",
+        how="Each column becomes a token (as in the FT-Transformer), and a long short-term memory network reads the "
+            "tokens in column order, optionally in both directions; its final state predicts the target. LSTMs are "
+            "built for sequences: the order of a table's columns is arbitrary, so this assumes a structure tables "
+            "don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["Can model dependencies along an ordering of the columns", "Adds diversity to an ensemble"],
+        cons=["Column order is arbitrary in a table", "Slow on a CPU", "Used here for up to 100 columns"],
+        use_when=["Columns have a natural order (for example measurements over time stored as columns)",
+                  "Research and comparison"],
+        avoid_when=["Ordinary tables where column order means nothing"],
+        refs=[("Hochreiter & Schmidhuber (1997). Long short-term memory. Neural Computation 9(8).",
+               "https://doi.org/10.1162/neco.1997.9.8.1735")],
+    ),
+    dict(
+        id="gru", name="GRU over columns (PyTorch)", group="neural",
+        summary="A lighter recurrent network than the LSTM, reading the columns in order; also for comparison.",
+        how="Like the LSTM family, with gated recurrent units: fewer parameters, and often similar results. The same "
+            "caution applies: a table's column order is arbitrary. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["Fewer parameters than an LSTM, so faster", "Adds diversity to an ensemble"],
+        cons=["Column order is arbitrary in a table", "Used here for up to 100 columns"],
+        use_when=["Columns with a natural order", "Research and comparison"],
+        avoid_when=["Ordinary tables where column order means nothing"],
+        refs=[("Cho et al. (2014). Learning phrase representations using RNN encoder-decoder for statistical machine "
+               "translation. EMNLP.", "https://arxiv.org/abs/1406.1078")],
+    ),
+    dict(
+        id="cnn1d", name="1-D CNN over columns (PyTorch)", group="neural",
+        summary="Convolutions over neighbouring columns, pooled into a prediction; for comparison and ordered columns.",
+        how="Each column becomes a token; 1-D convolutions look at each column together with its neighbours, and "
+            "average and max pooling summarise the result. Neighbourhood only means something when columns have a "
+            "natural order. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+        pros=["Fast on a GPU", "Finds local patterns along ordered columns (for example a spectrum or a signal)"],
+        cons=["Column order is arbitrary in most tables", "Used here for up to 100 columns"],
+        use_when=["Columns that form a signal, a spectrum or another ordered measurement", "Research and comparison"],
+        avoid_when=["Ordinary tables where column order means nothing"],
+        refs=[("LeCun, Bottou, Bengio & Haffner (1998). Gradient-based learning applied to document recognition. "
+               "Proceedings of the IEEE 86(11).", "https://doi.org/10.1109/5.726791")],
+    ),
     # ------------------------------------------------------------------------------------------- baseline
     dict(
         id="dummy", name="Baseline", group="baseline",
@@ -502,8 +592,10 @@ def _limits(spec) -> str | None:
             out.append(f"up to {cap:,} rows")
     if probe(1_000, 300) and not probe(1_000, 301):
         out.append("up to 300 columns")
-    if probe(1_000, 10) and not probe(199, 10):
-        out.append("from 200 rows")
+    if probe(1_000, 10) and not probe(99, 10):  # a minimum number of rows: 100 or 200
+        out.append("from 100 rows" if probe(199, 10) else "from 200 rows")
+    if probe(1_000, 100) and not probe(1_000, 101):
+        out.append("up to 100 columns")
     if probe(100_000, 50) and not probe(200_000, 50):
         out.append("rows × columns up to 5 million")
     return ", ".join(out) or None
@@ -511,7 +603,7 @@ def _limits(spec) -> str | None:
 
 def build() -> dict:
     from automl_v2.spaces import default_registry
-    regs = {task: default_registry(task) for task in ("classification", "regression")}
+    regs = {task: default_registry(task, include_unavailable=True) for task in ("classification", "regression")}
     families = []
     for f in FAMILIES:
         entry = dict(f, refs=[dict(title=t, url=u) for t, u in f["refs"]])

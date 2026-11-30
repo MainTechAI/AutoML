@@ -55,6 +55,10 @@ class ModelSpec:
     portfolio: list[dict] = field(default_factory=lambda: [{}])
     applicable: Callable[[Context], bool] = lambda ctx: True
     default: bool = True                        # False: an extra family, searched only when named in models=
+    requires: str | None = None                 # a module that must be installed (e.g. "torch"); else the family is skipped
+
+    def installed(self) -> bool:
+        return self.requires is None or _has(self.requires)
 
 
 def _has(mod: str) -> bool:
@@ -294,11 +298,16 @@ def extra_families() -> list[ModelSpec]:
     ]
 
 
-def default_registry(task: str = "classification") -> dict[str, ModelSpec]:
-    if task == "regression":
-        return regression_registry()
-    if task != "classification":
+def default_registry(task: str = "classification", include_unavailable: bool = False) -> dict[str, ModelSpec]:
+    """The model families for a task. Families whose optional library is missing (``requires``) are left out
+    unless ``include_unavailable`` (the model guide describes every family)."""
+    if task not in ("classification", "regression"):
         raise ValueError(f"unknown task {task!r}")
+    reg = (regression_registry() if task == "regression" else _classification_registry()) | neural_families(task)
+    return reg if include_unavailable else {k: v for k, v in reg.items() if v.installed()}
+
+
+def _classification_registry() -> dict[str, ModelSpec]:
     reg: list[ModelSpec] = []
     if _has("lightgbm"):
         reg.append(ModelSpec("lightgbm", "native", _lgbm_build, _lgbm_suggest,
@@ -548,3 +557,63 @@ def regression_registry() -> dict[str, ModelSpec]:
         ModelSpec("dummy", "dense", _dummy_reg, lambda t: {}, default=False),
     ]
     return {m.name: m for m in reg}
+
+
+# =========================================================================== neural networks (PyTorch, optional)
+def _torch(arch: str, task: str):
+    def build(p, ctx):
+        from .neural import TorchClassifier, TorchRegressor
+        cls = TorchRegressor if task == "regression" else TorchClassifier
+        return cls(arch=arch, random_state=ctx.random_state, n_jobs=ctx.n_jobs, **p)
+    return build
+
+
+def _train_space(t, prefix: str) -> dict:
+    return dict(dropout=t.suggest_float(f"{prefix}_dropout", 0.0, 0.5),
+                lr=t.suggest_float(f"{prefix}_lr", 1e-4, 3e-3, log=True),
+                weight_decay=t.suggest_float(f"{prefix}_weight_decay", 1e-6, 1e-2, log=True),
+                batch_size=t.suggest_categorical(f"{prefix}_batch_size", [128, 256, 512]))
+
+
+def neural_families(task: str = "classification") -> dict[str, ModelSpec]:
+    """MLP, ResNet, FT-Transformer, LSTM, GRU and 1-D CNN in PyTorch (automl_v2.neural), on CPU or GPU. Opt-in, and
+    only when torch is installed. The token-based architectures attend to or read every column, so they are
+    limited to tables of up to 100 columns."""
+    few_columns = lambda c: c.n_rows >= 100 and c.n_features <= 100  # noqa: E731
+    enough_rows = lambda c: c.n_rows >= 100  # noqa: E731
+    specs = [
+        ModelSpec("torch_mlp", "dense", _torch("mlp", task),
+                  lambda t: dict(width=t.suggest_int("tmlp_width", 64, 1024, log=True),
+                                 depth=t.suggest_int("tmlp_depth", 1, 4), **_train_space(t, "tmlp")),
+                  applicable=enough_rows),
+        ModelSpec("resnet", "dense", _torch("resnet", task),
+                  lambda t: dict(width=t.suggest_int("resnet_width", 64, 512, log=True),
+                                 depth=t.suggest_int("resnet_depth", 1, 6), **_train_space(t, "resnet")),
+                  applicable=enough_rows),
+        ModelSpec("ft_transformer", "dense", _torch("ft_transformer", task),
+                  lambda t: dict(d_token=t.suggest_categorical("ftt_d_token", [64, 128, 192]),
+                                 depth=t.suggest_int("ftt_depth", 1, 4), **_train_space(t, "ftt")),
+                  applicable=few_columns),
+        ModelSpec("lstm", "dense", _torch("lstm", task),
+                  lambda t: dict(d_token=t.suggest_categorical("lstm_d_token", [16, 32, 64]),
+                                 width=t.suggest_int("lstm_width", 32, 256, log=True),
+                                 depth=t.suggest_int("lstm_depth", 1, 2),
+                                 bidirectional=t.suggest_categorical("lstm_bidirectional", [False, True]),
+                                 **_train_space(t, "lstm")),
+                  applicable=few_columns),
+        ModelSpec("gru", "dense", _torch("gru", task),
+                  lambda t: dict(d_token=t.suggest_categorical("gru_d_token", [16, 32, 64]),
+                                 width=t.suggest_int("gru_width", 32, 256, log=True),
+                                 depth=t.suggest_int("gru_depth", 1, 2),
+                                 bidirectional=t.suggest_categorical("gru_bidirectional", [False, True]),
+                                 **_train_space(t, "gru")),
+                  applicable=few_columns),
+        ModelSpec("cnn1d", "dense", _torch("cnn", task),
+                  lambda t: dict(d_token=t.suggest_categorical("cnn_d_token", [16, 32, 64]),
+                                 width=t.suggest_int("cnn_width", 32, 256, log=True),
+                                 depth=t.suggest_int("cnn_depth", 1, 4), **_train_space(t, "cnn")),
+                  applicable=few_columns),
+    ]
+    for s in specs:
+        s.default, s.requires = False, "torch"
+    return {s.name: s for s in specs}

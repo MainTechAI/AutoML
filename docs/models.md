@@ -10,7 +10,7 @@ Every model family AutoML Studio and `automl_v2` can search: how it works, its s
 - **Tree ensembles and single trees:** [Random forest](#random-forest), [Extremely randomised trees](#extra-trees), [Decision tree](#decision-tree), [Bagged decision trees](#bagging)
 - **Linear models:** [Logistic regression](#logreg), [Ridge](#ridge), [Lasso](#lasso), [Elastic net](#elastic-net), [Huber regression](#huber), [Linear model (SGD)](#sgd), [Linear SVM](#linear-svc), [Linear SVR](#linear-svr)
 - **Kernel and neighbour methods:** [Gaussian process](#gaussian-process), [Support vector machine](#svm), [k-nearest neighbours](#knn), [Nearest centroid](#nearest-centroid)
-- **Neural networks:** [Neural network (MLP)](#mlp)
+- **Neural networks:** [Neural network (MLP)](#mlp), [Neural network (PyTorch MLP)](#torch-mlp), [ResNet (PyTorch)](#resnet), [FT-Transformer (PyTorch)](#ft-transformer), [LSTM over columns (PyTorch)](#lstm), [GRU over columns (PyTorch)](#gru), [1-D CNN over columns (PyTorch)](#cnn1d)
 - **Probabilistic models:** [Linear discriminant analysis](#lda), [Quadratic discriminant analysis](#qda), [Gaussian naive Bayes](#naive-bayes)
 - **Baselines:** [Baseline](#dummy)
 - **Stackers:** [Stack (logistic)](#stack-logreg), [Stack (ridge)](#stack-ridge), [Stack (LightGBM)](#stack-lgbm)
@@ -636,7 +636,7 @@ Computes the mean of each class (its centroid) and predicts the class with the n
 
 ## Neural networks
 
-Layers of weighted sums with non-linear steps in between.
+Layers of weighted sums with non-linear steps in between. The PyTorch families run on an NVIDIA or Apple GPU when there is one, and need the optional PyTorch install.
 
 <a id="mlp"></a>
 ### Neural network (MLP)
@@ -666,6 +666,175 @@ Passes the scaled columns through one to three layers of weighted sums with non-
 **What the search tunes (classification and regression):** `width` 16 to 512 (log scale); `depth` 1 to 3; `alpha` 1e-06 to 0.1 (log scale); `lr` 0.0001 to 0.01 (log scale).
 
 **References:** [Rumelhart, Hinton & Williams (1986). Learning representations by back-propagating errors. Nature 323.](https://doi.org/10.1038/323533a0) · [scikit-learn user guide: neural network models](https://scikit-learn.org/stable/modules/neural_networks_supervised.html)
+
+<a id="torch-mlp"></a>
+### Neural network (PyTorch MLP)
+
+*A multilayer perceptron in PyTorch: like the scikit-learn MLP, but trained on a GPU when there is one.*
+
+`torch_mlp` · classification: opt-in (from 100 rows); regression: opt-in (from 100 rows)
+
+Layers of weighted sums with ReLU activations and dropout, trained with AdamW and weight decay, with early stopping on 10% of the training rows and the best epoch kept. Inputs are clipped at 5 standard deviations so one extreme value can't throw a prediction far off. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| Fast on a GPU | Tree models still usually win on medium-sized tables (around 10,000 rows) |
+| Dropout and weight decay are tuned | Sensitive to its settings |
+| Plain MLPs with well-tuned regularisation beat specialised architectures and even XGBoost on 40 datasets in one large study | Needs the PyTorch install |
+
+**Use it when:**
+
+- You have a GPU and many rows
+- Smooth relationships between numeric columns
+- As a diverse member of an ensemble of trees
+
+**Avoid it when:**
+
+- Small tables (used from 100 rows)
+- A CPU-only machine with a short search budget
+
+**What the search tunes (classification and regression):** `width` 64 to 1024 (log scale); `depth` 1 to 4; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [Kadra, Lindauer, Hutter & Grabocka (2021). Well-tuned simple nets excel on tabular datasets. NeurIPS.](https://arxiv.org/abs/2106.11189) · [Grinsztajn, Oyallon & Varoquaux (2022). Why do tree-based models still outperform deep learning on tabular data? NeurIPS Datasets and Benchmarks.](https://arxiv.org/abs/2207.08815)
+
+<a id="resnet"></a>
+### ResNet (PyTorch)
+
+*An MLP with residual connections and batch normalisation: a strong, simple deep-learning baseline for tables.*
+
+`resnet` · classification: opt-in (from 100 rows); regression: opt-in (from 100 rows)
+
+A first layer maps the columns to a hidden width; each residual block adds a small two-layer network's output to its input (with batch normalisation and dropout), which makes deeper networks train reliably. Trained like the PyTorch MLP. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| A strong baseline that earlier deep-learning work often left out | No universally better choice than gradient boosting |
+| Trains deeper networks stably | Needs the PyTorch install |
+| Fast on a GPU |  |
+
+**Use it when:**
+
+- You want a solid neural network for a table
+- With a GPU and many rows
+
+**Avoid it when:**
+
+- Small tables
+- When boosting already wins and you need a small model
+
+**What the search tunes (classification and regression):** `width` 64 to 512 (log scale); `depth` 1 to 6; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [Gorishniy, Rubachev, Khrulkov & Babenko (2021). Revisiting deep learning models for tabular data. NeurIPS.](https://arxiv.org/abs/2106.11959) · [Grinsztajn, Oyallon & Varoquaux (2022). Why do tree-based models still outperform deep learning on tabular data? NeurIPS Datasets and Benchmarks.](https://arxiv.org/abs/2207.08815)
+
+<a id="ft-transformer"></a>
+### FT-Transformer (PyTorch)
+
+*A Transformer for tables: every column becomes a token, and attention learns how columns interact.*
+
+`ft_transformer` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
+
+The feature tokenizer turns each column's value into a vector (the value times a learned vector, plus a learned bias); a classification token is added, and Transformer layers let every column attend to every other. The classification token's final state predicts the target. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| Outperformed the other deep-learning architectures on most tasks in its benchmark | Attention cost grows with the square of the number of columns: used here for up to 100 columns |
+| Learns interactions between columns | Slow on a CPU |
+|  | Still no universally better choice than gradient boosting |
+
+**Use it when:**
+
+- A GPU, enough rows, and columns that interact
+
+**Avoid it when:**
+
+- Many columns
+- CPU-only machines with short budgets
+
+**What the search tunes (classification and regression):** `d_token` 64, 128, 192; `depth` 1 to 4; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [Gorishniy, Rubachev, Khrulkov & Babenko (2021). Revisiting deep learning models for tabular data. NeurIPS.](https://arxiv.org/abs/2106.11959) · [Vaswani et al. (2017). Attention is all you need. NeurIPS.](https://arxiv.org/abs/1706.03762)
+
+<a id="lstm"></a>
+### LSTM over columns (PyTorch)
+
+*A recurrent network that reads the columns one after another; for comparison, since a table has no order.*
+
+`lstm` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
+
+Each column becomes a token (as in the FT-Transformer), and a long short-term memory network reads the tokens in column order, optionally in both directions; its final state predicts the target. LSTMs are built for sequences: the order of a table's columns is arbitrary, so this assumes a structure tables don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| Can model dependencies along an ordering of the columns | Column order is arbitrary in a table |
+| Adds diversity to an ensemble | Slow on a CPU |
+|  | Used here for up to 100 columns |
+
+**Use it when:**
+
+- Columns have a natural order (for example measurements over time stored as columns)
+- Research and comparison
+
+**Avoid it when:**
+
+- Ordinary tables where column order means nothing
+
+**What the search tunes (classification and regression):** `d_token` 16, 32, 64; `width` 32 to 256 (log scale); `depth` 1 to 2; `bidirectional` False, True; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [Hochreiter & Schmidhuber (1997). Long short-term memory. Neural Computation 9(8).](https://doi.org/10.1162/neco.1997.9.8.1735)
+
+<a id="gru"></a>
+### GRU over columns (PyTorch)
+
+*A lighter recurrent network than the LSTM, reading the columns in order; also for comparison.*
+
+`gru` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
+
+Like the LSTM family, with gated recurrent units: fewer parameters, and often similar results. The same caution applies: a table's column order is arbitrary. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| Fewer parameters than an LSTM, so faster | Column order is arbitrary in a table |
+| Adds diversity to an ensemble | Used here for up to 100 columns |
+
+**Use it when:**
+
+- Columns with a natural order
+- Research and comparison
+
+**Avoid it when:**
+
+- Ordinary tables where column order means nothing
+
+**What the search tunes (classification and regression):** `d_token` 16, 32, 64; `width` 32 to 256 (log scale); `depth` 1 to 2; `bidirectional` False, True; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [Cho et al. (2014). Learning phrase representations using RNN encoder-decoder for statistical machine translation. EMNLP.](https://arxiv.org/abs/1406.1078)
+
+<a id="cnn1d"></a>
+### 1-D CNN over columns (PyTorch)
+
+*Convolutions over neighbouring columns, pooled into a prediction; for comparison and ordered columns.*
+
+`cnn1d` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
+
+Each column becomes a token; 1-D convolutions look at each column together with its neighbours, and average and max pooling summarise the result. Neighbourhood only means something when columns have a natural order. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+
+| Strengths | Weaknesses |
+|---|---|
+| Fast on a GPU | Column order is arbitrary in most tables |
+| Finds local patterns along ordered columns (for example a spectrum or a signal) | Used here for up to 100 columns |
+
+**Use it when:**
+
+- Columns that form a signal, a spectrum or another ordered measurement
+- Research and comparison
+
+**Avoid it when:**
+
+- Ordinary tables where column order means nothing
+
+**What the search tunes (classification and regression):** `d_token` 16, 32, 64; `width` 32 to 256 (log scale); `depth` 1 to 4; `dropout` 0 to 0.5; `lr` 0.0001 to 0.003 (log scale); `weight_decay` 1e-06 to 0.01 (log scale); `batch_size` 128, 256, 512.
+
+**References:** [LeCun, Bottou, Bengio & Haffner (1998). Gradient-based learning applied to document recognition. Proceedings of the IEEE 86(11).](https://doi.org/10.1109/5.726791)
 
 ## Probabilistic models
 

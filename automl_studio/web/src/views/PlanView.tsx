@@ -37,7 +37,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
   started: (runId: string) => void;
 }) {
   const [presets, setPresets] = useState<Plan[]>([]);
-  const [catalog, setCatalog] = useState<Record<"classification" | "regression", { name: string; title: string; default?: boolean }[]>>({ classification: [], regression: [] });
+  const [catalog, setCatalog] = useState<Record<"classification" | "regression", { name: string; title: string; default?: boolean; available?: boolean; needs?: string }[]>>({ classification: [], regression: [] });
   const [plan, setPlan] = useState<Plan | null>(flow.arms[0] ?? flow.draft ?? null);
   useEffect(() => { if (plan) update({ draft: plan }); }, [plan, update]);  // survives a visit to the guide or settings
   const [ai, setAi] = useState<AiPlan | null>(null);
@@ -105,7 +105,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
   const regression = (plan?.task ?? presets[0]?.task) === "regression";
   const models = catalog[regression ? "regression" : "classification"];
   const set = (patch: Partial<Plan>) => setPlan((p) => (p ? { ...p, ...patch, id: p.id === "ai" ? "ai" : "custom" } : p));
-  const defaults = models.filter((m) => m.default !== false).map((m) => m.name);
+  const defaults = models.filter((m) => m.default !== false && m.available !== false).map((m) => m.name);
   const selectedModels = plan?.models ?? defaults;  // null: the default (benchmarked) families
   const textColumns = (flow.profile?.columns ?? []).filter((c) => c.kind === "text" && c.name !== flow.target).map((c) => c.name);
   const hasCategories = flow.fixes.some((f) => f.action === "text_categories");
@@ -228,12 +228,14 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
             <span className="small muted">Model families to try · <button className="linkish" onClick={goGuide}>What are they? Open the model guide</button></span>
             {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
               <div key={gi} className="stack" style={{ gap: 6 }}>
-                {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models or for small tables.</span>}
+                {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models, neural networks, or for small tables.
+                  {group.some((m) => m.available === false) && <> The PyTorch networks (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need <code>pip install "automl-studio[torch]"</code>; a GPU is used automatically when present.</>}</span>}
                 <div className="chips">
                   {group.map((m) => {
                     const on = selectedModels.includes(m.name);
                     return (
-                      <button key={m.name} className="chip" aria-pressed={on}
+                      <button key={m.name} className="chip" aria-pressed={on} disabled={m.available === false && !on}
+                        title={m.available === false ? m.needs : undefined}
                         onClick={() => {
                           const next = on ? selectedModels.filter((x) => x !== m.name) : [...selectedModels, m.name];
                           const isDefault = next.length === defaults.length && next.every((x) => defaults.includes(x));

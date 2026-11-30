@@ -101,7 +101,7 @@ def propose_plan(provider: Provider, df, target: str, goal: str = "", share_samp
                  constraints: dict | None = None, task: str | None = None) -> dict:
     prof = profiling.profile(df, target, task)
     task = presets.task_of(prof)
-    models = presets.available_models(task)
+    models = [m for m in presets.available_models(task) if m["available"]]
     prompt = (f"Goal: {goal or '(not given)'}\nTarget: {target}\nConstraints from the user: "
               f"{json.dumps(constraints or {})}\n\nAvailable model families (use these exact names): "
               f"{json.dumps(models)}\n{_metrics_note(prof)}"
