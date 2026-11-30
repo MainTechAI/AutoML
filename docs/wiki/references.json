@@ -1,0 +1,1425 @@
+{
+ "adriaensen2023efficient": {
+  "title": "Efficient Bayesian Learning Curve Extrapolation using Prior-Data Fitted Networks",
+  "year": 2023,
+  "authors": [
+   "Steven Adriaensen",
+   "Herilalaina Rakotoarison",
+   "Samuel Müller",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2310.20447",
+  "theme": "learning-curves"
+ },
+ "aglietti2024funbo": {
+  "title": "FunBO: Discovering Acquisition Functions for Bayesian Optimization with FunSearch",
+  "year": 2024,
+  "authors": [
+   "Virginia Aglietti",
+   "Ira Ktena",
+   "Jessica Schrouff",
+   "Eleni Sgouritsa",
+   "Francisco J. R. Ruiz",
+   "Alan Malek",
+   "Alexis Bellot",
+   "Silvia Chiappa"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2406.04824",
+  "theme": "learned-optimizer"
+ },
+ "arango2021hpo": {
+  "title": "HPO-B: A Large-Scale Reproducible Benchmark for Black-Box HPO based on OpenML",
+  "year": 2021,
+  "authors": [
+   "Sebastian Pineda Arango",
+   "Hadi S. Jomaa",
+   "Martin Wistuba",
+   "Josif Grabocka"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2106.06257",
+  "theme": "benchmark"
+ },
+ "arango2023quick": {
+  "title": "Quick-Tune: Quickly Learning Which Pretrained Model to Finetune and How",
+  "year": 2023,
+  "authors": [
+   "Sebastian Pineda Arango",
+   "Fabio Ferreira",
+   "Arlind Kadra",
+   "Frank Hutter",
+   "Josif Grabocka"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2306.03828",
+  "theme": "learned-optimizer"
+ },
+ "bai2023transfer": {
+  "title": "Transfer Learning for Bayesian Optimization: A Survey",
+  "year": 2023,
+  "authors": [
+   "Tianyi Bai",
+   "Yang Li",
+   "Yu Shen",
+   "Xinyi Zhang",
+   "Wentao Zhang",
+   "Bin Cui"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2302.05927",
+  "theme": "survey"
+ },
+ "bal-ghaoui2025metallmix": {
+  "title": "MetaLLMix : An XAI Aided LLM-Meta-learning Based Approach for Hyper-parameters Optimization",
+  "year": 2025,
+  "authors": [
+   "Mohamed Bal-Ghaoui",
+   "Mohammed Tiouti"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2509.09387",
+  "theme": "llm"
+ },
+ "balef2025context": {
+  "title": "In-Context Decision Making for Optimizing Complex AutoML Pipelines",
+  "year": 2025,
+  "authors": [
+   "Amir Rezaei Balef",
+   "Katharina Eggensperger"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2508.13657",
+  "theme": "learned-optimizer"
+ },
+ "baratchi2024automated": {
+  "title": "Automated machine learning: past, present and future",
+  "year": 2024,
+  "authors": [
+   "Mitra Baratchi",
+   "Can Wang",
+   "Steffen Limmer",
+   "Jan N. van Rijn",
+   "Holger H. Hoos",
+   "Thomas Bäck",
+   "Markus Olhofer"
+  ],
+  "venue": "Artificial Intelligence Review",
+  "url": "https://doi.org/10.1007/s10462-024-10726-1",
+  "theme": "sweep"
+ },
+ "bartz-beielstein2026structured": {
+  "title": "Structured Priors: Towards an algebra of component priors for prior-data fitted networks",
+  "year": 2026,
+  "authors": [
+   "Thomas Bartz-Beielstein"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2611.04056",
+  "theme": "foundation"
+ },
+ "belkhiter2025pre": {
+  "title": "Pre-Hoc Predictions in AutoML: Leveraging LLMs to Enhance Model Selection and Benchmarking for Tabular datasets",
+  "year": 2025,
+  "authors": [
+   "Yannis Belkhiter",
+   "Seshu Tirupathi",
+   "Giulio Zizzo",
+   "Sachin Sharma",
+   "John D. Kelleher"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2510.01842",
+  "theme": "algorithm-selection"
+ },
+ "billa2026interpretable": {
+  "title": "Interpretable ML Under the Microscope: Performance, Meta-Features, and the Regression-Classification Predictability Gap",
+  "year": 2026,
+  "authors": [
+   "Mattia Billa",
+   "Giovanni Orlandi",
+   "Veronica Guidetti",
+   "Federica Mandreoli"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2601.00428",
+  "theme": "algorithm-selection"
+ },
+ "bischl2017openml": {
+  "title": "OpenML Benchmarking Suites",
+  "year": 2017,
+  "authors": [
+   "Bernd Bischl",
+   "Giuseppe Casalicchio",
+   "Matthias Feurer",
+   "Pieter Gijsbers",
+   "Frank Hutter",
+   "Michel Lang",
+   "Rafael G. Mantovani",
+   "Jan N. van Rijn",
+   "Joaquin Vanschoren"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1708.03731",
+  "theme": "benchmark"
+ },
+ "bischl2021hyperparameter": {
+  "title": "Hyperparameter Optimization: Foundations, Algorithms, Best Practices and Open Challenges",
+  "year": 2021,
+  "authors": [
+   "Bernd Bischl",
+   "Martin Binder",
+   "Michel Lang",
+   "Tobias Pielok",
+   "Jakob Richter",
+   "Stefan Coors",
+   "Janek Thomas",
+   "Theresa Ullmann",
+   "Marc Becker",
+   "Anne-Laure Boulesteix",
+   "Difan Deng",
+   "Marius Lindauer"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2107.05847",
+  "theme": "survey"
+ },
+ "bouadi2026shaping": {
+  "title": "Shaping the Prior: How Synthetic Task Distributions Determine Tabular Foundation Model Quality",
+  "year": 2026,
+  "authors": [
+   "Mohamed Bouadi",
+   "Nassim Bouarour",
+   "Varun Kulkarni",
+   "Shivam Dubey",
+   "Aditya Tanna",
+   "Vinay Kumar Sankarapu"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2605.18971",
+  "theme": "foundation"
+ },
+ "brazdil2022metalearning": {
+  "title": "Metalearning: Applications to Automated Machine Learning and Data Mining",
+  "year": 2022,
+  "authors": [
+   "Pavel Brazdil",
+   "Jan N. van Rijn",
+   "Carlos Soares",
+   "Joaquin Vanschoren"
+  ],
+  "venue": "Cognitive technologies",
+  "url": "https://doi.org/10.1007/978-3-030-67024-5",
+  "theme": "survey"
+ },
+ "chen2022learning": {
+  "title": "Towards Learning Universal Hyperparameter Optimizers with Transformers",
+  "year": 2022,
+  "authors": [
+   "Yutian Chen",
+   "Xingyou Song",
+   "Chansoo Lee",
+   "Zi Wang",
+   "Qiuyi Zhang",
+   "David Dohan",
+   "Kazuya Kawakami",
+   "Greg Kochanski",
+   "Arnaud Doucet",
+   "Marc'aurelio Ranzato",
+   "Sagi Perel",
+   "Nando de Freitas"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2205.13320",
+  "theme": "learned-optimizer"
+ },
+ "chen2026fgss": {
+  "title": "FGSS-BO: Feedback-Guided Hypothesis Management for LLM-Based Bayesian Optimization",
+  "year": 2026,
+  "authors": [
+   "Hao Chen",
+   "Ziyang Ling",
+   "Ronald X. Xu",
+   "Mingzhai Sun"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2610.21246",
+  "theme": "llm"
+ },
+ "deshwal2024sample": {
+  "title": "Sample-Efficient Bayesian Optimization with Transfer Learning for Heterogeneous Search Spaces",
+  "year": 2024,
+  "authors": [
+   "Aryan Deshwal",
+   "Sait Cakmak",
+   "Yuhou Xia",
+   "David Eriksson"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2409.05325",
+  "theme": "transfer-hpo"
+ },
+ "erickson2020autogluon": {
+  "title": "AutoGluon-Tabular: Robust and Accurate AutoML for Structured Data",
+  "year": 2020,
+  "authors": [
+   "Nick Erickson",
+   "Jonas Mueller",
+   "Alexander Shirkov",
+   "Hang Zhang",
+   "Pedro Larroy",
+   "Mu Li",
+   "Alexander Smola"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2003.06505",
+  "theme": "portfolio"
+ },
+ "erickson2025tabarena": {
+  "title": "TabArena: A Living Benchmark for Machine Learning on Tabular Data",
+  "year": 2025,
+  "authors": [
+   "Nick Erickson",
+   "Lennart Purucker",
+   "Andrej Tschalzev",
+   "David Holzmüller",
+   "Prateek Mutalik Desai",
+   "David Salinas",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2506.16791",
+  "theme": "foundation"
+ },
+ "feurer2015efficient": {
+  "title": "Efficient and robust automated machine learning",
+  "year": 2015,
+  "authors": [
+   "Matthias Feurer",
+   "Aaron Klein",
+   "Katharina Eggensperger",
+   "Jost Tobias Springenberg",
+   "Manuel Blum",
+   "Frank Hutter"
+  ],
+  "venue": "neural information processing systems",
+  "url": "https://proceedings.neurips.cc/paper_files/paper/2015/file/11d0e6287202fced83f79975ec59a3a6-Paper.pdf",
+  "theme": "warm-start"
+ },
+ "feurer2015initializing": {
+  "title": "Initializing Bayesian Hyperparameter Optimization via Meta-Learning",
+  "year": 2015,
+  "authors": [
+   "Matthias Feurer",
+   "Jost Tobias Springenberg",
+   "Frank Hutter"
+  ],
+  "venue": "Proceedings of the AAAI Conference on Artificial Intelligence",
+  "url": "https://doi.org/10.1609/aaai.v29i1.9354",
+  "theme": "warm-start"
+ },
+ "feurer2020auto": {
+  "title": "Auto-Sklearn 2.0: Hands-free AutoML via Meta-Learning",
+  "year": 2020,
+  "authors": [
+   "Matthias Feurer",
+   "Katharina Eggensperger",
+   "Stefan Falkner",
+   "Marius Lindauer",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2007.04074",
+  "theme": "warm-start"
+ },
+ "franceschi2025hyperparameter": {
+  "title": "Hyperparameter Optimization in Machine Learning",
+  "year": 2025,
+  "authors": [
+   "Luca Franceschi",
+   "Michele Donini",
+   "Valerio Perrone",
+   "Aaron Klein",
+   "Cédric Archambeau",
+   "Matthias Seeger",
+   "Massimiliano Pontil",
+   "Paolo Frasconi"
+  ],
+  "venue": "Foundations and Trends® in Machine Learning",
+  "url": "https://arxiv.org/abs/2410.22854",
+  "theme": "sweep"
+ },
+ "fredsgaard2026icicle": {
+  "title": "ICICLE: In-Context Inference for Curve-Learning Extrapolation",
+  "year": 2026,
+  "authors": [
+   "Laurits Fredsgaard",
+   "Michael Riis Andersen",
+   "Mikkel N. Schmidt"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2611.24469",
+  "theme": "learned-optimizer"
+ },
+ "fu2026tabfm": {
+  "title": "TabFM-Auto: Self-Evolving Pipelines for Tabular Foundation Models",
+  "year": 2026,
+  "authors": [
+   "Deqing Fu",
+   "Huangyuan Su",
+   "Rajat Sen",
+   "Taman Narayan",
+   "Sujay Sanghavi",
+   "Abhimanyu Das",
+   "Weihao Kong"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.37989",
+  "theme": "foundation"
+ },
+ "garg2025real": {
+  "title": "Real-TabPFN: Improving Tabular Foundation Models via Continued Pre-training With Real-World Data",
+  "year": 2025,
+  "authors": [
+   "Anurag Garg",
+   "Muhammad Ali",
+   "Noah Hollmann",
+   "Lennart Purucker",
+   "Samuel Müller",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2507.03971",
+  "theme": "foundation"
+ },
+ "garouani2025experimental": {
+  "title": "An experimental survey and Perspective View on Meta-Learning for Automated Algorithms Selection and Parametrization",
+  "year": 2025,
+  "authors": [
+   "Moncef Garouani"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2504.06207",
+  "theme": "warm-start"
+ },
+ "gerber2025online": {
+  "title": "Online Meta-learning for AutoML in Real-time (OnMAR)",
+  "year": 2025,
+  "authors": [
+   "Mia Gerber",
+   "Anna Sergeevna Bosman",
+   "Johan Pieter de Villiers"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2502.20279",
+  "theme": "warm-start"
+ },
+ "gijsbers2021meta": {
+  "title": "Meta-Learning for Symbolic Hyperparameter Defaults",
+  "year": 2021,
+  "authors": [
+   "Pieter Gijsbers",
+   "Florian Pfisterer",
+   "Jan N. van Rijn",
+   "Bernd Bischl",
+   "Joaquin Vanschoren"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2106.05767",
+  "theme": "warm-start"
+ },
+ "gijsbers2022amlb": {
+  "title": "AMLB: an AutoML Benchmark",
+  "year": 2022,
+  "authors": [
+   "Pieter Gijsbers",
+   "Marcos L. P. Bueno",
+   "Stefan Coors",
+   "Erin LeDell",
+   "Sébastien Poirier",
+   "Janek Thomas",
+   "Bernd Bischl",
+   "Joaquin Vanschoren"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2207.12560",
+  "theme": "benchmark"
+ },
+ "grafe2026efficient": {
+  "title": "Efficient Knowledge Transfer in Federated Bayesian Optimization through Neural Network Surrogates",
+  "year": 2026,
+  "authors": [
+   "Alexander Gräfe",
+   "Max van Gemmeren",
+   "Paul Brunzema",
+   "Sebastian Trimpe"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2611.15707",
+  "theme": "transfer-hpo"
+ },
+ "grinsztajn2025tabpfn": {
+  "title": "TabPFN-2.5: Advancing the State of the Art in Tabular Foundation Models",
+  "year": 2025,
+  "authors": [
+   "Léo Grinsztajn",
+   "Klemens Flöge",
+   "Oscar Key",
+   "Felix Birkel",
+   "Philipp Jund",
+   "Brendan Roof",
+   "Benjamin Jäger",
+   "Dominik Safaric",
+   "Simone Alessi",
+   "Adrian Hayler",
+   "Mihir Manium",
+   "Rosen Yu",
+   "Felix Jablonski",
+   "Shi Bin Hoo",
+   "Anurag Garg",
+   "Jake Robertson",
+   "Magnus Bühler",
+   "Vladyslav Moroshan",
+   "Lennart Purucker",
+   "Clara Cornu",
+   "Lilly Charlotte Wehrhahn",
+   "Alessandro Bonetto",
+   "Bernhard Schölkopf",
+   "Sauraj Gambhir",
+   "Noah Hollmann",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2511.08667",
+  "theme": "foundation"
+ },
+ "gu2024constructing": {
+  "title": "Large Language Models for Constructing and Optimizing Machine Learning Workflows: A Survey",
+  "year": 2024,
+  "authors": [
+   "Yang Gu",
+   "Hengyu You",
+   "Jian Cao",
+   "Muran Yu",
+   "Haoran Fan",
+   "Shiyou Qian"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2411.10478",
+  "theme": "llm"
+ },
+ "guo2025grpoformer": {
+  "title": "GRPOformer: Advancing Hyperparameter Optimization via Group Relative Policy Optimization",
+  "year": 2025,
+  "authors": [
+   "Haoxin Guo",
+   "Jiawen Pan",
+   "Weixin Zhai"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2509.17105",
+  "theme": "learned-optimizer"
+ },
+ "hili2025llms": {
+  "title": "LLMs as In-Context Meta-Learners for Model and Hyperparameter Selection",
+  "year": 2025,
+  "authors": [
+   "Youssef Attia El Hili",
+   "Albert Thomas",
+   "Malik Tiomoko",
+   "Abdelhakim Benechehab",
+   "Corentin Léger",
+   "Corinne Ancourt",
+   "Balázs Kégl"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2510.26510",
+  "theme": "llm"
+ },
+ "hollmann2022tabpfn": {
+  "title": "TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second",
+  "year": 2022,
+  "authors": [
+   "Noah Hollmann",
+   "Samuel Müller",
+   "Katharina Eggensperger",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2207.01848",
+  "theme": "foundation"
+ },
+ "hollmann2023automated": {
+  "title": "Large Language Models for Automated Data Science: Introducing CAAFE for Context-Aware Automated Feature Engineering",
+  "year": 2023,
+  "authors": [
+   "Noah Hollmann",
+   "Samuel Müller",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2305.03403",
+  "theme": "llm"
+ },
+ "hollmann2025accurate": {
+  "title": "Accurate predictions on small data with a tabular foundation model",
+  "year": 2025,
+  "authors": [
+   "Noah Hollmann",
+   "Samuel Müller",
+   "Lennart Purucker",
+   "Arjun Krishnakumar",
+   "Max Körfer",
+   "Shi Bin Hoo",
+   "Robin Tibor Schirrmeister",
+   "Frank Hutter"
+  ],
+  "venue": "Nature",
+  "url": "https://doi.org/10.1038/s41586-024-08328-6",
+  "theme": "foundation"
+ },
+ "hospedales2020meta": {
+  "title": "Meta-Learning in Neural Networks: A Survey",
+  "year": 2020,
+  "authors": [
+   "Timothy Hospedales",
+   "Antreas Antoniou",
+   "Paul Micaelli",
+   "Amos Storkey"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2004.05439",
+  "theme": "survey"
+ },
+ "huang2024meets": {
+  "title": "When large language model meets optimization",
+  "year": 2024,
+  "authors": [
+   "Sen Huang",
+   "Kaixiang Yang",
+   "Sheng Qi",
+   "Rui Wang"
+  ],
+  "venue": "Swarm and Evolutionary Computation",
+  "url": "https://arxiv.org/abs/2405.10098",
+  "theme": "sweep"
+ },
+ "hvarfner2026pitfalls": {
+  "title": "Pitfalls and Remedies for Multi-Task Bayesian Optimization",
+  "year": 2026,
+  "authors": [
+   "Carl Hvarfner",
+   "Sam Daulton",
+   "Max Balandat",
+   "Eytan Bakshy"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2607.09073",
+  "theme": "transfer-hpo"
+ },
+ "jiang2026representation": {
+  "title": "Representation Learning for Tabular Data: A Comprehensive Survey",
+  "year": 2026,
+  "authors": [
+   "Junpeng Jiang",
+   "Si-Yang Liu",
+   "Hao-Run Cai",
+   "Qi-Le Zhou",
+   "Han-Jia Ye"
+  ],
+  "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+  "url": "https://arxiv.org/abs/2504.16109",
+  "theme": "sweep"
+ },
+ "jomaa2019dataset2vec": {
+  "title": "Dataset2Vec: Learning Dataset Meta-Features",
+  "year": 2019,
+  "authors": [
+   "Hadi S. Jomaa",
+   "Lars Schmidt-Thieme",
+   "Josif Grabocka"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1905.11063",
+  "theme": "meta-features"
+ },
+ "karagozlu2026bayesian": {
+  "title": "Bayesian Optimization with Rich Auxiliary Information via LLMs",
+  "year": 2026,
+  "authors": [
+   "Efe Mert Karagözlü",
+   "Rohit Sonker",
+   "Tejus Gupta",
+   "Barnabás Póczos",
+   "Jeff Schnieder"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.19437",
+  "theme": "llm"
+ },
+ "kim2017learning": {
+  "title": "Learning to Warm-Start Bayesian Hyperparameter Optimization",
+  "year": 2017,
+  "authors": [
+   "Jungtaek Kim",
+   "Saehoon Kim",
+   "Seungjin Choi"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1710.06219",
+  "theme": "warm-start"
+ },
+ "kochnev2025nngpt": {
+  "title": "NNGPT: Rethinking AutoML with Large Language Models",
+  "year": 2025,
+  "authors": [
+   "Roman Kochnev",
+   "Waleed Khalid",
+   "Tolgay Atinc Uzun",
+   "Xi Zhang",
+   "Yashkumar Sanjaybhai Dhameliya",
+   "Furui Qin",
+   "Chandini Vysyaraju",
+   "Raghuvir Duvvuri"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2511.20333",
+  "theme": "llm"
+ },
+ "kochnev2025optuna": {
+  "title": "Optuna vs Code Llama: Are LLMs a New Paradigm for Hyperparameter Tuning?",
+  "year": 2025,
+  "authors": [
+   "Roman Kochnev",
+   "Arash Torabi Goodarzi",
+   "Zofia Antonina Bentyn",
+   "Dmitry Ignatov",
+   "Radu Timofte"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2504.06006",
+  "theme": "llm"
+ },
+ "kong2026tabfm": {
+  "title": "TabFM: A Zero-Shot Foundation Model for Tabular Data",
+  "year": 2026,
+  "authors": [
+   "Weihao Kong",
+   "Erez Louidor Ilan",
+   "Shuxin Nie",
+   "Taman Narayan",
+   "Rajat Sen",
+   "Yichen Zhou",
+   "Deqing Fu",
+   "Samet Oymak"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.37959",
+  "theme": "foundation"
+ },
+ "lee2024cost": {
+  "title": "Cost-Sensitive Multi-Fidelity Bayesian Optimization with Transfer of Learning Curve Extrapolation",
+  "year": 2024,
+  "authors": [
+   "Dong Bok Lee",
+   "Aoxuan Silvia Zhang",
+   "Byungjoo Kim",
+   "Junhyeon Park",
+   "Juho Lee",
+   "Sung Ju Hwang",
+   "Hae Beom Lee"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2405.17918",
+  "theme": "transfer-hpo"
+ },
+ "lee2025cost": {
+  "title": "Cost-Sensitive Freeze-thaw Bayesian Optimization for Efficient Hyperparameter Tuning",
+  "year": 2025,
+  "authors": [
+   "Dong Bok Lee",
+   "Aoxuan Silvia Zhang",
+   "Byungjoo Kim",
+   "Junhyeon Park",
+   "Steven Adriaensen",
+   "Juho Lee",
+   "Sung Ju Hwang",
+   "Hae Beom Lee"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2510.21379",
+  "theme": "transfer-hpo"
+ },
+ "lindauer2021smac3": {
+  "title": "SMAC3: A Versatile Bayesian Optimization Package for Hyperparameter Optimization",
+  "year": 2021,
+  "authors": [
+   "Marius Lindauer",
+   "Katharina Eggensperger",
+   "Matthias Feurer",
+   "André Biedenkapp",
+   "Difan Deng",
+   "Carolin Benjamins",
+   "Tim Ruhopf",
+   "René Sass",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2109.09831",
+  "theme": "benchmark"
+ },
+ "liu2024agent": {
+  "title": "Large Language Model Agent for Hyper-Parameter Optimization",
+  "year": 2024,
+  "authors": [
+   "Siyi Liu",
+   "Chen Gao",
+   "Yong Li"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2402.01881",
+  "theme": "llm"
+ },
+ "liu2024enhance": {
+  "title": "Large Language Models to Enhance Bayesian Optimization",
+  "year": 2024,
+  "authors": [
+   "Tennison Liu",
+   "Nicolás Astorga",
+   "Nabeel Seedat",
+   "Mihaela van der Schaar"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2402.03921",
+  "theme": "llm"
+ },
+ "liu2026tabswift": {
+  "title": "TabSwift: An Efficient Tabular Foundation Model with Row-Wise Attention",
+  "year": 2026,
+  "authors": [
+   "Si-Yang Liu",
+   "Han-Jia Ye"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2606.07345",
+  "theme": "foundation"
+ },
+ "ma2024tabdpt": {
+  "title": "TabDPT: Scaling Tabular Foundation Models on Real Data",
+  "year": 2024,
+  "authors": [
+   "Junwei Ma",
+   "Valentin Thomas",
+   "Rasa Hosseinzadeh",
+   "Alex Labach",
+   "Hamidreza Kamkari",
+   "Jesse C. Cresswell",
+   "Keyvan Golestan",
+   "Guangwei Yu",
+   "Anthony L. Caterini",
+   "Maksims Volkovs"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2410.18164",
+  "theme": "foundation"
+ },
+ "mccarter2025exactly": {
+  "title": "What exactly has TabPFN learned to do?",
+  "year": 2025,
+  "authors": [
+   "Calvin McCarter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2502.08978",
+  "theme": "foundation"
+ },
+ "mohr2022learning": {
+  "title": "Learning Curves for Decision Making in Supervised Machine Learning: A Survey",
+  "year": 2022,
+  "authors": [
+   "Felix Mohr",
+   "Jan N. van Rijn"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2201.12150",
+  "theme": "learning-curves"
+ },
+ "muller2021transformers": {
+  "title": "Transformers Can Do Bayesian Inference",
+  "year": 2021,
+  "authors": [
+   "Samuel Müller",
+   "Noah Hollmann",
+   "Sebastian Pineda Arango",
+   "Josif Grabocka",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2112.10510",
+  "theme": "learned-optimizer"
+ },
+ "muller2023pfns4bo": {
+  "title": "PFNs4BO: In-Context Learning for Bayesian Optimization",
+  "year": 2023,
+  "authors": [
+   "Samuel Müller",
+   "Matthias Feurer",
+   "Noah Hollmann",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2305.17535",
+  "theme": "learned-optimizer"
+ },
+ "nguyen2024meta": {
+  "title": "Meta-Learning from Learning Curves for Budget-Limited Algorithm Selection",
+  "year": 2024,
+  "authors": [
+   "Manh Hung Nguyen",
+   "Lisheng Sun-Hosoya",
+   "Isabelle Guyon"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2410.07696",
+  "theme": "algorithm-selection"
+ },
+ "nguyen2025clustering": {
+  "title": "Clustering-based Meta Bayesian Optimization with Theoretical Guarantee",
+  "year": 2025,
+  "authors": [
+   "Khoa Nguyen",
+   "Viet Huynh",
+   "Binh Tran",
+   "Tri Pham",
+   "Tin Huynh",
+   "Thin Nguyen"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2503.06093",
+  "theme": "transfer-hpo"
+ },
+ "ozturk2022zero": {
+  "title": "Zero-Shot AutoML with Pretrained Models",
+  "year": 2022,
+  "authors": [
+   "Ekrem Öztürk",
+   "Fabio Ferreira",
+   "Hadi S. Jomaa",
+   "Lars Schmidt-Thieme",
+   "Josif Grabocka",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2206.08476",
+  "theme": "portfolio"
+ },
+ "perrone2018scalable": {
+  "title": "Scalable Hyperparameter Transfer Learning",
+  "year": 2018,
+  "authors": [
+   "Valerio Perrone",
+   "Rodolphe Jenatton",
+   "Matthias Seeger",
+   "Cédric Archambeau"
+  ],
+  "venue": "neural information processing systems",
+  "url": "https://proceedings.neurips.cc/paper_files/paper/2018/file/14c879f3f5d8ed93a09f6090d77c2cc3-Paper.pdf",
+  "theme": "transfer-hpo"
+ },
+ "pfisterer2018learning": {
+  "title": "Learning Multiple Defaults for Machine Learning Algorithms",
+  "year": 2018,
+  "authors": [
+   "Florian Pfisterer",
+   "Jan N. van Rijn",
+   "Philipp Probst",
+   "Andreas Müller",
+   "Bernd Bischl"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1811.09409",
+  "theme": "portfolio"
+ },
+ "pfisterer2021yahpo": {
+  "title": "YAHPO Gym -- An Efficient Multi-Objective Multi-Fidelity Benchmark for Hyperparameter Optimization",
+  "year": 2021,
+  "authors": [
+   "Florian Pfisterer",
+   "Lennart Schneider",
+   "Julia Moosbauer",
+   "Martin Binder",
+   "Bernd Bischl"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2109.03670",
+  "theme": "benchmark"
+ },
+ "probst2018tunability": {
+  "title": "Tunability: Importance of Hyperparameters of Machine Learning Algorithms",
+  "year": 2018,
+  "authors": [
+   "Philipp Probst",
+   "Bernd Bischl",
+   "Anne-Laure Boulesteix"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1802.09596",
+  "theme": "portfolio"
+ },
+ "pudowski2024rethinking": {
+  "title": "Rethinking of Encoder-based Warm-start Methods in Hyperparameter Optimization",
+  "year": 2024,
+  "authors": [
+   "Dawid Płudowski",
+   "Antoni Zajko",
+   "Anna Kozak",
+   "Katarzyna Woźnica"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2403.04720",
+  "theme": "warm-start"
+ },
+ "purucker2026beyond": {
+  "title": "Beyond IID: How General Are Tabular Foundation Models, Really?",
+  "year": 2026,
+  "authors": [
+   "Lennart Purucker",
+   "Andrej Tschalzev",
+   "Nick Erickson",
+   "Gioia Blayer",
+   "David Holzmüller",
+   "Alan Arazi",
+   "Alexander Pfefferle",
+   "Mustafa Tajjar"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2606.30410",
+  "theme": "foundation"
+ },
+ "qu2025tabicl": {
+  "title": "TabICL: A Tabular Foundation Model for In-Context Learning on Large Data",
+  "year": 2025,
+  "authors": [
+   "Jingang Qu",
+   "David Holzmüller",
+   "Gaël Varoquaux",
+   "Marine Le Morvan"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2502.05564",
+  "theme": "foundation"
+ },
+ "rakotoarison2022learning": {
+  "title": "Learning Meta-features for AutoML",
+  "year": 2022,
+  "authors": [
+   "Herilalaina Rakotoarison",
+   "Louisot Milijaona",
+   "Andry Rasoanaivo",
+   "Michèle Sébag",
+   "Marc Schoenauer"
+  ],
+  "venue": "HAL",
+  "url": "https://hal.inria.fr/hal-03583789v2/file/Metabu_camera_ready.pdf",
+  "theme": "meta-features"
+ },
+ "rakotoarison2024context": {
+  "title": "In-Context Freeze-Thaw Bayesian Optimization for Hyperparameter Optimization",
+  "year": 2024,
+  "authors": [
+   "Herilalaina Rakotoarison",
+   "Steven Adriaensen",
+   "Neeratyoy Mallik",
+   "Samir Garibov",
+   "Edward Bergman",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2404.16795",
+  "theme": "learned-optimizer"
+ },
+ "rivolli2018characterizing": {
+  "title": "Characterizing classification datasets: a study of meta-features for meta-learning",
+  "year": 2018,
+  "authors": [
+   "Adriano Rivolli",
+   "Luís P. F. Garcia",
+   "Carlos Soares",
+   "Joaquin Vanschoren",
+   "André C. P. L. F. de Carvalho"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1808.10406",
+  "theme": "meta-features"
+ },
+ "rivolli2022meta": {
+  "title": "Meta-features for meta-learning",
+  "year": 2022,
+  "authors": [
+   "Adriano Rívolli",
+   "Luís P. F. Garcia",
+   "Carlos Soares",
+   "Joaquin Vanschoren",
+   "André C. P. L. F. de Carvalho"
+  ],
+  "venue": "Knowledge-Based Systems",
+  "url": "https://arxiv.org/abs/1808.10406",
+  "theme": "meta-features"
+ },
+ "saadallah2026meta": {
+  "title": "A Meta-Knowledge-Augmented LLM Framework for Hyperparameter Optimization in Time-Series Forecasting",
+  "year": 2026,
+  "authors": [
+   "Ons Saadallah",
+   "Mátyás andó",
+   "Tamás Gábor Orosz"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2602.01445",
+  "theme": "llm"
+ },
+ "salinas2019quantile": {
+  "title": "A Quantile-based Approach for Hyperparameter Transfer Learning",
+  "year": 2019,
+  "authors": [
+   "David Salinas",
+   "Huibin Shen",
+   "Valerio Perrone"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1909.13595",
+  "theme": "transfer-hpo"
+ },
+ "salinas2023tabrepo": {
+  "title": "TabRepo: A Large Scale Repository of Tabular Model Evaluations and its AutoML Applications",
+  "year": 2023,
+  "authors": [
+   "David Salinas",
+   "Nick Erickson"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2311.02971",
+  "theme": "portfolio"
+ },
+ "shchur2023autogluon": {
+  "title": "AutoGluon-TimeSeries: AutoML for Probabilistic Time Series Forecasting",
+  "year": 2023,
+  "authors": [
+   "Oleksandr Shchur",
+   "Caner Turkmen",
+   "Nick Erickson",
+   "Huibin Shen",
+   "Alexander Shirkov",
+   "Tony Hu",
+   "Yuyang Wang"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2308.05566",
+  "theme": "portfolio"
+ },
+ "tanna2025tabtune": {
+  "title": "TabTune: A Unified Library for Inference and Fine-Tuning Tabular Foundation Models",
+  "year": 2025,
+  "authors": [
+   "Aditya Tanna",
+   "Pratinav Seth",
+   "Mohamed Bouadi",
+   "Utsav Avaiya",
+   "Vinay Kumar Sankarapu"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2511.02802",
+  "theme": "foundation"
+ },
+ "tighineanu2022transfer": {
+  "title": "Transfer Learning with Gaussian Processes for Bayesian Optimization",
+  "year": 2022,
+  "authors": [
+   "Petru Tighineanu",
+   "Kathrin Skubch",
+   "Paul Baireuther",
+   "Attila Reiss",
+   "Felix Berkenkamp",
+   "Julia Vinogradska"
+  ],
+  "venue": "International Conference on Artificial Intelligence and Statistics",
+  "url": "https://arxiv.org/abs/2111.11223",
+  "theme": "transfer-hpo"
+ },
+ "trirat2024automl": {
+  "title": "AutoML-Agent: A Multi-Agent LLM Framework for Full-Pipeline AutoML",
+  "year": 2024,
+  "authors": [
+   "Patara Trirat",
+   "Wonyong Jeong",
+   "Sung Ju Hwang"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2410.02958",
+  "theme": "llm"
+ },
+ "turkmen2026evaluating": {
+  "title": "Towards Evaluating Data Priors for Tabular Foundation Models",
+  "year": 2026,
+  "authors": [
+   "Zeynep Türkmen",
+   "Kürşat Kaya",
+   "Alexander Pfefferle",
+   "Frank Hutter"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2606.29241",
+  "theme": "foundation"
+ },
+ "vanschoren2018meta": {
+  "title": "Meta-Learning: A Survey",
+  "year": 2018,
+  "authors": [
+   "Joaquin Vanschoren"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1810.03548",
+  "theme": "survey"
+ },
+ "volpp2019meta": {
+  "title": "Meta-Learning Acquisition Functions for Transfer Learning in Bayesian Optimization",
+  "year": 2019,
+  "authors": [
+   "Michael Volpp",
+   "Lukas P. Fröhlich",
+   "Kirsten Fischer",
+   "Andreas Doerr",
+   "Stefan Falkner",
+   "Frank Hutter",
+   "Christian Daniel"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/1904.02642",
+  "theme": "transfer-hpo"
+ },
+ "wang2021pre": {
+  "title": "Pre-trained Gaussian Processes for Bayesian Optimization",
+  "year": 2021,
+  "authors": [
+   "Zi Wang",
+   "George E. Dahl",
+   "Kevin Swersky",
+   "Chansoo Lee",
+   "Zachary Nado",
+   "Justin Gilmer",
+   "Jasper Snoek",
+   "Zoubin Ghahramani"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2109.08215",
+  "theme": "transfer-hpo"
+ },
+ "wang2025llm": {
+  "title": "LLM Agent for Hyper-Parameter Optimization",
+  "year": 2025,
+  "authors": [
+   "Wanzhe Wang",
+   "Jianqiu Peng",
+   "Menghao Hu",
+   "Weihuang Zhong",
+   "Tong Zhang",
+   "Shuai Wang",
+   "Yixin Zhang",
+   "Mingjie Shao"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2506.15167",
+  "theme": "llm"
+ },
+ "winkelmolen2020practical": {
+  "title": "Practical and sample efficient zero-shot HPO",
+  "year": 2020,
+  "authors": [
+   "Fela Winkelmolen",
+   "Nikita Ivkin",
+   "H. Furkan Bozkurt",
+   "Zohar Karnin"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2007.13382",
+  "theme": "portfolio"
+ },
+ "wistuba2016two": {
+  "title": "Two-Stage Transfer Surrogate Model for Automatic Hyperparameter Optimization",
+  "year": 2016,
+  "authors": [
+   "Martin Wistuba",
+   "Nicolas Schilling",
+   "Lars Schmidt-Thieme"
+  ],
+  "venue": "Lecture notes in computer science",
+  "url": "https://doi.org/10.1007/978-3-319-46128-1_13",
+  "theme": "transfer-hpo"
+ },
+ "wistuba2021few": {
+  "title": "Few-Shot Bayesian Optimization with Deep Kernel Surrogates",
+  "year": 2021,
+  "authors": [
+   "Martin Wistuba",
+   "Josif Grabocka"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2101.07667",
+  "theme": "transfer-hpo"
+ },
+ "wistuba2022supervising": {
+  "title": "Supervising the Multi-Fidelity Race of Hyperparameter Configurations",
+  "year": 2022,
+  "authors": [
+   "Martin Wistuba",
+   "Arlind Kadra",
+   "Josif Grabocka"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2202.09774",
+  "theme": "learned-optimizer"
+ },
+ "witting2026simple": {
+  "title": "Simple Meta-Learning for HPO and CASH Using Performance Representations",
+  "year": 2026,
+  "authors": [
+   "Emiel Witting",
+   "Cheng Yan",
+   "Tom Julian Viering"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2611.07659",
+  "theme": "warm-start"
+ },
+ "ye2025closer": {
+  "title": "A Closer Look at TabPFN v2: Understanding Its Strengths and Extending Its Capabilities",
+  "year": 2025,
+  "authors": [
+   "Han-Jia Ye",
+   "Si-Yang Liu",
+   "Wei-Lun Chao"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2502.17361",
+  "theme": "foundation"
+ },
+ "zajko2025encoders": {
+  "title": "Are encoders able to learn landmarkers for warm-starting of Hyperparameter Optimization?",
+  "year": 2025,
+  "authors": [
+   "Antoni Zajko",
+   "Katarzyna Woźnica"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2507.12604",
+  "theme": "warm-start"
+ },
+ "zhang2023hyperparameter": {
+  "title": "Using Large Language Models for Hyperparameter Optimization",
+  "year": 2023,
+  "authors": [
+   "Michael R. Zhang",
+   "Nishkrit Desai",
+   "Juhan Bae",
+   "Jonathan Lorraine",
+   "Jimmy Ba"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2312.04528",
+  "theme": "llm"
+ },
+ "zhang2025limix": {
+  "title": "LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence",
+  "year": 2025,
+  "authors": [
+   "Xingxuan Zhang",
+   "Gang Ren",
+   "Han Yu",
+   "Hao Yuan",
+   "Hui Wang",
+   "Jiansheng Li",
+   "Jiayun Wu",
+   "Lang Mo",
+   "Li Mao",
+   "Mingchao Hao",
+   "Ningbo Dai",
+   "Renzhe Xu",
+   "Shuyang Li",
+   "Tianyang Zhang",
+   "Yue He",
+   "Yuanrui Wang",
+   "Yunjia Zhang",
+   "Zijing Xu",
+   "Dongzhe Li",
+   "Fang Gao",
+   "Hao Zou",
+   "Jiandong Liu",
+   "Jiashuo Liu",
+   "Jiawei Xu",
+   "Kaijie Cheng",
+   "Kehan Li",
+   "Linjun Zhou",
+   "Qing Li",
+   "Shaohua Fan",
+   "Xiaoyu Lin",
+   "Xinyan Han",
+   "Xuanyue Li",
+   "Yan Lu",
+   "Yuan Xue",
+   "Yuanyuan Jiang",
+   "Zimu Wang",
+   "Zhenlei Wang",
+   "Peng Cui"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2509.03505",
+  "theme": "foundation"
+ },
+ "zhang2025mitra": {
+  "title": "Mitra: Mixed Synthetic Priors for Enhancing Tabular Foundation Models",
+  "year": 2025,
+  "authors": [
+   "Xiyuan Zhang",
+   "Danielle C. Maddix",
+   "Junming Yin",
+   "Nick Erickson",
+   "Abdul Fatir Ansari",
+   "Boran Han",
+   "Shuai Zhang",
+   "Leman Akoglu",
+   "Christos Faloutsos",
+   "Michael W. Mahoney",
+   "Cuixiong Hu",
+   "Huzefa Rangwala",
+   "George Karypis",
+   "Bernie Wang"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2510.21204",
+  "theme": "foundation"
+ },
+ "zhang2026partition": {
+  "title": "Partition Scores Are Not System Scores: Deployment-Fidelity Gaps in Decomposed Algorithm Selection",
+  "year": 2026,
+  "authors": [
+   "Jiachen Zhang",
+   "Yu Tang",
+   "Li Zhu"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.13785",
+  "theme": "algorithm-selection"
+ },
+ "zhu2026llm": {
+  "title": "LLM-Driven Performance-Space Augmentation for Meta-Learning-Based Algorithm Selection",
+  "year": 2026,
+  "authors": [
+   "Darren Zhu",
+   "Daren Ler"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2605.09518",
+  "theme": "algorithm-selection"
+ }
+}
