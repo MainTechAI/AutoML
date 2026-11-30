@@ -232,50 +232,114 @@ def catalog():
     return storage.read_json(CATALOG, {"datasets": []})
 
 
-def _catalog_entry(dataset_id: int) -> dict:
-    entry = next((d for d in catalog()["datasets"] if d["id"] == dataset_id), None)
+OPENML_API = "https://openml.org/api/v1/json"
+OLD_OPENML_HOSTS = ("data.openml.org", "www.openml.org", "api.openml.org")  # moved to openml.org in 2026
+
+
+def _catalog_entry(dataset_id: str) -> dict:
+    entry = next((d for d in catalog()["datasets"] if str(d["id"]) == dataset_id), None)
     if entry is None:
         raise HTTPException(404, "not in the list of scientific datasets")
     return entry
 
 
-def _openml_frame(entry: dict):
-    """The dataset as a table: downloaded once from OpenML (Parquet) and cached in the studio folder."""
+def _http():
+    """The HTTP client for dataset downloads (a function, so tests can give it a fake transport)."""
+    import httpx
+    return httpx.Client(timeout=120, follow_redirects=True, headers={"User-Agent": f"automl-studio/{__version__}"})
+
+
+def _current_host(url: str) -> str:
+    """OpenML serves its files from openml.org now; the old data.openml.org name has a certificate for another host."""
+    u = urlparse(url)
+    return u._replace(netloc="openml.org").geturl() if u.netloc in OLD_OPENML_HOSTS else url
+
+
+def _download_urls(entry: dict):
+    """Where to fetch the file, in order. For OpenML: the catalogue's address on OpenML's current host, then the
+    address OpenML's API gives now (so a future move of their file server doesn't break the button)."""
+    if entry.get("download_url"):
+        yield entry["download_url"]
+        return
+    first = _current_host(entry["parquet_url"])
+    yield first
+    with _http() as client:
+        r = client.get(f"{OPENML_API}/data/{int(entry['id'])}")
+        r.raise_for_status()
+        now = _current_host(r.json()["data_set_description"].get("parquet_url") or "")
+    if now and now != first:
+        yield now
+
+
+def _fetch(url: str, dest: Path, sha256: str | None = None):
+    import hashlib
+    digest = hashlib.sha256()
+    tmp = dest.with_suffix(f".{secrets.token_hex(4)}.part")
+    try:
+        with _http() as client, client.stream("GET", url) as r:
+            r.raise_for_status()
+            size = 0
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_bytes():
+                    size += len(chunk)
+                    if size > MAX_DOWNLOAD:
+                        raise HTTPException(413, "the dataset is larger than 500 MB")
+                    digest.update(chunk)
+                    f.write(chunk)
+        if sha256 and digest.hexdigest() != sha256:
+            raise HTTPException(502, f"the file at {url} has changed since the list was made (checksum differs)")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _catalog_frame(entry: dict):
+    """The dataset as a table: downloaded once from its source (OpenML, or a public agency for a few datasets) and
+    cached in the studio folder, with ID, weight and leaking columns dropped as the catalogue says."""
+    import re
+
     import httpx
     import pandas as pd
-    cache = storage.home() / "cache" / "openml" / f"{int(entry['id'])}.parquet"
+    fmt = entry.get("format", "parquet")
+    external = bool(entry.get("download_url"))
+    cache = (storage.home() / "cache" / ("datasets" if external else "openml")
+             / f"{entry['id'] if external else int(entry['id'])}.{'parquet' if fmt == 'parquet' else fmt}")
+    source = entry.get("source", "OpenML")
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache.with_suffix(f".{secrets.token_hex(4)}.part")
+        errors = []
         try:
-            with httpx.stream("GET", entry["parquet_url"], timeout=120, follow_redirects=True) as r:
-                r.raise_for_status()
-                size = 0
-                with open(tmp, "wb") as f:
-                    for chunk in r.iter_bytes():
-                        size += len(chunk)
-                        if size > MAX_DOWNLOAD:
-                            raise HTTPException(413, "the dataset is larger than 500 MB")
-                        f.write(chunk)
-            os.replace(tmp, cache)
-        except httpx.HTTPError as e:
-            raise HTTPException(502, f"could not download the dataset from OpenML ({e}); check the internet connection")
-        finally:
-            tmp.unlink(missing_ok=True)
-    df = pd.read_parquet(cache)
-    df = df.drop(columns=[c for c in entry.get("ignore", []) if c in df.columns])  # IDs and columns OpenML marks to ignore
+            for url in _download_urls(entry):
+                try:
+                    _fetch(url, cache, entry.get("sha256"))
+                    break
+                except httpx.HTTPError as e:
+                    errors.append(f"{urlparse(url).netloc}: {e}")
+        except httpx.HTTPError as e:  # asking OpenML's API for the current address failed too
+            errors.append(f"{urlparse(OPENML_API).netloc}: {e}")
+        if not cache.exists():
+            raise HTTPException(502, f"could not download the dataset from {source} ({'; '.join(errors)}); "
+                                     "check the internet connection")
+    df = pd.read_parquet(cache) if fmt == "parquet" else pd.read_csv(cache, low_memory=False)
+    drop = [c for c in entry.get("ignore", []) if c in df.columns]  # IDs and columns the source marks to ignore
+    if entry.get("ignore_regex"):
+        drop += [c for c in df.columns if re.search(entry["ignore_regex"], str(c)) and c != entry["target"]]
+    df = df.drop(columns=drop)
     if entry["target"] not in df.columns:
         raise HTTPException(502, f"the downloaded table has no column {entry['target']!r}")
     return df
 
 
 @app.post("/api/catalog/{dataset_id}/import")
-async def import_catalog_dataset(dataset_id: int):
+async def import_catalog_dataset(dataset_id: str):
     entry = _catalog_entry(dataset_id)
-    df = await asyncio.to_thread(_openml_frame, entry)
-    meta = storage.save_dataset(df, entry["name"], source=dict(connector="openml", url=entry["url"],
-                                                               openml_id=str(entry["id"])))
-    return dict(dataset=meta, target=entry["target"])
+    df = await asyncio.to_thread(_catalog_frame, entry)
+    if entry.get("download_url"):
+        source = dict(connector="catalog", url=entry["url"], catalog_id=str(entry["id"]), name=entry.get("source"))
+    else:
+        source = dict(connector="openml", url=entry["url"], openml_id=str(entry["id"]))
+    meta = storage.save_dataset(df, entry["name"], source=source)
+    return dict(dataset=meta, target=entry["target"], task=entry.get("task", "classification"))
 
 
 @app.get("/api/connectors")
