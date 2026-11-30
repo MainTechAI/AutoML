@@ -20,12 +20,12 @@ import tempfile
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, connectors, presets, profiling, runner, settings, storage, text_categories
+from . import __version__, assistant, clustering, connectors, presets, profiling, runner, settings, storage, text_categories
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -39,6 +39,7 @@ MAX_UPLOAD = 500 * 1024 * 1024
 
 app = FastAPI(title="AutoML Studio", version=__version__, docs_url=None, redoc_url=None)
 _profile_cache: dict[tuple[str, str | None], dict] = {}
+_cluster_cache: dict[tuple, dict] = {}
 
 
 def _cors_headers(origin: str) -> dict:
@@ -318,6 +319,25 @@ def dataset(ds_id: str, rows: int = 50):
 @app.get("/api/datasets/{ds_id}/profile")
 def dataset_profile(ds_id: str, target: str | None = None):
     return _profile(ds_id, target)
+
+
+@app.get("/api/datasets/{ds_id}/clusters")
+def dataset_clusters(ds_id: str, target: str | None = None, exclude: list[str] = Query(default=[]),
+                     k: int | None = Query(default=None, ge=2, le=8)):
+    """Groups of similar rows, found without the target (exploration only; nothing here feeds the models)."""
+    key = (ds_id, target, tuple(sorted(exclude)), k)
+    if key not in _cluster_cache:
+        try:
+            df = storage.load_dataset(ds_id)
+        except (KeyError, ValueError, OSError) as e:
+            raise HTTPException(404, "dataset not found") from e
+        if target is not None and target not in df.columns:
+            raise HTTPException(404, f"no column named {target!r}")
+        try:
+            _cluster_cache[key] = clustering.clusters(df, target, exclude, k)
+        except ValueError as e:
+            _err(e)
+    return _cluster_cache[key]
 
 
 @app.get("/api/presets")

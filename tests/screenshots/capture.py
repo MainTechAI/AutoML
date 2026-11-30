@@ -4,7 +4,7 @@
     python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --out screenshots
     python tests/screenshots/capture.py --hosted http://127.0.0.1:4173/ --out screenshots   # the Vercel build
 
-The local walk: upload a table, pick the target, the data checks, the plan, a live search, pause, resume and the
+The local walk: upload a table, pick the target, the data checks, groups of similar rows, the plan, a live search, pause, resume and the
 results, then the results on a phone and in the light theme. The hosted walk: the connect page and the demo.
 Any error in the browser console, a failed request or a step that does not appear fails the script, so this is
 also an end-to-end test. Screenshots are named NN-step.png in the order taken.
@@ -81,6 +81,12 @@ def local_walk(p, url: str, shots: Shots) -> None:
     page.get_by_role("button", name="Check the data").click()
     heading(page, "Predicting")
     shots.take(page, "check")
+
+    page.get_by_role("button", name="Look for groups").click()
+    groups = page.get_by_role("region", name="Groups in your data")
+    expect(groups.get_by_label("Number of groups")).to_be_visible()
+    groups.scroll_into_view_if_needed()
+    shots.take(page, "check-groups", full_page=False)
 
     page.get_by_role("button", name="Choose a plan").click()
     heading(page, "How should the search run?")

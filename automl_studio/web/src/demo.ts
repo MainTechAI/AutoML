@@ -28,6 +28,7 @@ export async function demoRequest<T>(method: string, path: string, _body?: unkno
         throw new ApiError(`The demo is recorded for predicting “${fx.target}”. Choose that column, or install AutoML Studio to try others.`);
       return json(fx.profile);
     }
+    if (p === `/api/datasets/${DS}/clusters` && fx.clusters) return json(fx.clusters);
     if (p === "/api/presets") return json(fx.presets);
     if (p === "/api/catalog") return json((await import("../../catalog.json")).default);  // the list works; importing needs the app
     if (p === "/api/runs") return json(fx.runs);

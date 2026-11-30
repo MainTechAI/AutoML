@@ -243,3 +243,27 @@ export interface Settings {
   keychain: boolean;
   providers: { name: string; title: string; default_model: string; needs_key: boolean }[];
 }
+
+export interface ClusterGroup {
+  id: number;
+  size: number;
+  share: number;
+  traits: { column: string; kind: "numeric" | "categorical"; effect: number; text: string }[];
+  outcomes?: { value: string; share: number; overall: number }[];
+}
+
+export interface Clusters {
+  k: number;
+  chosen: "you" | "silhouette";
+  rows: number;
+  total_rows: number;
+  columns: string[];
+  skipped: string[];
+  silhouette: number;
+  separation: "clear" | "moderate" | "weak";
+  scores: { k: number; silhouette: number }[];
+  variance_shown: number;
+  target: string | null;
+  groups: ClusterGroup[];
+  points: { x: number; y: number; c: number; t?: string | null }[];
+}

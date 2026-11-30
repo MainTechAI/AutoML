@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
 import { BarList } from "../components/charts";
+import ClusterExplorer from "../components/Clusters";
 import TextCategories from "../components/TextCategories";
 import { aiReady, Button, ErrorNote, Head, METRIC_NAMES, SeverityBadge } from "../components/ui";
 import type { Check, Fix, Profile, Review, Settings } from "../types";
@@ -158,6 +159,11 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
             );
           })}
         </section>
+      )}
+
+      {flow.dataset && tgt.task !== "regression" && (
+        <ClusterExplorer datasetId={flow.dataset.id} target={tgt.name}
+          exclude={[...flow.also, ...flow.fixes.filter((f) => f.action === "drop_column" && f.column).map((f) => f.column!)]} />
       )}
 
       {categorise && flow.dataset && (

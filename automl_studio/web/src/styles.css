@@ -362,3 +362,14 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
 .hosted-bar { justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
 .hosted-bar:not(.info) { background: var(--glass-strong); }
 @media (max-width: 720px) { .connect-stage { margin: 16px; } }
+
+/* groups of similar rows (Check step) */
+.cluster-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 820px) { .cluster-layout { grid-template-columns: minmax(0, 1fr); } }
+.cluster-map .legend { margin-top: 8px; }
+.cluster-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cluster-groups > li { border: 1px solid var(--hairline); border-radius: 10px; padding: 10px 12px; }
+.cluster-groups > li.focus { border-color: var(--ink-3); }
+.cluster-groups h3 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; font-size: 15px; }
+.cluster-groups ul { margin: 0 0 4px; padding-left: 18px; }
+.cluster-groups ul li { overflow-wrap: anywhere; }
