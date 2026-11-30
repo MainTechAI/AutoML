@@ -217,6 +217,62 @@ class ConnectorIn(BaseModel):
     limit: int = connectors.DEFAULT_ROW_LIMIT
 
 
+# ----------------------------------------------------------------------------- scientific datasets (OpenML)
+CATALOG = Path(__file__).parent / "catalog.json"   # built by benchmarks/build_studio_catalog.py
+MAX_DOWNLOAD = 500 * 1024 * 1024
+
+
+@app.get("/api/catalog")
+def catalog():
+    return storage.read_json(CATALOG, {"datasets": []})
+
+
+def _catalog_entry(dataset_id: int) -> dict:
+    entry = next((d for d in catalog()["datasets"] if d["id"] == dataset_id), None)
+    if entry is None:
+        raise HTTPException(404, "not in the list of scientific datasets")
+    return entry
+
+
+def _openml_frame(entry: dict):
+    """The dataset as a table: downloaded once from OpenML (Parquet) and cached in the studio folder."""
+    import httpx
+    import pandas as pd
+    cache = storage.home() / "cache" / "openml" / f"{int(entry['id'])}.parquet"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(f".{secrets.token_hex(4)}.part")
+        try:
+            with httpx.stream("GET", entry["parquet_url"], timeout=120, follow_redirects=True) as r:
+                r.raise_for_status()
+                size = 0
+                with open(tmp, "wb") as f:
+                    for chunk in r.iter_bytes():
+                        size += len(chunk)
+                        if size > MAX_DOWNLOAD:
+                            raise HTTPException(413, "the dataset is larger than 500 MB")
+                        f.write(chunk)
+            os.replace(tmp, cache)
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"could not download the dataset from OpenML ({e}); check the internet connection")
+        finally:
+            tmp.unlink(missing_ok=True)
+    df = pd.read_parquet(cache)
+    df = df.drop(columns=[c for c in entry.get("ignore", []) if c in df.columns])  # IDs and columns OpenML marks to ignore
+    if entry["target"] not in df.columns:
+        raise HTTPException(502, f"the downloaded table has no column {entry['target']!r}")
+    return df
+
+
+@app.post("/api/catalog/{dataset_id}/import")
+async def import_catalog_dataset(dataset_id: int):
+    entry = _catalog_entry(dataset_id)
+    df = await asyncio.to_thread(_openml_frame, entry)
+    meta = storage.save_dataset(df, entry["name"], source=dict(connector="openml", url=entry["url"],
+                                                               openml_id=str(entry["id"])))
+    return dict(dataset=meta, target=entry["target"])
+
+
 @app.get("/api/connectors")
 def list_connectors():
     return [c.describe() for c in connectors.CONNECTORS.values()]

@@ -29,6 +29,7 @@ export async function demoRequest<T>(method: string, path: string, _body?: unkno
       return json(fx.profile);
     }
     if (p === "/api/presets") return json(fx.presets);
+    if (p === "/api/catalog") return json((await import("../../catalog.json")).default);  // the list works; importing needs the app
     if (p === "/api/runs") return json(fx.runs);
     if (p === `/api/runs/${RUN}`) return json(fx.run);
     if (p.startsWith(`/api/runs/${RUN}/script/`)) return fx.script as T;

@@ -69,6 +69,24 @@ export interface Profile {
   checks: Check[];
 }
 
+export interface CatalogEntry {
+  id: number;
+  name: string;
+  target: string;
+  rows: number;
+  features: number;
+  classes: number;
+  missing: number;
+  suites: string[];
+  runs: number;
+  downloads: number;
+  licence: string;
+  summary: string;
+  url: string;
+  benchmark?: { task: number; metric: string; budget_s: number; systems: number; automl_v2: number | null;
+    autogluon: number | null; best_system: string; best: number };
+}
+
 export interface DatasetMeta {
   id: string;
   name: string;

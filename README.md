@@ -103,6 +103,7 @@ The app is five steps, plus Research and Settings:
 |---|---|---|
 | File on this computer | CSV, Excel, Parquet, JSON (up to 500 MB). Workbooks with several sheets: pick one, stack sheets that share columns, or import each | ✅ |
 | Link to a file | the same formats at any http(s) URL | ✅ |
+| Scientific datasets | 101 well-known classification datasets from [OpenML](https://www.openml.org) (OpenML-CC18, the AutoML Benchmark tasks, classics such as iris and Titanic), most used first. The 55 benchmark tasks show our published scores, and their results page compares your run with them (`benchmarks/build_studio_catalog.py` builds the list) | ✅ |
 | Google Sheets | a sheet shared "Anyone with the link can view" | ✅ |
 | Database | a table or one read-only `SELECT` through SQLAlchemy (PostgreSQL, MySQL, SQL Server, SQLite, …) | ✅ |
 | Cloud storage | `s3://`, `gs://`, `az://` files through fsspec | ✅ |
