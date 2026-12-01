@@ -50,7 +50,7 @@ jobs:
           echo "### Screenshots" >> "$GITHUB_STEP_SUMMARY"
           echo "Download the **screenshots** artifact below. Taken:" >> "$GITHUB_STEP_SUMMARY"
           ls screenshots 2>/dev/null | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots

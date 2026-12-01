@@ -87,7 +87,7 @@ jobs:
           esac
           ls -lh "../${{ matrix.archive }}"
           echo "### ${{ matrix.archive }}: $(du -h "../${{ matrix.archive }}" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
