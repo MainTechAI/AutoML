@@ -150,6 +150,28 @@ def stack_features(probas: list[np.ndarray], regression: bool = False) -> np.nda
     return np.hstack([_logit(p[:, 1:] if p.shape[1] == 2 else p) for p in probas])
 
 
+def nested_fits(folds: list) -> list[tuple[np.ndarray, list[tuple[int, np.ndarray]]]]:
+    """The base-model refits behind leak-free level-2 inputs: [(training rows, [(outer fold, rows to predict)])].
+
+    The level-2 model that is scored on outer fold k may only be trained on base predictions made without the
+    labels of fold k's validation rows. The trials' own out-of-fold predictions are not: the model that predicted
+    a training row of fold k was fitted on the other folds, fold k's validation rows included. So each base is
+    cross-fitted again inside the training rows of every outer fold. The inner folds are the other outer folds:
+    the model fitted without folds j and k serves both (it predicts fold j for outer fold k and fold k for outer
+    fold j), which makes K(K-1)/2 refits per base instead of K(K-1). With two folds there is no third one to
+    train on, so each validation half is split in two (four refits, each on a quarter of the rows).
+    """
+    blocks = [(k, va) for k, (_, va) in enumerate(folds)]
+    if len(folds) == 2:
+        blocks = [(k, part) for k, va in blocks for part in (va[0::2], va[1::2])]
+    fits: dict[tuple, list] = {}
+    for k in range(len(folds)):
+        inner = [i for i, (f, _) in enumerate(blocks) if f != k]
+        for b in inner:
+            fits.setdefault(tuple(i for i in inner if i != b), []).append((k, blocks[b][1]))
+    return [(np.sort(np.concatenate([blocks[i][1] for i in train])), predict) for train, predict in fits.items()]
+
+
 class StackedModel:
     """A level-2 model trained on the out-of-fold predictions of level-1 bagged models.
 
@@ -740,26 +762,75 @@ class AutoMLClassifier:
             out += [(n, p) for n, p in defaults if n not in covered]
         return out
 
+    def _nested_oof(self, rec: TrialRecord, X, y, folds, fits) -> np.ndarray:
+        """``out[k]``: one base's predictions as the level-2 model of outer fold k may see them. The rows outside
+        fold k come from refits that saw neither them nor fold k (``nested_fits``); the rows of fold k keep the
+        trial's own out-of-fold predictions, whose model was fitted without them."""
+        pipe = self._pipeline(self.registry_[rec.model], rec.params)
+        out = np.empty((len(folds),) + rec.oof.shape)
+        for k, (_, va) in enumerate(folds):
+            out[k, va] = rec.oof[va]
+        for tr, predict in fits:
+            # A refit sees fewer rows than the trial's fold models did, so their mean time is an upper estimate.
+            if self._now() + rec.fit_seconds / len(folds) > self.hard_deadline_:
+                raise TrialTooSlow(f"{rec.model} stopped at the time budget")
+            m = clone(pipe).fit(X.iloc[tr], y[tr])
+            for k, rows in predict:
+                out[k, rows] = _predictions(m, X.iloc[rows], self.n_classes_, self.regression_)
+        return out
+
     def _stack(self, X, y, folds, max_bases: int = 10):
-        """Level-2 models on the best trials' out-of-fold predictions, cross-fitted on the same folds.
+        """Level-2 models on the best trials' predictions, cross-fitted on the same folds without label leakage.
 
         A logistic regression on the base logits, and LightGBM on the original columns plus those logits
         (regression: a ridge regression on the base predictions, and LightGBM on the columns plus those).
         Each becomes a candidate with its own OOF predictions; ensemble selection decides if it is used.
+
+        Those OOF predictions come from level-2 models trained on nested out-of-fold base predictions
+        (``nested_fits``), so like every other candidate's they do not depend on the labels of the rows they
+        score. That costs K(K-1)/2 refits of every base, and like the trials all of it stops at the hard deadline:
+        bases are only taken while their refits fit in half of the time left until then, a refit that would pass
+        it drops its base, the level-2 fits are given up once they cannot all finish by it, and with fewer than
+        two bases there is no stack candidate. The level-2 models that ship are fitted as before, on the trials'
+        own out-of-fold predictions: those are closest to what they are given to predict from, and nothing is
+        scored with them.
         """
+        from concurrent.futures import ThreadPoolExecutor
+
         from sklearn.linear_model import LogisticRegression, Ridge
         # Diverse inputs: the best trial of each model family first, then the next best, within a size cap
-        # (near-identical configurations add size, not information).
+        # (near-identical configurations add size, not information), a time cap and a memory cap.
         ranked = sorted((r for r in self.records_ if r.feasible and r.oof is not None), key=lambda r: -r.score)
         cap = min(self.memory_budget_ / 2, self.max_model_bytes or float("inf"))
         firsts = [r for i, r in enumerate(ranked) if r.model not in {q.model for q in ranked[:i]}]
-        bases, used = [], 0
+        fits = nested_fits(folds)
+        now = self._now()
+        seconds = (self.hard_deadline_ - now) / 2  # the other half is for the level-2 fits
+        max_bases = min(max_bases, int(self.memory_budget_ / 2 // (len(folds) * y.size * self.n_out_ * 8)))
+        bases, used, spent = [], 0, 0.0
         for r in firsts + [r for r in ranked if r not in firsts]:
-            if len(bases) < max_bases and used + r.size_bytes <= cap:
+            refit = r.fit_seconds * len(fits) / len(folds)  # an upper estimate, see _nested_oof
+            in_time = max(refit, (spent + refit) / self.parallel_) <= seconds  # `parallel_` bases at a time
+            if len(bases) < max_bases and used + r.size_bytes <= cap and in_time:
                 bases.append(r)
                 used += r.size_bytes
-        if len(bases) < 2 or self.n_classes_ > 20 or self._now() > self.hard_deadline_:
+                spent += refit
+        if len(bases) < 2 or self.n_classes_ > 20 or now > self.hard_deadline_:
             return  # with many classes the logit features explode (classes x bases)
+        if not {"ridge" if self.regression_ else "logreg", "lightgbm"} & set(self.registry_):
+            return  # `models=` allows no stacker (see below): nothing to refit the bases for
+
+        def refit_base(r):
+            try:
+                return self._nested_oof(r, X, y, folds, fits)
+            except Exception:  # noqa: BLE001 - out of time, or it cannot be fitted on fewer rows: not a base
+                return None
+
+        with ThreadPoolExecutor(self.parallel_) as pool:  # like the trials: one at a time, or `parallel_` in threads
+            nested = list((pool.map if self.parallel_ > 1 else map)(refit_base, bases))
+        bases, nested = [r for r, z in zip(bases, nested) if z is not None], [z for z in nested if z is not None]
+        if len(bases) < 2:
+            return
         Z = stack_features([r.oof for r in bases], self.regression_)
         # Stackers are models too: `models=` limits them like any family (logreg or ridge / lightgbm must be allowed).
         configs = []
@@ -783,15 +854,24 @@ class AutoMLClassifier:
             holder = StackedModel([r.bagged for r in bases], [], self.n_classes_, with_features, self.regression_)
             inp = holder.l2_input(X, Z)
             oof = np.zeros((len(y), self.n_out_))
+            rows = lambda part, idx: part.iloc[idx] if with_features else part[idx]  # noqa: E731
             try:
-                for tr, va in folds:
-                    if self._now() > self.end_:
-                        raise TrialTooSlow("stacking reached the time budget")
-                    part_tr = inp.iloc[tr] if with_features else inp[tr]
-                    part_va = inp.iloc[va] if with_features else inp[va]
-                    m = make().fit(part_tr, y[tr])
-                    oof[va] = _predictions(m, part_va, self.n_classes_, self.regression_)
-                    holder.l2_models.append(m)
+                slowest = 0.0
+                for k, (tr, va) in enumerate(folds):
+                    # Two fits per fold: the model that is scored (no label of `va` is in its inputs) and the
+                    # model that ships (fitted on the trials' out-of-fold predictions, as it predicts from them).
+                    clean = holder.l2_input(X, stack_features([z[k] for z in nested], self.regression_))
+                    for part, scored in ((clean, True), (inp, False)):
+                        left = 2 * (len(folds) - k) - (not scored)  # fits to go; given up once they cannot all fit
+                        if self._now() + slowest * left > self.hard_deadline_:
+                            raise TrialTooSlow("stacking reached the time budget")
+                        t1 = self._now()
+                        m = make().fit(rows(part, tr), y[tr])
+                        if scored:
+                            oof[va] = _predictions(m, rows(part, va), self.n_classes_, self.regression_)
+                        else:
+                            holder.l2_models.append(m)
+                        slowest = max(slowest, self._now() - t1)
             except Exception:  # noqa: BLE001 - a failed stacker is simply not a candidate
                 continue
             size, latency = self._measure(holder)
