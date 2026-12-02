@@ -247,8 +247,8 @@ def main(argv=None) -> int:
     try:
         if args.self_test:
             return self_test(url)
-        from . import server
-        online_link = server.hosted_link(int(url.rstrip("/").rsplit(":", 1)[1]))
+        from .server import hosted_link  # not "from . import server": that name is the running uvicorn server
+        online_link = hosted_link(int(url.rstrip("/").rsplit(":", 1)[1]))
         unblock_bundled_dlls()
         try:
             import webview

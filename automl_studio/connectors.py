@@ -73,6 +73,7 @@ def _download(url: str, suffix_hint: str = "") -> tuple[Path, str]:
     name = Path(parsed.path).name or "download"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=Path(name).suffix or suffix_hint)
     size = 0
+    done = False
     try:
         with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r:
             if r.status_code == 401 or r.status_code == 403:
@@ -84,10 +85,13 @@ def _download(url: str, suffix_hint: str = "") -> tuple[Path, str]:
                     raise ConnectorError("Files over 500 MB are not supported yet.")
                 tmp.write(chunk)
             ctype = r.headers.get("content-type", "")
+        done = True
     except httpx.HTTPError as e:
         raise ConnectorError(f"Could not download the file: {e}") from e
     finally:
         tmp.close()
+        if not done:  # an error or the size limit part-way: do not leave up to 500 MB behind
+            Path(tmp.name).unlink(missing_ok=True)
     if not Path(name).suffix:
         name += suffix_hint or {"text/csv": ".csv", "application/json": ".json"}.get(ctype.split(";")[0], ".csv")
     return Path(tmp.name), name
@@ -162,15 +166,96 @@ class SheetsConnector(Connector):
 
 
 READ_ONLY = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
+# "into": SELECT ... INTO OUTFILE / DUMPFILE writes a file on a MySQL server, SELECT ... INTO makes a table elsewhere.
+# The last five are statements that SQL Server runs after a SELECT without any separator.
 FORBIDDEN = re.compile(r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|attach|copy|"
-                       r"call|exec|execute|vacuum|pragma)\b", re.IGNORECASE)
+                       r"call|exec|execute|vacuum|pragma|into|deny|dbcc|kill|shutdown|reconfigure)\b", re.IGNORECASE)
+# Sent before the query where the database has such a setting. For the whole session in MySQL: it also holds for a
+# transaction started later, and the connection is closed after the import.
+SET_READ_ONLY = {"postgresql": "SET TRANSACTION READ ONLY", "mysql": "SET SESSION TRANSACTION READ ONLY",
+                 "mariadb": "SET SESSION TRANSACTION READ ONLY"}
+UNCLEAR = ("The query has quotes or comments that databases read in different ways, so it cannot be checked. "
+           "Write text as '...' (a quote inside it as '') and comments as -- or /* */ without quotes in them.")
+DOLLAR_QUOTE = re.compile(r"\$[\w\u0080-\U0010ffff]*\$")
+
+
+def _code(sql: str) -> str:
+    """``sql`` without its comments and with its strings and quoted names emptied: the keywords and punctuation
+    that the database acts on.
+
+    Databases do not agree on where a string or a comment ends: a backslash before a quote keeps a string open in
+    MySQL (and in E'' strings) but not elsewhere, ``#`` and ``--x`` start a comment in some, ``$$`` quotes a string
+    in PostgreSQL only, MySQL runs ``/*! */``, comments nest in some, and `name` and [name] are quoted names in
+    some and plain code in others. A query that could hide a part of itself in such a difference is refused
+    (UNCLEAR) instead of guessed; text that only some databases skip is kept, so it is checked like the rest."""
+    def unclear():
+        raise ConnectorError(UNCLEAR)
+
+    out, i, n = [], 0, len(sql)
+    backtick = bracket = False  # inside `name` (MySQL, SQLite) or [name] (SQL Server, SQLite)
+    hash_eol = -1               # where the line with a # ends (MySQL skips the rest of that line)
+    while i < n:
+        ch, start = sql[i], i
+        skipped = ch in "'\"" or sql.startswith(("--", "/*"), i)
+        if skipped and backtick:
+            unclear()
+        if ch in "'\"":  # a string or a quoted name; a quote inside it is written twice
+            if ch == "'" and re.search(r"(?<![\w$])n?q$", sql[max(0, i - 3):i], re.IGNORECASE):
+                unclear()  # Oracle: q'[it's]'
+            i += 1
+            while sql[i:i + 1] != ch or sql[i + 1:i + 2] == ch:
+                if i >= n or (sql[i] == "\\" and sql[i + 1:i + 2] == ch):
+                    unclear()  # never closed, or a backslash before a quote
+                i += 2 if sql[i] in ("\\", ch) else 1
+            i += 1
+            out.append(ch + ch)
+        elif sql.startswith("--", i):
+            i = sql.find("\n", i)
+            i = n if i < 0 else i
+            body = sql[start + 2:i]
+            if body[:1] > " ":  # MySQL: not a comment without a space after the dashes, so it has to pass as code
+                if re.search(r"['\"`#]|/\*", body):
+                    unclear()
+                out.append(body)
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            body = sql[i + 2:end]
+            if end < 0 or "/*" in body or body.upper().startswith(("!", "M!")):
+                unclear()  # never closed, nested, or one that MySQL or MariaDB runs
+            i = end + 2
+            out.append(" ")
+        else:
+            if ch == "$" and DOLLAR_QUOTE.match(sql, i):
+                unclear()  # PostgreSQL: $$ or $tag$ opens a string
+            if ch == "#":
+                hash_eol = sql.find("\n", i)
+                hash_eol = n if hash_eol < 0 else hash_eol
+            elif ch == "`":
+                if i < hash_eol:
+                    unclear()  # MySQL does not see this one
+                backtick = not backtick
+            elif ch == "[":
+                bracket = True
+            elif ch == "]" and bracket and sql[i + 1:i + 2] == "]":  # SQL Server: a ] inside the name
+                out.append(ch)
+                i += 1
+            elif ch == "]":
+                bracket = False
+            out.append(ch)
+            i += 1
+        if skipped and (start < hash_eol < i or (bracket and "]" in sql[start:i])):
+            unclear()  # a database that reads the # or the [ in its own way would end it somewhere else
+    if backtick:
+        unclear()
+    return "".join(out)
 
 
 def check_query(sql: str) -> str:
     """Allow one read-only SELECT/WITH statement. A database-side read-only setting is still applied."""
     sql = (sql or "").strip().rstrip(";").strip()
-    no_strings = re.sub(r"'(?:[^']|'')*'", "''", sql)
-    if not READ_ONLY.match(no_strings) or ";" in no_strings or FORBIDDEN.search(no_strings):
+    code = _code(sql).strip().rstrip(";").strip()  # a comment may come before the query and after its semicolon
+    if not READ_ONLY.match(code) or ";" in code or FORBIDDEN.search(code):
         raise ConnectorError("Only a single SELECT query is allowed (no changes to the database).")
     return sql
 
@@ -203,13 +288,16 @@ class SqlConnector(Connector):
 
     def tables(self, cfg):
         from sqlalchemy import inspect
+        engine = self._engine(cfg)
         try:
-            insp = inspect(self._engine(cfg))
+            insp = inspect(engine)
             return sorted(insp.get_table_names() + insp.get_view_names())
         except ConnectorError:
             raise
         except Exception as e:  # noqa: BLE001
             raise ConnectorError(f"Could not connect: {str(e).splitlines()[0][:300]}") from e
+        finally:
+            engine.dispose()  # the engine is for this request only: close its connections with it
 
     def read(self, cfg, table, limit):
         from sqlalchemy import text
@@ -217,8 +305,8 @@ class SqlConnector(Connector):
         query = (cfg.get("query") or "").strip()
         try:
             with engine.connect() as conn:
-                if engine.dialect.name == "postgresql":
-                    conn.execute(text("SET TRANSACTION READ ONLY"))
+                if engine.dialect.name in SET_READ_ONLY:
+                    conn.execute(text(SET_READ_ONLY[engine.dialect.name]))
                 if query:
                     stmt = text(check_query(query))
                 elif table:
@@ -234,6 +322,8 @@ class SqlConnector(Connector):
             raise
         except Exception as e:  # noqa: BLE001
             raise ConnectorError(f"The database returned an error: {str(e).splitlines()[0][:300]}") from e
+        finally:
+            engine.dispose()  # the engine is for this import only: close its connections with it
 
     def source(self, cfg, table):
         from sqlalchemy.engine import make_url
@@ -267,21 +357,22 @@ class ObjectStoreConnector(Connector):
             opts = dict(key=cfg["key"], secret=cfg["secret"]) if proto == "s3" else \
                 dict(account_name=cfg["key"], account_key=cfg["secret"]) if proto in ("az", "abfs") else {}
         suffix = Path(path).suffix or ".csv"
-        try:
-            with fsspec.open(path, "rb", **opts) as f, tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                size = 0
-                while chunk := f.read(1 << 20):
-                    size += len(chunk)
-                    if size > MAX_BYTES:
-                        raise ConnectorError("Files over 500 MB are not supported yet.")
-                    tmp.write(chunk)
-        except ConnectorError:
-            raise
-        except ImportError as e:
-            raise ConnectorError(f"Install the driver for {proto}://: {e}") from e
-        except Exception as e:  # noqa: BLE001
-            raise ConnectorError(f"Could not read {path}: {str(e).splitlines()[0][:300]}") from e
-        try:
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+        try:  # the temporary file goes whatever happens, also when the copy stops part-way
+            try:
+                with tmp, fsspec.open(path, "rb", **opts) as f:
+                    size = 0
+                    while chunk := f.read(1 << 20):
+                        size += len(chunk)
+                        if size > MAX_BYTES:
+                            raise ConnectorError("Files over 500 MB are not supported yet.")
+                        tmp.write(chunk)
+            except ConnectorError:
+                raise
+            except ImportError as e:
+                raise ConnectorError(f"Install the driver for {proto}://: {e}") from e
+            except Exception as e:  # noqa: BLE001
+                raise ConnectorError(f"Could not read {path}: {str(e).splitlines()[0][:300]}") from e
             return read_table(Path(tmp.name), Path(path).name, _sheet(cfg)).head(limit)
         finally:
             Path(tmp.name).unlink(missing_ok=True)

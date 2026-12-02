@@ -62,14 +62,26 @@ def start_group(specs: list[dict]) -> list[str]:
     folders = [str(storage.home() / "runs" / r) for r in ids]
     proc = mp.get_context("spawn").Process(target=execute_group, args=(folders, str(storage.home())), daemon=True)
     proc.start()
-    for run_id in ids:
+    for run_id in ids:  # the process waits for its pid in every status.json (_wait_for_pid): one writer at a time
         _PROCS[run_id] = proc
         folder = storage.home() / "runs" / run_id
         storage.write_json(folder / "status.json", dict(storage.read_json(folder / "status.json", {}) or {}, pid=proc.pid))
     return ids
 
 
+def _wait_for_pid(folders: list[str], timeout: float = 10.0) -> None:
+    """For the run process: start_group() adds this process's pid to every status.json right after starting it.
+    Wait for that before touching a status.json, so the two never update one at the same time (the server's
+    update could put a run that had just started back to "queued")."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if all("pid" in (storage.read_json(Path(f) / "status.json", {}) or {}) for f in folders):
+            return
+        time.sleep(0.01)
+
+
 def execute_group(folders: list[str], home: str) -> None:
+    _wait_for_pid(folders)
     for folder in folders:
         if (storage.read_json(Path(folder) / "status.json", {}) or {}).get("state") == "queued":  # not cancelled
             execute(folder, home)
@@ -156,10 +168,21 @@ def run_clock(folder: Path):
 
 
 def cancel(run_id: str) -> None:
+    """Cancel a run. The runs of a group share one process, which can only be stopped as a whole: cancelling the
+    run it is working on (running or paused) stops the process and with it the runs still waiting; cancelling a
+    run that waits only takes it off the list, and the process (frozen or not) goes on with the others."""
     folder = run_dir(run_id)
     status = storage.read_json(folder / "status.json", {}) or {}
-    if _pause_info(folder).get("paused_since"):
-        resume(run_id)  # a frozen process does not act on SIGTERM until it runs again
+    group = (storage.read_json(folder / "spec.json", {}) or {}).get("group", [run_id])
+    others = [r for r in group if r != run_id
+              and (storage.read_json(run_dir(r) / "status.json", {}) or {}).get("state") in ("queued", "running")]
+    if others and status.get("state") != "running":
+        storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
+        _emit(folder, "cancelled")
+        return
+    for r in group:
+        if _pause_info(run_dir(r)).get("paused_since"):
+            resume(r)  # a frozen process does not act on SIGTERM until it runs again
     proc = _PROCS.get(run_id)
     if proc is not None and proc.is_alive():
         proc.terminate()
@@ -170,14 +193,11 @@ def cancel(run_id: str) -> None:
             pass
     storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
     _emit(folder, "cancelled")
-    spec = storage.read_json(folder / "spec.json", {}) or {}
-    for other in spec.get("group", []):  # the rest of the group ran in the same process
-        if other != run_id:
-            f = run_dir(other)
-            st = storage.read_json(f / "status.json", {}) or {}
-            if st.get("state") in ("queued", "running"):
-                storage.write_json(f / "status.json", dict(st, state="cancelled", finished=time.time()))
-                _emit(f, "cancelled")
+    for other in others:  # the rest of the group ran in the same process
+        f = run_dir(other)
+        st = storage.read_json(f / "status.json", {}) or {}
+        storage.write_json(f / "status.json", dict(st, state="cancelled", finished=time.time()))
+        _emit(f, "cancelled")
 
 
 def status(run_id: str) -> dict:
@@ -264,16 +284,32 @@ def cancel_all() -> int:
     return len(runs)
 
 
-def read_events(run_id: str, offset: int = 0) -> tuple[list[dict], int]:
+def read_events_at(run_id: str, offset: int = 0) -> list[tuple[int, dict]]:
+    """The events from byte ``offset`` of the run's event log on, each with the position just after it: reading
+    from there continues exactly after that event (these positions are the ids of the event stream)."""
     path = run_dir(run_id) / "events.jsonl"
     if not path.exists():
-        return [], offset
+        return []
+    pos = max(0, offset - 1)
     with open(path, "rb") as f:
-        f.seek(offset)
+        f.seek(pos)
         data = f.read()
-    end = data.rfind(b"\n") + 1  # only complete lines
-    lines = data[:end].decode("utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()], offset + end
+    if offset > 0:  # start after a line end; a position inside a line (not one of ours) moves on to the next line
+        start = data.find(b"\n") + 1
+        if not start:
+            return []
+        pos, data = pos + start, data[start:]
+    out = []
+    for line in data.split(b"\n")[:-1]:  # only complete lines: the last piece is still being written
+        pos += len(line) + 1
+        if line.strip():
+            out.append((pos, json.loads(line)))
+    return out
+
+
+def read_events(run_id: str, offset: int = 0) -> tuple[list[dict], int]:
+    found = read_events_at(run_id, offset)
+    return [e for _, e in found], found[-1][0] if found else offset
 
 
 def _emit(folder: Path, kind: str, **data) -> None:

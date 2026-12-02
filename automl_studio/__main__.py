@@ -16,14 +16,26 @@ def free_port(preferred: int) -> int:
     raise RuntimeError("no free port")
 
 
+def require_extra(extra: str) -> None:
+    """``pip install automl-studio`` installs the library and this command, but not the web app's packages (they
+    are an optional extra): say how to get them instead of failing with a ModuleNotFoundError."""
+    import importlib.util
+    missing = [m for m in ("fastapi", "uvicorn") if importlib.util.find_spec(m) is None]
+    if missing:
+        raise SystemExit(f"AutoML Studio needs packages that are not installed ({', '.join(missing)}).\n"
+                         f'Install them with:  pip install "automl-studio[{extra}]"')
+
+
 def main():
     ap = argparse.ArgumentParser(description="AutoML Studio: build classifiers in your browser.")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--desktop", action="store_true", help="open in a native window (pip install pywebview)")
+    ap.add_argument("--desktop", action="store_true",
+                    help='open in a native window (pip install "automl-studio[desktop]")')
     ap.add_argument("--hosted", nargs="?", const="default", metavar="ORIGIN",
                     help="open the online interface (Vercel), connected to this computer")
     args = ap.parse_args()
+    require_extra("desktop" if args.desktop else "studio")
     if args.desktop:
         from .desktop import main as desktop_main
         raise SystemExit(desktop_main(["--port", str(args.port)]))
