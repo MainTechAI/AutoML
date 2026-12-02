@@ -128,8 +128,10 @@ def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | N
     relabel = {old: new for new, old in enumerate(order)}
     labels = np.array([relabel[x] for x in labels])
 
-    pca = PCA(n_components=2, random_state=seed).fit(M)
+    pca = PCA(n_components=min(2, M.shape[1]), random_state=seed).fit(M)
     xy = pca.transform(M)
+    if xy.shape[1] < 2:  # one numeric column and nothing else: the map is a line
+        xy = np.column_stack([xy, np.zeros(len(xy))])
     rng = np.random.default_rng(seed)
     shown = rng.choice(len(M), size=min(MAP_POINTS, len(M)), replace=False)
     numeric = bool(target) and task == "regression"

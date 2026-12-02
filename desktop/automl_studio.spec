@@ -1,5 +1,6 @@
 # PyInstaller spec for the AutoML Studio desktop app:  pyinstaller desktop/automl_studio.spec --noconfirm
 # Builds a folder app (faster start than one file): dist/AutoML Studio/ (Windows, Linux) or AutoML Studio.app (macOS).
+import re
 import sys
 from pathlib import Path
 
@@ -7,6 +8,9 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 
 ROOT = Path(SPECPATH).parent  # noqa: F821 (SPECPATH is set by PyInstaller)
 NAME = "AutoML Studio"
+# the package's version, read from its source: nothing is imported, and the bundle cannot lag behind a release
+VERSION = re.search(r'^__version__ = "([^"]+)"', (ROOT / "automl_studio" / "__init__.py").read_text(encoding="utf-8"),
+                    re.MULTILINE).group(1)
 optional = ["lightgbm", "xgboost", "catboost", "fastembed", "onnxruntime", "tokenizers", "openpyxl", "pyarrow",
             "sqlalchemy", "anthropic", "openai", "google.genai", "keyring", "webview", "fsspec", "pystray", "PIL",
             "psutil"]
@@ -58,5 +62,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, i
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)  # noqa: F821
 if sys.platform == "darwin":
     app = BUNDLE(coll, name=f"{NAME}.app", icon=icon, bundle_identifier="org.maintechai.automlstudio",  # noqa: F821
-                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "2.4.0",
+                 info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": VERSION,
                              "LSMinimumSystemVersion": "12.0"})

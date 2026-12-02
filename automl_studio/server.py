@@ -708,15 +708,23 @@ def run(run_id: str):
 
 
 @app.get("/api/runs/{run_id}/events")
-async def run_events(run_id: str, offset: int = 0):
-    """Server-sent events: every progress line, then the final state."""
+async def run_events(run_id: str, request: Request, offset: int = 0):
+    """Server-sent events: every progress line, then the final state.
+
+    An event's id is the position just after it in the run's event log, so the stream can go on exactly after any
+    event: a browser that reconnects on its own sends the last id it received (``Last-Event-ID``), and ``?offset=``
+    takes the same number. With both, the later position counts: the browser repeats the link it was given."""
     runner.run_dir(run_id)
+    try:
+        offset = max(offset, int(request.headers.get("last-event-id") or 0))
+    except ValueError:  # not an id of this stream
+        pass
 
     async def stream():
         pos = offset
         while True:
-            events, pos = runner.read_events(run_id, pos)
-            for e in events:
+            events = runner.read_events_at(run_id, pos)
+            for pos, e in events:
                 yield f"id: {pos}\ndata: {json.dumps(e)}\n\n"
             if runner.status(run_id).get("state") in ("done", "failed", "cancelled") and not events:
                 yield f"event: end\ndata: {json.dumps(runner.status(run_id))}\n\n"
