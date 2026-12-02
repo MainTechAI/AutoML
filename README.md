@@ -206,7 +206,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 ### 6. Compare plans, or run a real experiment
 
 - **Quick comparison:** up to 4 plans trained on the same rows and scored on the same test rows. Paired bootstrap, Holm correction, and a plain verdict ("within what chance alone produces").
-- **Experiment mode:** every plan is searched and tested on *R × K* repeated stratified cross-validation splits. Plans are compared with the **corrected resampled t-test** (Nadeau & Bengio 2003), because CV splits share training rows and the plain t-test is overconfident. A plan that fails on a split is shown, not hidden. One click trains the winner on all the data.
+- **Experiment mode:** every plan is searched and tested on *R × K* repeated stratified cross-validation splits. Plans are compared with the **corrected resampled t-test** (Nadeau & Bengio 2003), because CV splits share training rows and the plain t-test is overconfident. A plan that fails on a split is shown, not hidden. Nothing that looks at the target is decided outside a split: a column the leakage checks propose to drop is checked again on each split's training rows. One click then trains the winner in a single run, tested on rows that took no part in the experiment.
 
 ### 7. Optional AI assistant
 

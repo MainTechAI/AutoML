@@ -17,7 +17,9 @@ R x K stratified cross-validation: every arm is searched and scored on each spli
 first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows,
 so the plain paired t-test is overconfident; the correction inflates the variance by n_test / n_train.
 Nothing that looks at the target is decided outside a split: a column a leakage check proposed to drop is checked
-again on each split's training rows, and dropped for that split only if it gives the target away there.
+again on each split's training rows, and dropped for that split only if it gives the target away there. The rows
+a single run tests on (the same reserved rows) take no part in an experiment, so the plan it picks can be trained
+and tested afterwards on rows that had no say in picking it.
 """
 from __future__ import annotations
 
@@ -742,6 +744,12 @@ def execute(folder: str, home: str) -> None:
         if experiment:  # every split decides on its own training rows (_split_columns): nothing marked goes yet
             marked = marked_fixes(fixes, raw, target)
             df, log = apply_fixes(raw, target, [fx for fx in fixes if not any(fx is m for m in marked)], task, others)
+            # The rows a single run tests on take no part. The plan an experiment picks is trained and tested in
+            # a single run afterwards: its test rows must have had no say in picking the plan.
+            aside = test[df.index.to_numpy()]
+            df = df[~aside]
+            log.append(f"Left out {int(aside.sum())} rows, the ones a single run tests on: the plan that wins here "
+                       "can be tested on rows that had no say in choosing it")
         else:
             # A drop a check proposed after looking at the target is decided on the rows this run trains on. With
             # the default split these are the rows the check saw; a run with another seed or test size has others.

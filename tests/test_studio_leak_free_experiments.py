@@ -227,7 +227,22 @@ def test_an_unmarked_drop_is_applied_to_every_split(fits):
     df = _table()
     _, result = _execute(_experiment(_scramble(df, df.row[:300]), fixes=[dict(action="drop_column", column="status")]))
     assert len(fits) == 6 and all("status" not in f["columns"] for f in fits)
-    assert result["prep_log"] == ["Dropped “status”"]
+    assert result["prep_log"][0] == "Dropped “status”" and len(result["prep_log"]) == 2
+
+
+@pytest.mark.parametrize("split", [dict(), dict(seed=3, test_size=0.3)])
+def test_an_experiment_leaves_out_the_rows_a_single_run_tests_on(fits, split):
+    df = _table()
+    df.loc[[0, 1, 2], "y"] = None  # no target: in no part of anything
+    reserved = set(np.flatnonzero(profiling.reserved_test_rows(df, "y", **split)))
+    assert len(reserved) == round(597 * split.get("test_size", 0.2))
+    _, result = _execute(_experiment(df, **split))
+    used = set().union(*(set(f["train"]) | set(f["test"]) for f in fits))
+    # a single run with this seed and test size tests on exactly the reserved rows (test_studio_run_integrity):
+    # none of them was trained or tested on here, so none had a say in which plan won
+    assert not used & reserved and used == set(range(3, 600)) - reserved
+    assert result["n_rows"] == len(used)
+    assert any(line.startswith(f"Left out {len(reserved)} rows") for line in result["prep_log"])
 
 
 def test_an_experiment_drops_what_was_made_of_a_marked_column(fits):
