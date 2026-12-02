@@ -40,6 +40,21 @@ MAX_UPLOAD = 500 * 1024 * 1024
 app = FastAPI(title="AutoML Studio", version=__version__, docs_url=None, redoc_url=None)
 _profile_cache: dict[tuple[str, str | None, str | None], dict] = {}
 _cluster_cache: dict[tuple, dict] = {}
+CACHE_SIZE = 32  # entries kept in each of the two caches above; a profile of a wide table is a few hundred kB
+_MISSING = object()
+
+
+def _cached(cache: dict, key, make):
+    """``cache[key]``, computed by ``make()`` when missing; the least recently used entries go first, so a long
+    desktop session does not grow without bound. A plain dict keeps insertion order, and every step here is one
+    dict operation, so requests on several threads cannot corrupt it (two may compute the same value once)."""
+    value = cache.pop(key, _MISSING)
+    if value is _MISSING:
+        value = make()  # an HTTPException from here leaves the cache as it was
+    cache[key] = value  # the most recently used entry is last
+    for old in list(cache)[:-CACHE_SIZE]:
+        cache.pop(old, None)
+    return value
 
 
 def _cors_headers(origin: str) -> dict:
@@ -108,13 +123,12 @@ def _profile(ds_id: str, target: str | None, task: str | None = None) -> dict:
     """The data checks; ``task`` ("classification" or "regression") overrides how a numeric target is read."""
     if task not in (None, *profiling.TASKS):
         raise HTTPException(400, f"task must be one of {profiling.TASKS}")
-    key = (ds_id, target, task)
-    if key not in _profile_cache:
+    def make():
         df = storage.load_dataset(ds_id)
         if target is not None and target not in df.columns:
             raise HTTPException(404, f"no column named {target!r}")
-        _profile_cache[key] = profiling.profile(df, target, task)
-    return _profile_cache[key]
+        return profiling.profile(df, target, task)
+    return _cached(_profile_cache, (ds_id, target, task), make)
 
 
 def _provider(name: str | None = None):
@@ -400,8 +414,7 @@ def dataset_clusters(ds_id: str, target: str | None = None, exclude: list[str] =
     ``task``: how the target is read (as on the Check step); a numeric target is described by its average."""
     if task not in (None, *profiling.TASKS):
         raise HTTPException(400, f"task must be one of {profiling.TASKS}")
-    key = (ds_id, target, tuple(sorted(exclude)), k, task)
-    if key not in _cluster_cache:
+    def make():
         try:
             df = storage.load_dataset(ds_id)
         except (KeyError, ValueError, OSError) as e:
@@ -409,12 +422,11 @@ def dataset_clusters(ds_id: str, target: str | None = None, exclude: list[str] =
         if target is not None and target not in df.columns:
             raise HTTPException(404, f"no column named {target!r}")
         try:
-            _cluster_cache[key] = clustering.clusters(df, target, exclude, k,
-                                                      task=task or (profiling.target_task(df, target) if target else
-                                                                    "classification"))
+            return clustering.clusters(df, target, exclude, k,
+                                       task=task or (profiling.target_task(df, target) if target else "classification"))
         except ValueError as e:
             _err(e)
-    return _cluster_cache[key]
+    return _cached(_cluster_cache, (ds_id, target, tuple(sorted(exclude)), k, task), make)
 
 
 @app.get("/api/presets")
@@ -618,8 +630,8 @@ class RunIn(BaseModel):
     target: str
     arms: list[dict]
     fixes: list[dict] = []
-    test_size: float = 0.2
-    seed: int = 0
+    test_size: float = profiling.DEFAULT_TEST_SIZE  # the defaults the data checks assume, see profiling.profile
+    seed: int = profiling.DEFAULT_SEED
     protocol: dict | None = None
     also: list[str] = []          # more columns to predict: one model each, the other targets never as inputs
     task: str | None = None       # how the main target is read; the other targets are read as detected
@@ -684,8 +696,13 @@ def create_run(body: RunIn):
             if t_task != task:
                 notes.append(f"“{t}” is predicted as {'a number' if t_task == 'regression' else 'categories'}, "
                              f"judged by {t_arms[0]['metric']}")
-        specs.append(dict(base, target=t, task=t_task, arms=t_arms, fixes=list(body.fixes) + [  # other targets aren't inputs
-            dict(action="drop_column", column=o) for o in targets if o != t]))
+        # The other targets are never inputs, and no fix may make inputs out of one (a date split into parts
+        # would survive a later drop of the column): they go first, and fixes of those columns are left out.
+        # profiling.apply_fixes drops ``other_targets`` before any fix as well, whatever the order here.
+        others = [o for o in targets if o != t]
+        specs.append(dict(base, target=t, task=t_task, arms=t_arms, other_targets=others,
+                          fixes=[dict(action="drop_column", column=o) for o in others]
+                          + [fx for fx in body.fixes if fx.get("column") not in others]))
     ids = runner.start_group(specs)
     if also:
         notes.append(f"{len(targets)} targets, one model each, trained one after another. "
@@ -763,7 +780,9 @@ def restart_run(run_id: str):
         raise HTTPException(404, "run not found")
     if runner.status(run_id).get("state") in ("queued", "running", "paused"):
         raise HTTPException(409, "The search is still going.")
-    keep = ("dataset_id", "dataset_name", "target", "arms", "fixes", "test_size", "seed", "protocol")
+    # everything runner.execute reads; without "task" a regression run came back as a classification
+    keep = ("dataset_id", "dataset_name", "target", "task", "arms", "fixes", "other_targets", "test_size", "seed",
+            "protocol", "n_jobs")
     specs = [storage.read_json(runner.run_dir(r) / "spec.json") for r in spec.get("group", [run_id])]  # a group: all of it
     ids = runner.start_group([{k: s[k] for k in keep if k in s} for s in specs])
     return dict(id=ids[0], group=ids)
@@ -774,7 +793,7 @@ def download_model(run_id: str, arm: int):
     path = runner.run_dir(run_id) / f"model_{int(arm)}.joblib"
     if not path.exists():
         raise HTTPException(404, "model not found")
-    return FileResponse(path, filename=f"{run_id}_model_{arm}.joblib")
+    return FileResponse(path, filename=runner.model_download_name(run_id, arm))  # the name the script loads
 
 
 @app.get("/api/runs/{run_id}/script/{arm}", response_class=PlainTextResponse)

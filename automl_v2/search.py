@@ -53,6 +53,7 @@ PROBA_METRICS = {"roc_auc", "log_loss"}
 REGRESSION_METRICS = {"rmse", "mae", "r2"}
 # Scores are greater-is-better inside the search (errors are negated); these are lower-is-better when shown.
 LOWER_IS_BETTER = {"log_loss", "rmse", "mae"}
+THRESHOLD_BYTES = 8  # a saved model grows by this when its threshold_ goes from None to a float (pickle: 1 -> 9 bytes)
 
 
 def score_regression(metric: str, y: np.ndarray, pred: np.ndarray) -> float:
@@ -704,7 +705,10 @@ class AutoMLClassifier:
             self.ensemble_ = members
             self._set_predictor(y)
             size, latency = measure_artifact(self.predictor_, self.raw_row_)
-            if ((self.max_model_bytes is None or size <= self.max_model_bytes)
+            # A two-class model saved without a decision threshold can be given one afterwards (AutoML Studio does
+            # for probability metrics). The float is saved in more bytes than None: the limit must hold then too.
+            room = THRESHOLD_BYTES if self.threshold_ is None and not self.regression_ and self.n_classes_ == 2 else 0
+            if ((self.max_model_bytes is None or size + room <= self.max_model_bytes)
                     and (self.max_predict_ms is None or latency <= self.max_predict_ms)):
                 break
         else:
