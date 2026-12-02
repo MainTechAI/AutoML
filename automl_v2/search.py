@@ -418,7 +418,7 @@ class AutoMLClassifier:
 
     def _preprocessor(self, kind: str, extra_num=()):
         return make_preprocessor(kind, self.num_ + list(extra_num), self.cat_, self.high_, self.text_,
-                                 self.text_params_, self.random_state)
+                                 self.text_params_, self.random_state, self.task)
 
     @property
     def object_columns_(self) -> list[str]:
@@ -587,6 +587,27 @@ class AutoMLClassifier:
                 from .text import clear_caches
                 clear_caches()  # fitted text steps live on in the models; cached outputs and vectors do not
 
+    def _no_model_message(self) -> str:
+        """Why the search ended without a usable model: the limits that excluded the finished trials, and the
+        trials' own errors. Advice about limits is only given when a limit is what excluded a trial."""
+        from collections import Counter
+        errors = [t.user_attrs["error"] for t in self.study_.trials if "error" in t.user_attrs]
+        failed = ""
+        if errors:
+            top, n = Counter(errors).most_common(1)[0]
+            failed = f"{len(errors)} trial(s) failed, most often ({n} of them) with {top}"
+        done = self.records_ + self.stack_records_
+        limits = [("max_model_bytes", self.max_model_bytes, lambda r: r.size_bytes > self.max_model_bytes),
+                  ("max_predict_ms", self.max_predict_ms, lambda r: r.latency_ms > self.max_predict_ms),
+                  ("min_score", self.min_score, lambda r: r.score < self.min_score)]
+        over = [name for name, lim, broken in limits if lim is not None and any(map(broken, done))]
+        if over:
+            return (f"no feasible model found: none of the {len(done)} trained model(s) met {' / '.join(over)}; "
+                    f"relax {'it' if len(over) == 1 else 'them'}" + (f" ({failed})" if failed else ""))
+        if failed:
+            return f"no model could be trained: {failed}"
+        return "no model could be trained: no trial finished within the time budget; increase time_budget"
+
     def _fit(self, X, y, cat_features=None):
         t_start = self._now()
         X, y, folds = self._prepare(X, y, cat_features)
@@ -668,7 +689,7 @@ class AutoMLClassifier:
 
         cands = [r for r in self.records_ + self.stack_records_ if r.feasible and r.oof is not None]
         if not cands:
-            raise RuntimeError("no feasible model found; relax max_model_bytes / max_predict_ms / min_score")
+            raise RuntimeError(self._no_model_message())
         cands.sort(key=lambda r: -r.score)
         fn = lambda yy, pp: self._score(yy, pp)  # noqa: E731
         limits = [(lim, attr) for lim, attr in [(self.max_model_bytes, "size_bytes"),

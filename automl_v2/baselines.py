@@ -46,18 +46,29 @@ def _simple_pipeline(model, X: pd.DataFrame):
     return make_pipeline(prep, model)
 
 
-def _prepare(X: pd.DataFrame) -> pd.DataFrame:
-    X = X.copy()
-    for c in X.columns:
-        if pd.api.types.is_object_dtype(X[c]) or pd.api.types.is_string_dtype(X[c]):
-            conv = pd.to_numeric(X[c], errors="coerce")
-            if conv.notna().sum() == X[c].notna().sum() and X[c].notna().any():
-                X[c] = conv
-            else:
+def _prepare(X_train: pd.DataFrame, X_test: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Numbers stored as text become numeric, everything else non-numeric becomes strings. Each column's type is
+    decided on the training rows and applied to the test rows too: decided separately, a column of numbers with
+    one stray string among the test rows would be numeric in training and text in the test."""
+    Xtr, Xte = X_train.copy(), X_test.copy()
+    for c in Xtr.columns:
+        s = Xtr[c]
+        if pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s):
+            numeric = bool(pd.to_numeric(s, errors="coerce").notna().sum() == s.notna().sum() and s.notna().any())
+        elif pd.api.types.is_bool_dtype(s):
+            numeric = False
+        elif pd.api.types.is_numeric_dtype(s):
+            numeric = True
+        else:
+            continue  # dates, pandas categoricals: left as they are
+        for X in (Xtr, Xte):
+            if c not in X.columns:
+                continue
+            if not numeric:
                 X[c] = X[c].astype("object").where(X[c].notna(), "__missing__").astype(str)
-        elif pd.api.types.is_bool_dtype(X[c]):
-            X[c] = X[c].astype(str)
-    return X
+            elif not pd.api.types.is_numeric_dtype(X[c]):
+                X[c] = pd.to_numeric(X[c], errors="coerce")  # a test value that is not a number: missing (imputed)
+    return Xtr, Xte
 
 
 def baseline_predictions(X_train, y_train, X_test, task: str = "classification", classes=None,
@@ -67,7 +78,7 @@ def baseline_predictions(X_train, y_train, X_test, task: str = "classification",
     For classification ``y_train`` holds class indices 0..n-1 (``classes`` their names, in that order)."""
     from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
     rng = np.random.default_rng(random_state)
-    Xtr, Xte = _prepare(pd.DataFrame(X_train)), _prepare(pd.DataFrame(X_test))
+    Xtr, Xte = _prepare(pd.DataFrame(X_train), pd.DataFrame(X_test))
     n = len(Xte)
     out = []
     if task == "regression":

@@ -80,16 +80,20 @@ class _LRU:
                 return self.data[key]
             klock = self.key_locks.setdefault(key, threading.Lock())
         with klock:
-            with self.lock:
-                if key in self.data:
-                    return self.data[key]
-            value = compute()
-            with self.lock:
-                self.data[key] = value
-                while len(self.data) > self.size:
-                    self.data.popitem(last=False)
-                self.key_locks.pop(key, None)
-            return value
+            try:
+                with self.lock:
+                    if key in self.data:
+                        return self.data[key]
+                value = compute()
+                with self.lock:
+                    self.data[key] = value
+                    while len(self.data) > self.size:
+                        self.data.popitem(last=False)
+                return value
+            finally:  # also when compute() raises: a key that keeps failing must not leave its lock behind
+                with self.lock:
+                    if self.key_locks.get(key) is klock:
+                        del self.key_locks[key]
 
     def clear(self):
         with self.lock:
@@ -245,10 +249,10 @@ class _Fitted:
 
     def transform(self, texts: pd.Series) -> np.ndarray:
         if self.method == "tfidf":
+            if self.reducer is None:  # no usable vocabulary (maybe no vectorizer at all): one constant column
+                return np.zeros((len(texts), 1))
             from scipy.sparse import hstack
             m = hstack([v.transform(texts) for v in (self.word, self.char) if v is not None]).tocsr()
-            if self.reducer is None:
-                return np.zeros((len(texts), 1))
             return self.reducer.transform(m).astype(np.float32)
         v = self.embedder.embed(list(texts))
         return (self.reducer.transform(v) if self.reducer is not None else v).astype(np.float32)
@@ -344,6 +348,8 @@ class TextCategorizer:
     def _features(self, texts: pd.Series):
         if self.method == "embedding":
             return make_embedder(self.embedder).embed(list(texts))
+        if self.vectorizer_ is None:  # no usable vocabulary: one constant column, like the text step of a fold
+            return np.zeros((len(texts), 1))
         return self.vectorizer_.transform(texts)
 
     def fit(self, texts, subgroup_ids):
@@ -356,11 +362,21 @@ class TextCategorizer:
         if self.method == "tfidf":
             from sklearn.feature_extraction.text import TfidfVectorizer
             from sklearn.pipeline import make_union
-            self.vectorizer_ = make_union(
+            vecs = [
                 TfidfVectorizer(analyzer="word", ngram_range=(1, 2), sublinear_tf=True, strip_accents="unicode",
                                 token_pattern=r"(?u)\b\w+\b", min_df=1, max_features=50000),
                 TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, strip_accents="unicode",
-                                min_df=2, max_features=50000)).fit(texts)
+                                min_df=2, max_features=50000)]
+            try:
+                self.vectorizer_ = make_union(*vecs).fit(texts)
+            except ValueError:  # an empty vocabulary (e.g. a few short texts that share no character n-gram):
+                kept = []       # keep the vectorizers that have one, as the text step of a fold does
+                for v in vecs:
+                    try:
+                        kept.append(v.fit(texts))
+                    except ValueError:
+                        pass
+                self.vectorizer_ = make_union(*kept).fit(texts) if kept else None
         self.classes_ = np.unique(y)
         if len(self.classes_) == 1:
             self.clf_ = None
