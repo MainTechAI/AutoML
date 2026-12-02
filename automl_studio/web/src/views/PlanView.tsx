@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
 import { aiReady, Button, CLASSIFICATION_METRICS, ErrorNote, fmtSeconds, Head, METRIC_NAMES, REGRESSION_METRICS } from "../components/ui";
@@ -113,6 +113,11 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
   const setText = (patch: Partial<typeof text>) => set({ text: { ...text, ...patch } });
   const others = presets.filter((p) => p.id !== plan?.id);
   const baseline = others.find((p) => p.id === against) ?? others.find((p) => p.recommended) ?? others[0];
+  // A plan may come with a longer search than the slider's last stop (the server allows up to a day): it gets a stop
+  // of its own, which stays while the slider is moved, so the long search is kept and can be chosen again.
+  const longest = useRef(0);
+  if (plan && plan.time_budget > BUDGETS[BUDGETS.length - 1]) longest.current = plan.time_budget;
+  const budgets = longest.current ? [...BUDGETS, longest.current] : BUDGETS;
   const fits = compare ? 2 * (rigorous ? repeats * folds : 1) : 1;
   const total = plan ? plan.time_budget * fits : 0;
 
@@ -166,9 +171,9 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
           <div className="grid2">
             <label className="field">
               Search time: <strong className="num">{fmtSeconds(plan.time_budget)}</strong>
-              <input type="range" min={0} max={BUDGETS.length - 1} step={1}
-                value={Math.max(0, BUDGETS.findIndex((b) => b >= plan.time_budget))}
-                onChange={(e) => set({ time_budget: BUDGETS[+e.target.value] })} />
+              <input type="range" min={0} max={budgets.length - 1} step={1}
+                value={Math.max(0, budgets.findIndex((b) => b >= plan.time_budget))}
+                onChange={(e) => set({ time_budget: budgets[+e.target.value] })} />
             </label>
             <label className="field">
               Judge models by

@@ -141,19 +141,59 @@ export function withToken(path: string): string {
   return `${connection?.base ?? ""}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
 
+// Progress events of a run, each delivered once, then the final state.
+// A dropped stream is reopened here, not by the browser: the browser reopens the same address, and a server that
+// ignores Last-Event-ID then sends the whole run again. Every event carries a position (its SSE id) that `?offset=`
+// accepts. A server may give one position to several events, so the stream is reopened where the events of the newest
+// position begin, and those already delivered are skipped by count. That is right whether the server numbers every
+// event, every batch, or nothing at all (then the run is read again from the start and all of it is skipped).
 export function events(runId: string, onEvent: (e: any) => void, onEnd: (status: any) => void): () => void {
   if (__HOSTED__ && demo) {
     let stop = () => {};
     import("./demo").then(({ demoEvents }) => { stop = demoEvents(runId, onEvent, onEnd); });
     return () => stop();
   }
-  const src = new EventSource(withToken(`/api/runs/${runId}/events`));
-  src.onmessage = (m) => onEvent(JSON.parse(m.data));
-  src.addEventListener("end", (m) => {
-    onEnd(JSON.parse((m as MessageEvent).data));
-    src.close();
-  });
-  return () => src.close();
+  let src: EventSource | null = null;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let from = "0";                // where to reopen the stream: the start of the events of the newest position
+  let at: string | null = null;  // the newest position on this connection
+  let got = 0;                   // events since `from` on this connection
+  let delivered = 0;             // events since `from` handed to onEvent, on any connection
+  const open = () => {
+    const s = (src = new EventSource(withToken(`/api/runs/${runId}/events?offset=${from}`)));
+    at = null;
+    got = 0;
+    s.onmessage = (m) => {
+      const id = /^\d+$/.test(m.lastEventId) ? m.lastEventId : null;
+      if (id !== null && at !== null && id !== at) {  // the events of the position before are complete
+        from = at;
+        delivered -= got;
+        got = 0;
+      }
+      if (id !== null) at = id;
+      got += 1;
+      if (got <= delivered) return;  // received before the stream dropped
+      delivered = got;
+      onEvent(JSON.parse(m.data));
+    };
+    s.addEventListener("end", (m) => {
+      stopped = true;
+      s.close();
+      onEnd(JSON.parse((m as MessageEvent).data));
+    });
+    s.onerror = () => {
+      if (stopped || s.readyState === EventSource.CLOSED) return;  // refused for good (e.g. an unknown run): no retry
+      s.close();
+      retry = setTimeout(open, 2000);
+    };
+  };
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    src?.close();
+  };
 }
 
 // localStorage is a convenience only: it can be unavailable (private windows, blocked storage).
@@ -169,6 +209,25 @@ export const memory = {
     try {
       if (value === null) localStorage.removeItem(`studio.${key}`);
       else localStorage.setItem(`studio.${key}`, value);
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+// For this tab only, and gone when it closes: for anything that should not stay on the computer.
+export const session = {
+  get(key: string): string | null {
+    try {
+      return sessionStorage.getItem(`studio.${key}`);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string | null) {
+    try {
+      if (value === null) sessionStorage.removeItem(`studio.${key}`);
+      else sessionStorage.setItem(`studio.${key}`, value);
     } catch {
       /* ignore */
     }

@@ -26,13 +26,18 @@ export default function RunView({ runId, onTrials, finished, next, restarted, ag
   const pausedAtArmStart = useRef(0);     // pausedTotal when the current plan started
   const [pausedSince, setPausedSince] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const cb = useRef({ onTrials, finished, next, info: null as RunInfo | null });
-  cb.current = { onTrials, finished, next, info };
+  const cb = useRef({ onTrials, finished, next });
+  cb.current = { onTrials, finished, next };
 
   useEffect(() => {
-    api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setState(r.status.state); }).catch((e) => setError(e.message));
+    let live = true;
+    let streamed = false;  // once the stream has spoken, it is ahead of the state in the run's details
+    const load = () => api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { if (live) setInfo(r); return r; });
+    const loaded = load();
+    loaded.then((r) => { if (live && !streamed) setState(r.status.state); }, (e) => { if (live) setError(e.message); });
     const all: TrialEvent[] = [];
     const stop = events(runId, (e) => {
+      streamed = true;
       if (e.type === "trial") {
         all.push(e);
         setTrials([...all]);
@@ -65,17 +70,23 @@ export default function RunView({ runId, onTrials, finished, next, restarted, ag
         setError(e.error);
       }
     }, (status) => {
+      streamed = true;
       setState(status.state);
       if (status.state === "done") {
-        const group = cb.current.info?.spec.group;  // several targets: move on to the next one, then show the results
-        const i = group ? group.indexOf(runId) : -1;
-        if (group && i >= 0 && i < group.length - 1) cb.current.next(group[i + 1]);
-        else cb.current.finished(group?.[0]);
+        // Several targets: move on to the next one, then show the results. The group is in the run's details, which
+        // may arrive after the stream has ended, so wait for them (and ask once more if that request failed).
+        loaded.catch(load).then((r) => {
+          if (!live) return;
+          const group = r.spec.group;
+          const i = group ? group.indexOf(runId) : -1;
+          if (group && i >= 0 && i < group.length - 1) cb.current.next(group[i + 1]);
+          else cb.current.finished(group?.[0]);
+        }, () => { if (live) cb.current.finished(); });
       }
       if (status.state === "failed") setError(status.error ?? "The run failed.");
     });
     const tick = setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => { stop(); clearInterval(tick); };
+    return () => { live = false; stop(); clearInterval(tick); };
   }, [runId]);
 
   const plan = info?.spec.arms[arm];
