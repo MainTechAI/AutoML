@@ -560,11 +560,17 @@ def regression_registry() -> dict[str, ModelSpec]:
 
 
 # =========================================================================== neural networks (PyTorch, optional)
+MAX_TOKENS = 100  # token networks: input columns after encoding (the largest FT-Transformer then needs ~2.5 GB)
+
+
 def _torch(arch: str, task: str):
     def build(p, ctx):
-        from .neural import TorchClassifier, TorchRegressor
-        cls = TorchRegressor if task == "regression" else TorchClassifier
-        return cls(arch=arch, random_state=ctx.random_state, n_jobs=ctx.n_jobs, **p)
+        from .neural import TOKEN_ARCHITECTURES, TorchClassifier, TorchRegressor
+        kw = dict(arch=arch, random_state=ctx.random_state, n_jobs=ctx.n_jobs,
+                  max_tokens=MAX_TOKENS if arch in TOKEN_ARCHITECTURES else None, **p)
+        if task == "regression":
+            return TorchRegressor(**kw)
+        return TorchClassifier(class_weight=ctx.class_weight, **kw)  # weights the loss
     return build
 
 
@@ -578,8 +584,11 @@ def _train_space(t, prefix: str) -> dict:
 def neural_families(task: str = "classification") -> dict[str, ModelSpec]:
     """MLP, ResNet, FT-Transformer, LSTM, GRU and 1-D CNN in PyTorch (automl_v2.neural), on CPU or GPU. Opt-in, and
     only when torch is installed. The token-based architectures attend to or read every column, so they are
-    limited to tables of up to 100 columns."""
-    few_columns = lambda c: c.n_rows >= 100 and c.n_features <= 100  # noqa: E731
+    limited to MAX_TOKENS columns after encoding: one-hot encoding turns a categorical column into up to 32, and
+    text and missing-value indicators add more. The context only knows the columns of the table, so a table with
+    more of those than tokens allowed is left out here, and the estimator checks the encoded width when it is
+    fitted (its error makes that trial a failed one)."""
+    few_columns = lambda c: c.n_rows >= 100 and c.n_features <= MAX_TOKENS  # noqa: E731
     enough_rows = lambda c: c.n_rows >= 100  # noqa: E731
     specs = [
         ModelSpec("torch_mlp", "dense", _torch("mlp", task),
