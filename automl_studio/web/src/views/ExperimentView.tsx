@@ -74,7 +74,8 @@ export default function ExperimentView({ res, trainWinner }: { res: ExperimentRe
 
       {res.prep_log.length > 0 && <p className="small muted">Before training: {res.prep_log.join("; ")}.</p>}
       <div className="row">
-        <Button kind="primary" onClick={() => trainWinner(best.plan)}>Train “{best.title}” on all the data</Button>
+        <Button kind="primary" onClick={() => trainWinner(best.plan)}>Train a model with “{best.title}”</Button>
+        <span className="muted small">The experiment compared the plans and kept no model. This opens the plan step for one more search with this plan: as in any single run, 20% of the rows are kept aside to test the model.</span>
       </div>
     </>
   );

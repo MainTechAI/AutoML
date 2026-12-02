@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
 import { BarList, Histogram } from "../components/charts";
@@ -23,15 +23,21 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [categorise, setCategorise] = useState<string | null>(null);
+  // Checks for the other columns to predict, kept per dataset and column: a column of another table may share the name.
   const [extra, setExtra] = useState<Record<string, Profile>>({});
-  useEffect(() => {  // checks for the other columns to predict
+  const asked = useRef(new Set<string>());  // requested already: each one is fetched once
+  const extraKey = (t: string) => `${flow.dataset?.id}/${t}`;
+  useEffect(() => {
     if (!flow.dataset) return;
     for (const t of flow.also) {
-      if (extra[t]) continue;
+      const key = extraKey(t);
+      if (asked.current.has(key)) continue;
+      asked.current.add(key);
       api.get<Profile>(`/api/datasets/${flow.dataset.id}/profile?target=${encodeURIComponent(t)}`)
-        .then((p) => setExtra((old) => ({ ...old, [t]: p }))).catch((e) => setError((e as Error).message));
+        .then((p) => setExtra((old) => ({ ...old, [key]: p })))
+        .catch((e) => { asked.current.delete(key); setError((e as Error).message); });
     }
-  }, [flow.dataset, flow.also, extra]);
+  }, [flow.dataset, flow.also]);
   const prof = flow.profile;
   const catFix = (column: string) => flow.fixes.find((f) => f.action === "text_categories" && f.column === column);
   const useCategories = (column: string, model_id: string) => {
@@ -154,7 +160,7 @@ export default function CheckView({ flow, update, settings, goSettings, next }: 
           <p className="muted small">Each gets its own model; while one is predicted, the other columns to predict are left out of its inputs.
             The fixes you choose apply to every model.</p>
           {flow.also.map((t) => {
-            const p = extra[t];
+            const p = extra[extraKey(t)];
             if (!p) return <p key={t} className="muted small">Checking “{t}”…</p>;
             const shown = p.checks.filter((c) => c.severity !== "info" && !(c.fix?.action === "drop_column" && (c.fix.column === flow.target || flow.also.includes(c.fix.column))));
             return (

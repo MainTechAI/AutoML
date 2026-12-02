@@ -1,11 +1,25 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, memory, mode } from "../api";
+import { api, ApiError, isLocal, memory, mode, session } from "../api";
 import { aiReady, Button, ErrorNote, Head } from "../components/ui";
 import type { Settings } from "../types";
 
 // Feedback goes to the project's feedback service (a function on automl-lab.vercel.app with private storage).
 // Anonymous messages are first rewritten by the user's own AI model so their writing style can't identify them;
 // only the rewritten text, which they see and can edit, is sent. The local server enforces that order.
+// The original goes to that AI model, which is on this computer only if the user chose a local one.
+
+memory.set("feedback-admin", null);  // earlier versions kept the maintainer token in localStorage: remove that copy
+
+/** Where the original of an anonymous message goes for the rewrite; says "this computer" only when that is certain. */
+function originalGoes(settings: Settings | null): string {
+  const prov = settings?.providers.find((p) => p.name === settings.provider);
+  if (!settings || !prov) return "the original goes only to that AI model, never to us";
+  if (prov.needs_key) return `the original goes to ${prov.title} for the rewrite (a cloud service, with your key), never to us`;
+  const address = settings.provider === "lmstudio" ? settings.lmstudio_url : settings.ollama_url;
+  const cloudModel = /cloud/i.test(settings.models[settings.provider] ?? "");  // Ollama can pass a model on to its cloud
+  return isLocal(address) && !cloudModel ? "the model runs on this computer, so the original never leaves it"
+    : "the original goes only to that AI model, never to us";
+}
 
 const CATEGORIES: [string, string][] = [["idea", "Idea"], ["bug", "Something broke"], ["praise", "Praise"],
   ["question", "Question"], ["other", "Other"]];
@@ -49,14 +63,14 @@ function Stars({ value, onChange }: { value: number | null; onChange: (v: number
 }
 
 function Maintainer() {
-  const [token, setToken] = useState<string>(() => memory.get("feedback-admin") ?? "");
+  const [token, setToken] = useState<string>(() => session.get("feedback-admin") ?? "");  // for this tab only
   const [items, setItems] = useState<AdminItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   async function load() {
     setError(null);
     try {
       setItems((await service.adminList(token)).items);
-      memory.set("feedback-admin", token);
+      session.set("feedback-admin", token);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -184,7 +198,7 @@ export default function FeedbackView({ settings, goSettings }: { settings: Setti
             <label className="toggle"><input type="radio" name="who" checked={anonymous} onChange={() => setAnonymous(true)} disabled={demo} />
               <span>Anonymous <span className="small muted" style={{ display: "block" }}>
                 {demo ? "Needs AutoML Studio on your computer: your own AI model rewrites the message first."
-                  : "Your own AI model (from Settings) rewrites the message in neutral English so your writing style can't identify you, and removes names and other personal details. You see the result before anything is sent; the original never leaves your computer. No name, email or system details are sent."}
+                  : `Your own AI model (from Settings) rewrites the message in neutral English so your writing style can't identify you, and removes names and other personal details. You see the result before anything is sent to us; ${originalGoes(settings)}. No name, email or system details are sent.`}
               </span></span></label>
           </div>
 
