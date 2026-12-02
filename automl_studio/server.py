@@ -55,18 +55,22 @@ async def guard(request: Request, call_next):
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
     if host not in ALLOWED_HOSTS:
         return PlainTextResponse("forbidden host", status_code=403)
+    api = request.url.path.startswith("/api/")
     origin = request.headers.get("origin")
-    hosted = origin in HOSTED_ORIGINS
+    # A hosted origin is trusted for the API only, where every call needs the token. The page itself (/, the SPA
+    # fallback, static files) needs no token and carries it, so there a hosted origin is just another website:
+    # with CORS headers on it, any script on that origin could read the token without being paired.
+    hosted = api and origin in HOSTED_ORIGINS
     if origin and not hosted and (urlparse(origin).hostname or "") not in ALLOWED_HOSTS:
         return PlainTextResponse("forbidden origin", status_code=403)  # another website calling this server
     if request.method == "OPTIONS" and hosted:  # CORS preflight: no token on it, by design
         return PlainTextResponse("", status_code=204, headers=_cors_headers(origin))
     token = request.headers.get("x-studio-token") or (
         request.query_params.get("token") if request.method == "GET" else None)  # EventSource/links send no headers
-    if request.url.path.startswith("/api/") and not secrets.compare_digest(token or "", TOKEN):
+    if api and not secrets.compare_digest(token or "", TOKEN):
         response = JSONResponse({"detail": "missing or wrong studio token; reload the page"}, status_code=401)
     else:
-        if request.url.path.startswith("/api/"):
+        if api:
             LAST_SEEN["online" if hosted else "local"] = time.time()
         response = await call_next(request)
     if hosted:

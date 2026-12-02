@@ -26,7 +26,53 @@ export interface Item {
 
 const ENV = process.env.VERCEL_ENV ?? "development";
 const ROOT = `feedback/${ENV}`;
-const itemPath = (id: string) => `${ROOT}/items/${id}.json`;
+// An id is part of a storage path, so only the form made here is ever one ("../published" is not).
+const ITEM_ID = /^\d{14}-[0-9a-f]{8}$/;
+export const isItemId = (v: unknown): v is string => typeof v === "string" && ITEM_ID.test(v);
+export const newItemId = () =>
+  `${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${crypto.randomUUID().slice(0, 8)}`;
+const itemPath = (id: string) => {
+  if (!isItemId(id)) throw new Error("not a feedback id");
+  return `${ROOT}/items/${id}.json`;
+};
+
+// Best effort, per instance: a few messages per address per hour. Both the number of addresses remembered and the
+// list kept for each are bounded, so requests can't grow the memory of an instance.
+export const PER_HOUR = 8;
+export const MAX_ADDRESSES = 5000;
+export const recent = new Map<string, number[]>();
+
+export function limited(address: string, now = Date.now()): boolean {
+  const times = (recent.get(address) ?? []).filter((t) => now - t < 3_600_000);
+  const over = times.length >= PER_HOUR;
+  if (!over) times.push(now);
+  recent.delete(address);  // set() below puts it last: the Map lists addresses from the least recently seen
+  recent.set(address, times);
+  if (recent.size > MAX_ADDRESSES) recent.delete(recent.keys().next().value as string);
+  return over;
+}
+
+/** The address Vercel saw the request come from. Vercel sets these headers itself (it overwrites x-forwarded-for, so
+ *  a client can't choose its value); x-real-ip is what its own ipAddress() helper reads, and x-vercel-forwarded-for
+ *  also survives a proxy in front of Vercel. */
+export function clientAddress(request: Request): string {
+  const h = request.headers;
+  const seen = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "";
+  return seen.split(",")[0].trim().slice(0, 64) || "unknown";
+}
+
+/** True for a browser page on another website. A request with no Origin is not from a page (the studio's local
+ *  server forwards feedback that way), and the hosted interface posts from this site's own origin. */
+export function foreignOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return false;
+  const own = [new URL(request.url).host, request.headers.get("x-forwarded-host"), request.headers.get("host")];
+  try {
+    return !own.includes(new URL(origin).host);
+  } catch {
+    return true;  // "null" (a sandboxed frame, a file) or not a URL
+  }
+}
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

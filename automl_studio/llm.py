@@ -112,7 +112,10 @@ class AnthropicProvider(Provider):
             raise LLMError(f"Claude declined this request{': ' + detail if detail else ''}.")
         if resp.stop_reason == "max_tokens":
             raise LLMError("The answer was cut off (max_tokens).")
-        return next(b.text for b in resp.content if b.type == "text")
+        text = next((b.text for b in resp.content if b.type == "text"), None)
+        if text is None:  # e.g. only thinking blocks, or an empty answer
+            raise LLMError(f"Claude returned no text (stop reason: {resp.stop_reason}).")
+        return text
 
     def list_models(self):
         _, client = self._client()
@@ -148,6 +151,8 @@ class OpenAIProvider(Provider):
             raise LLMError(f"The model declined: {choice.message.refusal}")
         if choice.finish_reason == "length":
             raise LLMError("The answer was cut off (max tokens).")
+        if choice.message.content is None:  # e.g. a content filter, or only tool calls
+            raise LLMError(f"The model returned no text (finish reason: {choice.finish_reason}).")
         return choice.message.content
 
     def list_models(self):
@@ -265,26 +270,33 @@ def make_provider(cfg: ProviderConfig) -> Provider:
 
 # ----------------------------------------------------------------------------- the one call every feature uses
 def ask(provider: Provider, system: str, prompt: str, output: Type[BaseModel], *, max_tokens: int = 16000,
-        effort: str = "medium", log_name: str = "call") -> BaseModel:
-    """Ask for a JSON object matching ``output``; validate; retry once with the validation error."""
+        effort: str = "medium", log_name: str = "call", log_prompt: str | None = None) -> BaseModel:
+    """Ask for a JSON object matching ``output``; validate; retry once with the validation error.
+
+    ``log_prompt`` is what the log on disk keeps instead of ``prompt``, for a prompt that holds text which must not
+    be stored (see feedback.anonymise)."""
     schema = strict_schema(output)
-    attempt_prompt = prompt
+    correction = ""
     last_error = None
     for attempt in range(2):
         t0 = time.time()
-        text = provider.complete_json(system, attempt_prompt, schema, max_tokens, effort)
-        _log(log_name, provider, system, attempt_prompt, text, time.time() - t0)
+        text = provider.complete_json(system, prompt + correction, schema, max_tokens, effort)
+        _log(log_name, provider, system, (prompt if log_prompt is None else log_prompt) + correction, text,
+             time.time() - t0)
+        if not isinstance(text, str):  # a provider with no check of its own, e.g. a local server sending null
+            raise LLMError(f"{provider.title or provider.name} returned no text.")
         try:
             return output.model_validate(json.loads(text))
         except (ValueError, ValidationError) as e:
             last_error = e
-            attempt_prompt = (f"{prompt}\n\nYour previous answer did not match the required JSON schema:\n"
-                              f"{str(e)[:2000]}\nReturn only a corrected JSON object.")
+            correction = ("\n\nYour previous answer did not match the required JSON schema:\n"
+                          f"{str(e)[:2000]}\nReturn only a corrected JSON object.")
     raise LLMError(f"The model's answer did not match the expected format: {str(last_error)[:300]}")
 
 
 def _log(name, provider, system, prompt, text, seconds):
-    """Every LLM call is kept with its prompt and answer, so results can be audited and reproduced."""
+    """Every LLM call is kept with its prompt and answer, so results can be audited and reproduced. ``prompt`` is
+    what the caller lets the log keep (see ``log_prompt`` of ``ask``)."""
     path = storage.home() / "llm_log" / f"{storage.new_id(name)}.json"
     storage.write_json(path, dict(provider=provider.name, model=provider.model, seconds=round(seconds, 2),
                                   system=system, prompt=prompt, response=text))

@@ -41,8 +41,13 @@ def anonymise(provider: Provider, message: str) -> dict:
               "- remove names of people, companies, institutions, projects, places, email addresses, URLs and "
               "anything else that identifies the author or their data, and say what you removed;\n"
               "- add nothing that is not in the original.\n\n"
-              f"Feedback:\n<<<\n{message[:6000]}\n>>>")
-    out = ask(provider, SYSTEM, prompt, Rewrite, max_tokens=4000, effort="low", log_name="feedback").model_dump()
+              "Feedback:\n<<<\n{}\n>>>")
+    original = message[:6000]
+    # The log of LLM calls stays on disk, and with the original in it the anonymous text could be traced back to
+    # its author's own words: the log keeps the instructions and the answer, and only the length of the original.
+    out = ask(provider, SYSTEM, prompt.format(original), Rewrite, max_tokens=4000, effort="low", log_name="feedback",
+              log_prompt=prompt.format(f"[the original message, {len(original)} characters, is not stored]")
+              ).model_dump()
     rid = secrets.token_urlsafe(12)
     now = time.time()
     for k in [k for k, (t, _) in _rewrites.items() if now - t > REWRITE_TTL]:

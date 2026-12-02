@@ -34,6 +34,12 @@ jobs:
           cache-dependency-path: automl_studio/web/package-lock.json
       - run: npm ci
         working-directory: automl_studio/web
+      - name: Types, including the Vercel functions in api/ (the builds below check only src/)
+        run: npm run typecheck
+        working-directory: automl_studio/web
+      - name: Feedback functions
+        run: node --test api/_feedback.test.ts
+        working-directory: automl_studio/web
       - run: npm run build
         working-directory: automl_studio/web
       - name: Committed bundle is up to date
