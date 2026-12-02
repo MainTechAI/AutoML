@@ -699,10 +699,12 @@ def create_run(body: RunIn):
         # The other targets are never inputs, and no fix may make inputs out of one (a date split into parts
         # would survive a later drop of the column): they go first, and fixes of those columns are left out.
         # profiling.apply_fixes drops ``other_targets`` before any fix as well, whatever the order here.
+        # A drop that a check proposed after looking at this target is marked (profiling.tag_fixes): the run
+        # repeats that check on the rows it trains on instead of taking the decision from here.
         others = [o for o in targets if o != t]
         specs.append(dict(base, target=t, task=t_task, arms=t_arms, other_targets=others,
                           fixes=[dict(action="drop_column", column=o) for o in others]
-                          + [fx for fx in body.fixes if fx.get("column") not in others]))
+                          + profiling.tag_fixes([fx for fx in body.fixes if fx.get("column") not in others], t_prof)))
     ids = runner.start_group(specs)
     if also:
         notes.append(f"{len(targets)} targets, one model each, trained one after another. "
@@ -784,7 +786,11 @@ def restart_run(run_id: str):
     keep = ("dataset_id", "dataset_name", "target", "task", "arms", "fixes", "other_targets", "test_size", "seed",
             "protocol", "n_jobs")
     specs = [storage.read_json(runner.run_dir(r) / "spec.json") for r in spec.get("group", [run_id])]  # a group: all of it
-    ids = runner.start_group([{k: s[k] for k in keep if k in s} for s in specs])
+    specs = [{k: s[k] for k in keep if k in s} for s in specs]
+    for s in specs:  # runs saved before the marks existed get them now (profiling.tag_fixes)
+        if (storage.home() / "datasets" / storage.safe_id(s["dataset_id"]) / "data.parquet").exists():
+            s["fixes"] = profiling.tag_fixes(s.get("fixes") or [], _profile(s["dataset_id"], s["target"], s.get("task")))
+    ids = runner.start_group(specs)
     return dict(id=ids[0], group=ids)
 
 

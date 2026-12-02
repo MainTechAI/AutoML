@@ -3,8 +3,9 @@
 Protocol for every run:
 * the test rows are reserved first, on the raw table: a stratified split of the rows with a target (for a numeric
   target, stratified on quantile bins of it; profiling.reserved_test_rows). The data checks that look at the target
-  never see these rows. Then the chosen fixes are applied to both parts, and the search (with its own internal
-  cross-validation) only sees the training rows;
+  never see these rows, and a column they propose to drop is only dropped if the same check finds it on the
+  training rows of this run (profiling.confirmed_fixes). Then the fixes are applied to both parts, and the search
+  (with its own internal cross-validation) only sees the training rows;
 * each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
   first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons;
@@ -15,6 +16,8 @@ Experiments (``protocol: {"scheme": "repeated_cv", "repeats": R, "folds": K}``) 
 R x K stratified cross-validation: every arm is searched and scored on each split, and arms are compared with the
 first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows,
 so the plain paired t-test is overconfident; the correction inflates the variance by n_test / n_train.
+Nothing that looks at the target is decided outside a split: a column a leakage check proposed to drop is checked
+again on each split's training rows, and dropped for that split only if it gives the target away there.
 """
 from __future__ import annotations
 
@@ -30,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 from . import storage
-from .profiling import apply_fixes
+from .profiling import apply_fixes, confirmed_fixes, marked_fixes, owned_columns
 
 N_BOOT = 1000
 _PROCS: dict[str, mp.Process] = {}
@@ -606,7 +609,41 @@ def category_steps(fixes: list[dict], X) -> list:
             if fx.get("action") == "text_categories" and fx.get("column") in X.columns and fx.get("model_id")]
 
 
-def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st: dict) -> None:
+def _split_columns(raw, spec: dict, fixes: list[dict], X, splits) -> tuple[list[list], list[str]]:
+    """For every split the columns of ``X`` its models get, and what to tell about it.
+
+    ``X`` holds every column a marked fix (profiling.tag_fixes) would drop. Each split repeats those checks on its
+    own training rows and drops what they find there, with everything made of such a column."""
+    target, task = spec["target"], spec.get("task", "classification")
+    marked = marked_fixes(fixes, raw, target)
+    owned = {c: owned_columns(raw, target, task, fixes, c) & set(X.columns)
+             for c in dict.fromkeys(fx["column"] for fx in marked)}
+    owned = {c: cols for c, cols in owned.items() if cols}
+    rows = X.index.to_numpy()
+    columns, drops = [], {c: 0 for c in owned}
+    for _, tr, _ in splits:
+        train = np.zeros(len(raw), dtype=bool)
+        train[rows[tr]] = True
+        kept = confirmed_fixes(raw, target, task, marked, train)[1] if owned else []
+        gone = set()
+        for c in owned:
+            if c not in kept:
+                gone |= owned[c]
+                drops[c] += 1
+        columns.append([c for c in X.columns if c not in gone])
+    log = []
+    for c, n in drops.items():
+        if n == len(splits):
+            log.append(f"Dropped “{c}” (it gives the target away on the training rows of every split)")
+        elif n:
+            log.append(f"Dropped “{c}” on {n} of {len(splits)} splits: those where it gives the target away on the "
+                       "training rows")
+        else:
+            log.append(f"Kept “{c}”: it does not give the target away on the training rows of any split")
+    return columns, log
+
+
+def _experiment(folder: Path, spec: dict, raw, fixes: list[dict], X, y, log, seed: int, n_jobs: int, st: dict) -> None:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.preprocessing import LabelEncoder
     from automl_v2.search import regression_folds, score_matrix
@@ -624,14 +661,18 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
                   for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
     clock = run_clock(folder)
     classes = None if regression else [str(c) for c in enc.classes_]
-    _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
+    columns, decided = _split_columns(raw, spec, fixes, X, splits)
+    log = log + decided
+    _emit(folder, "prepared", log=log, n_rows=len(X), n_features=max(len(c) for c in columns), n_splits=len(splits),
           classes=classes or [], task=task, experiment=True)
     metric = spec["arms"][0]["metric"]
-    steps = category_steps(spec.get("fixes"), X)
+    all_steps = category_steps(fixes, X)
     scores = [[] for _ in spec["arms"]]
     prior = []  # per split: the score of predicting the training class frequencies or mean (a failed plan's worth)
     for s_i, (r, tr, te) in enumerate(splits):
-        Xtr, Xte = X.iloc[tr].reset_index(drop=True), X.iloc[te].reset_index(drop=True)
+        cols = columns[s_i]
+        Xtr, Xte = X.iloc[tr][cols].reset_index(drop=True), X.iloc[te][cols].reset_index(drop=True)
+        steps = all_steps if len(cols) == X.shape[1] else category_steps(fixes, Xtr)
         base = np.full((len(te), 1), yy[tr].mean()) if regression else \
             np.tile(np.bincount(yy[tr], minlength=len(enc.classes_)) / len(tr), (len(te), 1))
         try:
@@ -692,18 +733,29 @@ def execute(folder: str, home: str) -> None:
         if others is None:  # runs saved before the field existed
             others = [t for t in spec.get("group_targets") or [] if t != target]
         raw = storage.load_dataset(spec["dataset_id"]).reset_index(drop=True)
-        df, log = apply_fixes(raw, target, spec.get("fixes", []), task, others)
+        # the other targets are dropped whatever the fixes say: a fix of one of them is no decision to take here
+        fixes = [fx for fx in spec.get("fixes") or [] if fx.get("column") not in (others or [])]
+        experiment = (spec.get("protocol") or {}).get("scheme") == "repeated_cv"
+        # The test rows are decided on the raw table, before any fix: the rows the data checks never saw
+        # (profiling.reserved_test_rows). Fixes that dropped rows have only filtered both parts.
+        test = reserved_test_rows(raw, target, task, float(spec.get("test_size", DEFAULT_TEST_SIZE)), seed)
+        if experiment:  # every split decides on its own training rows (_split_columns): nothing marked goes yet
+            marked = marked_fixes(fixes, raw, target)
+            df, log = apply_fixes(raw, target, [fx for fx in fixes if not any(fx is m for m in marked)], task, others)
+        else:
+            # A drop a check proposed after looking at the target is decided on the rows this run trains on. With
+            # the default split these are the rows the check saw; a run with another seed or test size has others.
+            fixes, kept = confirmed_fixes(raw, target, task, fixes, ~test)
+            df, log = apply_fixes(raw, target, fixes, task, others)
+            log += [f"Kept “{c}”: it does not give the target away on the training rows of this run" for c in kept]
         y = df[target].astype(float) if regression else df[target].astype(str)
         X = df.drop(columns=[target])
         if y.nunique() < 2:
             raise ValueError("the target needs at least two different values")
         n_jobs = int(spec.get("n_jobs") or max(1, (os.cpu_count() or 2) - 1))
-        if (spec.get("protocol") or {}).get("scheme") == "repeated_cv":
-            _experiment(folder, spec, X, y, log, seed, n_jobs, st)
+        if experiment:
+            _experiment(folder, spec, raw, fixes, X, y, log, seed, n_jobs, st)
             return
-        # The test rows are decided on the raw table, before any fix: the rows the data checks never saw
-        # (profiling.reserved_test_rows). Fixes that dropped rows have only filtered both parts.
-        test = reserved_test_rows(raw, target, task, float(spec.get("test_size", DEFAULT_TEST_SIZE)), seed)
         order = np.random.default_rng(seed).permutation(len(df))  # neither part keeps the table's row order
         test = test[df.index.to_numpy()][order]
         Xtr, Xte = X.iloc[order[~test]].reset_index(drop=True), X.iloc[order[test]].reset_index(drop=True)
@@ -735,7 +787,7 @@ def execute(folder: str, home: str) -> None:
                       fit_seconds=round(rec.fit_seconds, 3), feasible=bool(rec.feasible), source=rec.source,
                       elapsed=round(clock() - t0, 2))
             clf = _model(task, plan, n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
-                         **plan_options(plan, category_steps(spec.get("fixes"), X)))
+                         **plan_options(plan, category_steps(fixes, X)))
             clf.fit(Xtr, ytr)
             if regression:
                 threshold_note, cm = None, None
@@ -781,7 +833,7 @@ def execute(folder: str, home: str) -> None:
         ranked = [sign * v if (v := a["metrics"].get(rank_metric)) is not None else -np.inf for a in arms_out]
         best = int(np.argmax(ranked))
         result = dict(task=task, arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
-                      features=[str(c) for c in X.columns], best_arm=best,
+                      features=[str(c) for c in X.columns], fixes=fixes, best_arm=best,
                       best_summary=dict(metric=rank_metric, score=arms_out[best]["metrics"].get(rank_metric)))
         storage.write_json(folder / "result.json", result)
         storage.write_json(folder / "status.json", dict(st, state="done", finished=time.time()))
@@ -801,6 +853,8 @@ def predict_script(run_id: str, arm: int = 0) -> str:
     """The script the app offers next to a model. The target's name, the fixes and the file name are data: each
     is written as a Python literal (repr), never pasted into the code, so no name can break or change it."""
     spec = storage.read_json(run_dir(run_id) / "spec.json")
+    # the fixes the run applied: a drop its own check did not confirm was left out (profiling.confirmed_fixes)
+    fixes = (storage.read_json(run_dir(run_id) / "result.json") or {}).get("fixes", spec.get("fixes", []))
     t = str(spec["target"])
     output = ('rows[PREDICTION] = model.predict(rows)   # the predicted number'
               if spec.get("task") == "regression" else
@@ -820,7 +874,7 @@ import pandas as pd
 MODEL = {model_download_name(run_id, arm)!r}  # the model file as the app names it when you download it
 TARGET = {t!r}  # the column the model predicts; new rows do not need it
 PREDICTION = {t + "_prediction"!r}
-FIXES = json.loads({json.dumps(spec.get("fixes", []))!r})  # column fixes applied before training
+FIXES = json.loads({json.dumps(fixes)!r})  # column fixes applied before training
 
 
 def transform(df):

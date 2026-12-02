@@ -14,6 +14,9 @@ MAX_PROFILE_ROWS = 50_000   # checks run on a sample; enough for every statistic
 LEAK_SCORE = 0.98           # one column alone predicting the target this well is almost never real
 TASKS = ("classification", "regression")
 FIX_ACTIONS = ("drop_column", "convert_datetime", "drop_rare_classes", "text_categories")
+# The checks that look at the target. Their fixes are on by default, so a run never takes one on trust: it repeats
+# the check on the rows it trains on (``tag_fixes``, ``confirmed_fixes``).
+TARGET_CHECKS = ("leakage", "missing_leak")
 # What a run uses unless its request says otherwise (the app never does). The checks that look at the target leave
 # out the test rows of exactly this split, see ``reserved_test_rows``.
 DEFAULT_TEST_SIZE, DEFAULT_SEED = 0.2, 0
@@ -99,6 +102,90 @@ def usable_target(s: pd.Series, task: str) -> tuple[pd.Series, np.ndarray]:
     return s, s.notna().to_numpy()
 
 
+def _picked(n: int) -> np.ndarray | None:
+    """The positions of the rows the checks look at in a table of ``n`` rows, as ``df.sample(MAX_PROFILE_ROWS,
+    random_state=0)`` takes them (None: every row)."""
+    return pd.Series(np.arange(n)).sample(MAX_PROFILE_ROWS, random_state=0).to_numpy() if n > MAX_PROFILE_ROWS else None
+
+
+def _target_rows(df: pd.DataFrame, target: str, task: str, rows: np.ndarray):
+    """(the rows of ``df`` the checks look at, their target as the checks read it, which of them count): the
+    checked rows (``_picked``) that are in the boolean mask ``rows`` and have a usable target."""
+    picked = _picked(len(df))
+    sample = df.iloc[picked] if picked is not None else df
+    yy, ok = usable_target(sample[target], task)
+    yy = yy if task == "regression" else sample[target].astype(str)
+    return sample, yy, ok & (rows[picked] if picked is not None else rows)
+
+
+def target_check(x: pd.Series, y: pd.Series, regression: bool) -> tuple[str, float] | None:
+    """Does this column alone give the target away on these rows? ("leakage", its score) when a small tree on it
+    predicts the target almost perfectly, ("missing_leak", that score) when whether it is filled does, else None."""
+    score_fn = _single_column_r2 if regression else _single_column_score
+    score = score_fn(x, y)
+    if score >= LEAK_SCORE:
+        return "leakage", score
+    miss = x.isna()
+    if 0.02 < miss.mean() < 0.98:
+        score = score_fn(miss.astype(int), y)
+        if score >= 0.95:
+            return "missing_leak", score
+    return None
+
+
+def tag_fixes(fixes: list[dict], prof: dict) -> list[dict]:
+    """The fixes of a run for the target ``prof`` describes, each ``drop_column`` that one of the ``TARGET_CHECKS``
+    proposes marked with that check (``check``).
+
+    The mark is set here and nowhere else, whoever sent the fix. It tells the runner which drops were decided by
+    looking at the target: those it decides again on its own training rows (``confirmed_fixes``). Every other fix
+    was decided without the target, or by the user, and is applied as it is."""
+    found = {c["fix"]["column"]: c["id"] for c in prof.get("checks") or []
+             if c["id"] in TARGET_CHECKS and c.get("fix")}
+    out = []
+    for fx in fixes or []:
+        fx = {k: v for k, v in fx.items() if k != "check"}
+        if fx.get("action") == "drop_column" and fx.get("column") in found:
+            fx["check"] = found[fx["column"]]
+        out.append(fx)
+    return out
+
+
+def marked_fixes(fixes: list[dict], df: pd.DataFrame, target: str) -> list[dict]:
+    """The fixes that came from a check that looks at the target (``tag_fixes``) and can drop a column of ``df``."""
+    return [fx for fx in fixes or [] if fx.get("check") in TARGET_CHECKS and fx.get("action") == "drop_column"
+            and fx.get("column") in df.columns and fx.get("column") != target]
+
+
+def confirmed_fixes(df: pd.DataFrame, target: str, task: str, fixes: list[dict],
+                    train: np.ndarray) -> tuple[list[dict], list[str]]:
+    """``fixes`` as a model trained on the rows ``train`` (a boolean mask over the raw table ``df``) gets them,
+    and the columns whose drop was not confirmed.
+
+    A drop proposed by a check that looks at the target is a decision made from labels. Like everything else that
+    is fitted, it has to be made from the labels the model learns from: the check is repeated on the training
+    rows, and the column is dropped only if it gives the target away there too. Otherwise the rows a model is
+    scored on would have decided which columns it gets."""
+    marked = marked_fixes(fixes, df, target)
+    if not marked:
+        return list(fixes or []), []
+    sample, yy, ok = _target_rows(df, target, task, np.asarray(train, dtype=bool))
+    kept = list(dict.fromkeys(
+        fx["column"] for fx in marked
+        if target_check(sample.loc[ok, fx["column"]], yy[ok], task == "regression") is None))
+    return [fx for fx in fixes if not any(fx is m for m in marked) or fx["column"] not in kept], kept
+
+
+def owned_columns(df: pd.DataFrame, target: str, task: str, fixes: list[dict], column: str) -> set:
+    """The columns of the prepared table that are there only while the marked drop of ``column`` is left out of
+    ``fixes``: the column itself, or what another fix makes of it (a date split into parts)."""
+    part = df[[column, target]]
+    mine = [fx for fx in fixes or [] if fx.get("column") in (column, target)]
+    marked = marked_fixes(mine, part, target)
+    return set(apply_fixes(part, target, [fx for fx in mine if not any(fx is m for m in marked)], task)[0].columns) \
+        - set(apply_fixes(part, target, mine, task)[0].columns)
+
+
 def reserved_test_rows(df: pd.DataFrame, target: str, task: str = "classification",
                        test_size: float = DEFAULT_TEST_SIZE, seed: int = DEFAULT_SEED) -> np.ndarray:
     """Which rows of the raw table a run tests on: a boolean mask over the rows of ``df``.
@@ -155,8 +242,7 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
     if task not in (None, *TASKS):
         raise ValueError(f"task must be one of {TASKS}")
     n = len(df)
-    # the rows df.sample(MAX_PROFILE_ROWS, random_state=0) takes, with their positions in the table
-    picked = pd.Series(np.arange(n)).sample(MAX_PROFILE_ROWS, random_state=0).to_numpy() if n > MAX_PROFILE_ROWS else None
+    picked = _picked(n)
     sample = df.iloc[picked] if picked is not None else df
     columns, checks = [], []
     for c in df.columns:
@@ -275,27 +361,25 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
         regression = task == "regression"
         if regression or len(counts) >= 2:
             # One column predicting the target is judged on the rows a run trains on. The test rows must not
-            # decide which columns the models get: the fixes of these checks are on by default.
+            # decide which columns the models get: the fixes of these checks are on by default. A run repeats the
+            # check on its own training rows (confirmed_fixes); with the default split it finds what is found here.
             run_task = "regression" if regression else "classification"
             reserved = reserved_test_rows(df, target, run_task, test_size, seed)
-            yy, ok = usable_target(y, run_task)
-            yy = yy if regression else y.astype(str)
-            ok = ok & ~(reserved[picked] if picked is not None else reserved)
-            score_fn = _single_column_r2 if regression else _single_column_score
+            _, yy, ok = _target_rows(df, target, run_task, ~reserved)
             what = "R²" if regression else "balanced accuracy"
             for col in columns:
                 c = col["name"]
                 if c == target or col["kind"] == "empty" or (col["unique"] <= 1 and col["missing"] == 0):
                     continue
-                score = score_fn(sample.loc[ok, c], yy[ok])
-                if score >= LEAK_SCORE:
+                found = target_check(sample.loc[ok, c], yy[ok], regression)
+                if found is None:
+                    continue
+                if found[0] == "leakage":
                     checks.append(_check("leakage", "critical", f"“{c}” predicts the target almost perfectly",
-                                         f"On its own it reaches {score:.1%} {what}. This usually means "
+                                         f"On its own it reaches {found[1]:.1%} {what}. This usually means "
                                          "it is recorded after the outcome (target leakage) and won't be available "
                                          "when you predict.", c, dict(action="drop_column", column=c)))
-                    continue
-                miss = sample.loc[ok, c].isna()
-                if 0.02 < miss.mean() < 0.98 and score_fn(miss.astype(int), yy[ok]) >= 0.95:
+                else:
                     checks.append(_check("missing_leak", "critical", f"Whether “{c}” is filled reveals the target",
                                          "The column is empty for one outcome and filled for another, typical for "
                                          "fields completed after the event (e.g. a cancellation date).", c,
@@ -322,8 +406,11 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "c
     can tell which rows of ``df`` are left.
 
     ``other_targets``: the other columns predicted from this table (one model each). They are removed before any
-    fix runs, whatever the order of ``fixes``, so no fix can turn one of them into input columns."""
+    fix runs, whatever the order of ``fixes``, so no fix can turn one of them into input columns. A column with a
+    ``drop_column`` fix is dropped whatever the order as well: a date split into parts before its drop would
+    otherwise stay in the table under other names."""
     log = []
+    dropped = {fx.get("column") for fx in fixes or [] if fx.get("action") == "drop_column"}
     y, ok = usable_target(df[target], task)
     if task == "regression":
         bad = int((y.isna() & df[target].notna()).sum())
@@ -350,6 +437,8 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "c
             df = df.drop(columns=[col])
             log.append(f"Dropped “{col}”")
         elif action == "convert_datetime" and col != target:
+            if col in dropped:
+                continue  # its drop comes later in the list
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 d = pd.to_datetime(df[col], errors="coerce", format="mixed")
