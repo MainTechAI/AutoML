@@ -1,9 +1,6 @@
 # Benchmark results (CSC Roihu, November 2026)
 
-This report has three parts:
-- 55 AutoML Benchmark classification tasks (OpenML suite 271, up to 110k rows, 2000 features and 100 classes), comparing 14 systems at 300 s and the top 3 at 1800 s;
-- what it changed relative to the earlier pilot;
-- the meta-learning warm-start evaluation on 52 held-out datasets.
+The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [five-task GH200 pilot](#gh200-foundation-model-pilot), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
 
 Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv`. Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
 
@@ -57,6 +54,23 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 With 30 minutes, automl_v2 (now with the learned portfolio) is significantly better than FLAML and significantly worse than AutoGluon, which has the best score on 39 of the 55 tasks.
 
 The automl_v2 rows are the current default (`portfolio="auto"`, stacking on): the variant runs with stacking and library defaults at 300 s, and with the learned anytime portfolio at 1800 s. All other systems are unchanged from the main run, on the same tasks, folds, seeds and resources. `python benchmarks/current_results.py OUT_DIR` rebuilds these tables from the two archives (`results/summary_current.csv`). The first run's automl_v2 is the "old v2" row in the improvements section below.
+
+## GH200 foundation-model pilot
+
+On November 29, 2026, TabICL and TabPFN v2 used the same five OpenML tasks and fold 0 as the 300-second CPU campaign. Two runs at a time shared one NVIDIA GH200, with eight CPU cores per run. Slurm job `3555732` completed all ten attempts in 7 min 1 s. The eight supported GPU runs produced scores. Their CPU counterparts all ended with `timeout_or_oom`. TabPFN reported the same two unsupported tasks on both devices.
+
+| OpenML task | Primary test metric | TabICL | TabPFN v2 |
+|---|---|---:|---:|
+| [philippine](https://www.openml.org/t/190410) | ROC AUC ↑ | 0.9525 | 0.9516 |
+| [Diabetes130US](https://www.openml.org/t/211986) | Log loss ↓ | 0.8323 | 0.8555 |
+| [Bioresponse](https://www.openml.org/t/359967) | ROC AUC ↑ | 0.8570 | Unsupported (1,776 features) |
+| [adult](https://www.openml.org/t/359983) | ROC AUC ↑ | 0.9288 | 0.9168 |
+| [helena](https://www.openml.org/t/359984) | Log loss ↓ | 2.3579 | Unsupported (100 classes) |
+
+TabPFN used its 10,000-row training cap on adult and Diabetes130US. The scores above cover one fold per task. The [per-run CSV](results/summary_gh200_pilot.csv) includes full-precision scores, CPU outcomes, timing and model sizes.
+
+- The [run archive](results/amlb_roihu_gh200_pilot.tgz) contains the original result JSONs, logs, job list, scripts, source bundle, Slurm accounting, package inventory and links to the two pretrained checkpoints pinned by revision and SHA-256. The environment build log records a failed version check after installation. The pilot used that installed environment.
+- The [input archive](results/amlb_roihu_gh200_pilot_inputs.tgz) contains the five original OpenML Parquet tables, dataset and feature descriptions, task definitions and split files. `sources.json` identifies each dataset and version. Each archive contains a `SHA256SUMS` file for checking its contents after extraction.
 
 ## Correction to the earlier pilot
 
