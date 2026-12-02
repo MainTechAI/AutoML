@@ -70,7 +70,7 @@ On November 29, 2026, TabICL and TabPFN v2 used the same five OpenML tasks and f
 TabPFN used its 10,000-row training cap on adult and Diabetes130US. The scores above cover one fold per task. The [per-run CSV](results/summary_gh200_pilot.csv) includes full-precision scores, CPU outcomes, timing and model sizes.
 
 - The [run archive](results/amlb_roihu_gh200_pilot.tgz) contains the original result JSONs, logs, job list, scripts, source bundle, Slurm accounting, package inventory and links to the two pretrained checkpoints pinned by revision and SHA-256. The environment build log records a failed version check after installation. The pilot used that installed environment.
-- The [input archive](results/amlb_roihu_gh200_pilot_inputs.tgz) contains the five original OpenML Parquet tables, dataset and feature descriptions, task definitions and split files. `sources.json` identifies each dataset and version. Each archive contains a `SHA256SUMS` file for checking its contents after extraction.
+- The inputs are five public OpenML tables and their task splits. They are not stored here. [`results/gh200_pilot_inputs.json`](results/gh200_pilot_inputs.json) lists each dataset, version and task with its download links, and the SHA-256 of the table and split file the pilot used. The run archive contains a `SHA256SUMS` file for checking its contents after extraction.
 
 ## Correction to the earlier pilot
 
