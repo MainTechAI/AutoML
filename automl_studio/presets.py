@@ -195,7 +195,12 @@ def validate_text(text, notes: list[str]) -> dict:
         if not isinstance(t["embedder"], str) or not (t["embedder"] in EMBEDDERS or ":" in t["embedder"]):
             notes.append(f"embedding model {t['embedder']!r} is not known; using balanced")
             t["embedder"] = "balanced"
-        ok, hint = embedder_available(t["embedder"])
+        try:
+            ok, hint = embedder_available(t["embedder"])
+        except ValueError:  # e.g. "foo:bar": the form of a spec, but no such kind of embedder
+            notes.append(f"embedding model {t['embedder']!r} is not known; using balanced")
+            t["embedder"] = "balanced"
+            ok, hint = embedder_available(t["embedder"])
         if not ok:
             notes.append(f"text embeddings need an extra package ({hint}); using tfidf")
             t["method"] = "tfidf"

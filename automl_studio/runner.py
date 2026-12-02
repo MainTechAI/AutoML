@@ -1,9 +1,10 @@
 """Runs execute in their own process so the web UI never blocks; progress is appended to ``events.jsonl``.
 
 Protocol for every run:
-* rows with a missing target are dropped, the chosen fixes are applied, then a stratified test split is set
-  aside before any search (for a numeric target, stratified on quantile bins of it); the search (with its own
-  internal cross-validation) only sees the training rows;
+* the test rows are reserved first, on the raw table: a stratified split of the rows with a target (for a numeric
+  target, stratified on quantile bins of it; profiling.reserved_test_rows). The data checks that look at the target
+  never see these rows. Then the chosen fixes are applied to both parts, and the search (with its own internal
+  cross-validation) only sees the training rows;
 * each *arm* (a plan) is trained on the same training rows and scored once on the same test rows;
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
   first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons;
@@ -303,12 +304,6 @@ def _model(task: str, plan: dict, **kw):
     return AutoMLClassifier(imbalance=plan.get("imbalance"), **common)
 
 
-def _bins(y: np.ndarray, n: int = 10):
-    """Quantile bins of a numeric target, to stratify splits on (None when too few rows for that)."""
-    b = pd.qcut(pd.Series(y).rank(method="first"), min(n, max(2, len(y) // 10)), labels=False).to_numpy()
-    return b if np.bincount(b).min() >= 2 else None
-
-
 def _boot_ci(fn, n: int, rng) -> tuple[float | None, float | None]:
     vals = []
     for _ in range(N_BOOT):
@@ -342,7 +337,12 @@ def _choose_threshold(clf, ytr) -> str | None:
     t = float(max(grid, key=lambda g: f1_score(y, (oof >= g).astype(int), zero_division=0)))
     clf.threshold_ = clf.predictor_.threshold_ = t
     from automl_v2.search import serialized_bytes
-    clf.final_size_bytes_ = serialized_bytes(clf.predictor_)  # the saved file now carries the threshold
+    size = serialized_bytes(clf.predictor_)  # the saved file now carries the threshold: a few bytes more
+    limit = getattr(clf, "max_model_bytes", None)
+    if limit is not None and size > limit:  # the search leaves room for it; if not, the size limit comes first
+        clf.threshold_ = clf.predictor_.threshold_ = None
+        return "not set: with it the saved model would be larger than the size limit"
+    clf.final_size_bytes_ = size
     return f"chosen to maximise F1 for “{clf.classes_[1]}” on the search's validation predictions"
 
 
@@ -361,26 +361,60 @@ def _evaluate_regression(clf, Xte, yte, metric, rng):
     return pred.reshape(-1, 1), metrics, (lo, hi), fit
 
 
-def _evaluate(clf, Xte, yte_enc, metric, rng):
+def _model_classes(clf, classes):
+    """The classes the model learnt (those of its training rows), or None when they are the run's ``classes`` and
+    its columns need no alignment (always for regression, where ``classes`` is None)."""
+    if classes is None:
+        return None
+    own = [str(c) for c in clf.classes_]
+    return None if own == list(classes) else own
+
+
+def _aligned(matrix, own, classes, thr, metric):
+    """A model's prediction matrix and threshold as the scoring functions need them for ``metric``.
+
+    A model has one column per class of its training rows; the encoded test labels index the run's full class
+    list. When a class is missing from the training rows (``own``, see ``_model_classes``) the columns are placed
+    by class label, with zeros for the classes the model never saw. A decision threshold belongs to a two-class
+    model, so over a longer class list the matrix then holds the model's decisions for the label metrics."""
+    if own is None:
+        return matrix, thr
+    from automl_v2.search import PROBA_METRICS
+    cols = np.asarray([list(classes).index(c) for c in own])
+    out = np.zeros((len(matrix), len(classes)))
+    if thr is not None and metric not in PROBA_METRICS:
+        out[np.arange(len(matrix)), cols[(matrix[:, 1] >= thr).astype(int)]] = 1.0
+    else:
+        out[:, cols] = matrix
+    return out, None
+
+
+def _evaluate(clf, Xte, yte_enc, metric, rng, classes=None):
+    """``classes``: the run's class list, which ``yte_enc`` indexes (default: the model's own). Returns the model's
+    own probability matrix; score it through ``_aligned``."""
     from sklearn.metrics import confusion_matrix
     from automl_v2.search import score_proba
     proba = clf.predict_proba(Xte)
     thr = clf.threshold_
-    n_classes = proba.shape[1]
+    own = _model_classes(clf, classes)
+    n_classes = proba.shape[1] if own is None else len(classes)
     names = ["accuracy", "balanced_accuracy", "roc_auc", "log_loss", "f1_macro"] + (["f1", "mcc"] if n_classes == 2 else [])
     metrics = {}
     for m in dict.fromkeys([metric] + names):
         try:
-            metrics[m] = _display(m, score_proba(m, yte_enc, proba, thr if m not in ("roc_auc", "log_loss") else None))
+            p, t = _aligned(proba, own, classes, thr if m not in ("roc_auc", "log_loss") else None, m)
+            metrics[m] = _display(m, score_proba(m, yte_enc, p, t))
         except ValueError:
             metrics[m] = None
-    lo, hi = _boot_ci(lambda idx: _display(metric, score_proba(metric, yte_enc[idx], proba[idx], thr)), len(yte_enc), rng)
-    pred = (proba[:, 1] >= thr).astype(int) if thr is not None else proba.argmax(1)
+    p, t = _aligned(proba, own, classes, thr, metric)
+    lo, hi = _boot_ci(lambda idx: _display(metric, score_proba(metric, yte_enc[idx], p[idx], t)), len(yte_enc), rng)
+    p, t = _aligned(proba, own, classes, thr, "accuracy")  # the labels predict() gives
+    pred = (p[:, 1] >= t).astype(int) if t is not None else p.argmax(1)
     cm = confusion_matrix(yte_enc, pred, labels=list(range(n_classes))).tolist()
     return proba, metrics, (lo, hi), cm
 
 
-def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100):
+def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100, classes=None):
     from automl_v2.search import score_matrix
     if Xte.shape[1] > max_features:
         return None
@@ -388,8 +422,12 @@ def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100
     X = Xte.iloc[:max_rows].reset_index(drop=True)
     y = yte_enc[:max_rows]
     thr = getattr(clf, "threshold_", None) if metric not in ("roc_auc", "log_loss") else None
+    own = _model_classes(clf, classes)
+
+    def score(rows):
+        return score_matrix(metric, y, *_aligned(clf.predict_matrix(rows), own, classes, thr, metric))
     try:
-        base = score_matrix(metric, y, clf.predict_matrix(X), thr)
+        base = score(X)
     except ValueError:
         return None
     out = []
@@ -399,7 +437,7 @@ def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100
             Xp = X.copy()
             Xp[c] = X[c].sample(frac=1.0, random_state=int(rng.integers(1 << 30))).to_numpy()
             try:
-                drops.append(base - score_matrix(metric, y, clf.predict_matrix(Xp), thr))
+                drops.append(base - score(Xp))
             except ValueError:
                 pass
         if drops:
@@ -509,8 +547,9 @@ def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
     if all(a["mean"] is None for a in arms):
         raise RuntimeError("every plan failed on every split; see the run log")
     # Rank on every split, a failed one scored as the class-frequency predictor (as in benchmarks/aggregate.py):
-    # a plan that failed most splits must not win on the mean of the few it finished.
-    best = max((i for i in range(len(arms)) if arms[i]["mean_with_failures"] is not None),
+    # a plan that failed most splits must not win on the mean of the few it finished. A plan that finished none
+    # has no model at all: it cannot win, even where the class-frequency predictor beats the working plans.
+    best = max((i for i in range(len(arms)) if arms[i]["mean"] is not None and arms[i]["mean_with_failures"] is not None),
                key=lambda i: arms[i]["mean_with_failures"] * (1 if higher else -1))
     return arms, comparisons, best
 
@@ -548,8 +587,9 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
         splits = [(r, tr, te) for r in range(repeats)
                   for tr, te in StratifiedKFold(k, shuffle=True, random_state=seed + r).split(X, yy)]
     clock = run_clock(folder)
+    classes = None if regression else [str(c) for c in enc.classes_]
     _emit(folder, "prepared", log=log, n_rows=len(X), n_features=X.shape[1], n_splits=len(splits),
-          classes=[] if regression else [str(c) for c in enc.classes_], task=task, experiment=True)
+          classes=classes or [], task=task, experiment=True)
     metric = spec["arms"][0]["metric"]
     steps = category_steps(spec.get("fixes"), X)
     scores = [[] for _ in spec["arms"]]
@@ -576,7 +616,9 @@ def _experiment(folder: Path, spec: dict, X, y, log, seed: int, n_jobs: int, st:
                              callback=on_trial, clock=clock, **plan_options(plan, steps))
                 clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
-                value = _display(metric, score_matrix(metric, yy[te], clf.predict_matrix(Xte), thr))
+                # a class with fewer rows than folds is missing from some training parts: align by class label
+                value = _display(metric, score_matrix(metric, yy[te], *_aligned(
+                    clf.predict_matrix(Xte), _model_classes(clf, classes), classes, thr, metric)))
             except Exception as e:  # noqa: BLE001 - a plan failing on one split is a result, not a crash
                 scores[a_i].append(None)
                 _emit(folder, "arm_failed", arm=a_i, split=s_i, error=f"{type(e).__name__}: {e}"[:300])
@@ -603,14 +645,18 @@ def execute(folder: str, home: str) -> None:
     st = dict(storage.read_json(folder / "status.json", {}) or {}, state="running", started=time.time(), pid=os.getpid())
     storage.write_json(folder / "status.json", st)
     try:
-        from sklearn.model_selection import train_test_split
         from sklearn.preprocessing import LabelEncoder
+        from .profiling import DEFAULT_SEED, DEFAULT_TEST_SIZE, reserved_test_rows
 
-        seed = int(spec.get("seed", 0))
+        seed = int(spec.get("seed", DEFAULT_SEED))
         target = spec["target"]
         task = spec.get("task", "classification")  # runs saved before regression existed are classifications
         regression = task == "regression"
-        df, log = apply_fixes(storage.load_dataset(spec["dataset_id"]), target, spec.get("fixes", []), task)
+        others = spec.get("other_targets")  # the other targets of a group are never inputs
+        if others is None:  # runs saved before the field existed
+            others = [t for t in spec.get("group_targets") or [] if t != target]
+        raw = storage.load_dataset(spec["dataset_id"]).reset_index(drop=True)
+        df, log = apply_fixes(raw, target, spec.get("fixes", []), task, others)
         y = df[target].astype(float) if regression else df[target].astype(str)
         X = df.drop(columns=[target])
         if y.nunique() < 2:
@@ -619,22 +665,30 @@ def execute(folder: str, home: str) -> None:
         if (spec.get("protocol") or {}).get("scheme") == "repeated_cv":
             _experiment(folder, spec, X, y, log, seed, n_jobs, st)
             return
-        stratify = _bins(y.to_numpy()) if regression else (y if y.value_counts().min() >= 2 else None)
-        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=float(spec.get("test_size", 0.2)), stratify=stratify,
-                                              random_state=seed)
-        Xtr, Xte = Xtr.reset_index(drop=True), Xte.reset_index(drop=True)
+        # The test rows are decided on the raw table, before any fix: the rows the data checks never saw
+        # (profiling.reserved_test_rows). Fixes that dropped rows have only filtered both parts.
+        test = reserved_test_rows(raw, target, task, float(spec.get("test_size", DEFAULT_TEST_SIZE)), seed)
+        order = np.random.default_rng(seed).permutation(len(df))  # neither part keeps the table's row order
+        test = test[df.index.to_numpy()][order]
+        Xtr, Xte = X.iloc[order[~test]].reset_index(drop=True), X.iloc[order[test]].reset_index(drop=True)
+        ytr, yte = y.iloc[order[~test]], y.iloc[order[test]]
+        if not len(yte) or ytr.nunique() < 2:
+            raise ValueError("after the fixes too few rows are left to train and test on: the training rows need "
+                             "at least two different target values and the test rows at least one row")
         enc = None if regression else LabelEncoder().fit(y)
+        classes = None if regression else [str(c) for c in enc.classes_]
         yte_enc = yte.to_numpy(dtype=float) if regression else enc.transform(yte)
         _emit(folder, "prepared", log=log, n_train=len(Xtr), n_test=len(Xte), n_features=X.shape[1], task=task,
-              classes=[] if regression else [str(c) for c in enc.classes_])
+              classes=classes or [])
         rng = np.random.default_rng(seed)
         clock = run_clock(folder)
         try:  # the reference points every arm is compared with, fitted on the same training rows
             from automl_v2.baselines import baseline_predictions
             baselines = baseline_predictions(Xtr, ytr.to_numpy(dtype=float) if regression else enc.transform(ytr), Xte,
-                                             task, None if regression else [str(c) for c in enc.classes_], seed)
+                                             task, classes, seed)
         except Exception:  # noqa: BLE001 - results without baselines are still results
             baselines = []
+        rank_metric = spec["arms"][0]["metric"]
         arms_out = []
         for i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=i, title=plan.get("title"), time_budget=plan["time_budget"])
@@ -652,14 +706,18 @@ def execute(folder: str, home: str) -> None:
                 proba, metrics, ci, fit = _evaluate_regression(clf, Xte, yte_enc, plan["metric"], rng)
             else:
                 threshold_note, fit = _choose_threshold(clf, ytr), None
-                proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng)
+                proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng, classes)
+            # The model's own columns are those of the classes in its training rows: wherever the test rows are
+            # scored, they are placed in the run's class list first (_aligned).
+            own = _model_classes(clf, classes)
             model_path = folder / f"model_{i}.joblib"
             clf.save(model_path)
             lb = clf.leaderboard_.head(25)
             lb = lb.assign(score=lb.score.map(lambda v: _display(plan["metric"], v)))
+            ranked_proba, ranked_thr = _aligned(proba, own, classes, clf.threshold_, rank_metric)
             arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
-                       confusion=cm, classes=[] if regression else [str(c) for c in enc.classes_], fit=fit,
-                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed),
+                       confusion=cm, classes=classes or [], fit=fit,
+                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed, classes=classes),
                        leaderboard=json.loads(lb.drop(columns=["params"]).assign(
                            params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
                        ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
@@ -669,20 +727,20 @@ def execute(folder: str, home: str) -> None:
                        text_columns=[str(c) for c in clf.text_columns_],
                        high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
                        category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
-                       model_file=model_path.name, _proba=proba, _thr=clf.threshold_)
+                       model_file=model_path.name, _proba=ranked_proba, _thr=ranked_thr)
             try:
                 from automl_v2.baselines import compare as compare_baselines
-                arm["baselines"] = compare_baselines(proba, yte_enc, baselines, plan["metric"], clf.threshold_, seed)
+                own_proba, own_thr = _aligned(proba, own, classes, clf.threshold_, plan["metric"])
+                arm["baselines"] = compare_baselines(own_proba, yte_enc, baselines, plan["metric"], own_thr, seed)
             except Exception:  # noqa: BLE001
                 arm["baselines"] = []
             arms_out.append(arm)
             _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),
                   n_trials=arm["n_trials"])
-        comparisons = _compare(arms_out, yte_enc, spec["arms"][0]["metric"], rng) if len(arms_out) > 1 else []
+        comparisons = _compare(arms_out, yte_enc, rank_metric, rng) if len(arms_out) > 1 else []
         for a in arms_out:
             a.pop("_proba"), a.pop("_thr")
         # Arms may optimise different metrics; rank them all on the first arm's, which the comparisons use too.
-        rank_metric = spec["arms"][0]["metric"]
         sign = 1 if _higher_is_better(rank_metric) else -1
         ranked = [sign * v if (v := a["metrics"].get(rank_metric)) is not None else -np.inf for a in arms_out]
         best = int(np.argmax(ranked))
@@ -698,14 +756,21 @@ def execute(folder: str, home: str) -> None:
         _emit(folder, "failed", error=f"{type(e).__name__}: {e}"[:1000], traceback=traceback.format_exc()[-3000:])
 
 
+def model_download_name(run_id: str, arm: int) -> str:
+    """The file name the app gives a downloaded model; the prediction script loads this name."""
+    return f"{storage.safe_id(run_id)}_model_{int(arm)}.joblib"
+
+
 def predict_script(run_id: str, arm: int = 0) -> str:
+    """The script the app offers next to a model. The target's name, the fixes and the file name are data: each
+    is written as a Python literal (repr), never pasted into the code, so no name can break or change it."""
     spec = storage.read_json(run_dir(run_id) / "spec.json")
-    t = spec["target"]
-    output = (f'rows["{t}_prediction"] = model.predict(rows)   # the predicted number'
+    t = str(spec["target"])
+    output = ('rows[PREDICTION] = model.predict(rows)   # the predicted number'
               if spec.get("task") == "regression" else
-              f'rows["{t}_prediction"] = model.predict(rows)\n'
+              'rows[PREDICTION] = model.predict(rows)\n'
               'proba = model.predict_proba(rows)           # one column per class, in this order: list(model.classes_)')
-    return f'''"""Predict with the model from AutoML Studio run {run_id}.
+    return f'''"""Predict with the model from AutoML Studio run {storage.safe_id(run_id)}.
 
 Needs: pip install automl-studio (the automl_v2 library and the model libraries; add fastembed if the plan used
 text embeddings, and torch if it used the PyTorch networks: pip install "automl-studio[torch]"). AI text
@@ -716,7 +781,10 @@ import json
 import joblib
 import pandas as pd
 
-FIXES = json.loads({json.dumps(json.dumps(spec.get("fixes", [])))})  # column fixes applied before training
+MODEL = {model_download_name(run_id, arm)!r}  # the model file as the app names it when you download it
+TARGET = {t!r}  # the column the model predicts; new rows do not need it
+PREDICTION = {t + "_prediction"!r}
+FIXES = json.loads({json.dumps(spec.get("fixes", []))!r})  # column fixes applied before training
 
 
 def transform(df):
@@ -734,8 +802,8 @@ def transform(df):
     return df
 
 
-model = joblib.load("model_{arm}.joblib")
-rows = transform(pd.read_csv("new_rows.csv"))  # same columns as the training table, without "{spec["target"]}"
+model = joblib.load(MODEL)
+rows = transform(pd.read_csv("new_rows.csv"))  # same columns as the training table, without TARGET
 {output}
 rows.to_csv("predictions.csv", index=False)
 '''

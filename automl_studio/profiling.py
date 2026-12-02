@@ -14,6 +14,9 @@ MAX_PROFILE_ROWS = 50_000   # checks run on a sample; enough for every statistic
 LEAK_SCORE = 0.98           # one column alone predicting the target this well is almost never real
 TASKS = ("classification", "regression")
 FIX_ACTIONS = ("drop_column", "convert_datetime", "drop_rare_classes", "text_categories")
+# What a run uses unless its request says otherwise (the app never does). The checks that look at the target leave
+# out the test rows of exactly this split, see ``reserved_test_rows``.
+DEFAULT_TEST_SIZE, DEFAULT_SEED = 0.2, 0
 
 
 def _kind(s: pd.Series) -> str:
@@ -87,13 +90,74 @@ def _single_column_score(x: pd.Series, y: pd.Series) -> float:
                                      scoring="balanced_accuracy").mean())
 
 
-def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None) -> dict:
+def usable_target(s: pd.Series, task: str) -> tuple[pd.Series, np.ndarray]:
+    """The target as a run reads it, and which rows can be trained and tested on: rows with a target, and for
+    regression only those whose target is a finite number (text, blanks and +-inf are left out)."""
+    if task == "regression":
+        y = pd.to_numeric(s, errors="coerce")
+        return y, np.isfinite(y.to_numpy(dtype=float, na_value=np.nan))
+    return s, s.notna().to_numpy()
+
+
+def reserved_test_rows(df: pd.DataFrame, target: str, task: str = "classification",
+                       test_size: float = DEFAULT_TEST_SIZE, seed: int = DEFAULT_SEED) -> np.ndarray:
+    """Which rows of the raw table a run tests on: a boolean mask over the rows of ``df``.
+
+    It depends on the raw target, ``test_size`` and ``seed`` only, never on the fixes: ``profile`` leaves these
+    rows out of the checks that look at the target, and ``runner.execute`` tests on them (fixes that drop rows
+    only filter both parts), so the rows a model is scored on never decided which columns it gets.
+
+    Stratified on the classes (regression: on ten quantile bins of the target), by largest remainders, so it also
+    works where a library split refuses: a class with a single row stays in the training rows, and rows without a
+    usable target (see ``usable_target``) are in neither part.
+    """
+    y, ok = usable_target(df[target], task)
+    pos = np.flatnonzero(ok)
+    mask = np.zeros(len(df), dtype=bool)
+    n = len(pos)
+    if n < 2:
+        return mask
+    n_test = int(min(max(round(n * float(test_size)), 1), n - 1))
+    y = y.iloc[pos]
+    if task == "regression":
+        bins = min(10, n // 10)
+        strata = pd.qcut(y.rank(method="first"), bins, labels=False).to_numpy() if bins >= 2 else np.zeros(n, dtype=int)
+    else:
+        strata = pd.factorize(y.astype(str), sort=True)[0]
+    rng = np.random.default_rng(seed)
+    shuffled, tie = rng.permutation(n), rng.permutation(int(strata.max()) + 1)
+    sizes = np.bincount(strata)
+    quota = sizes * (n_test / n)
+    take = np.minimum(np.floor(quota).astype(int), sizes - 1)
+    # The rows still owed go to the largest remainders. First while every class keeps a row to learn from; a
+    # class may go to the test rows whole only when nothing else is left (a table of single-row classes).
+    for cap in (sizes - 1, sizes):
+        while take.sum() < n_test:
+            free = np.flatnonzero(take < cap)
+            if not len(free):
+                break
+            free = free[np.lexsort((tie[free], -(quota - take)[free]))]
+            take[free[:n_test - take.sum()]] += 1
+    order = np.lexsort((shuffled, strata))  # class by class, in random order inside each
+    within = np.arange(n) - np.repeat(np.cumsum(sizes) - sizes, sizes)
+    mask[pos[order[within < np.repeat(take, sizes)]]] = True
+    return mask
+
+
+def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None,
+            test_size: float = DEFAULT_TEST_SIZE, seed: int = DEFAULT_SEED) -> dict:
     """``task``: None decides from the column (``target_task``); "regression" or "classification" overrides it
-    (a numeric target can be predicted either as a number or as categories)."""
+    (a numeric target can be predicted either as a number or as categories).
+
+    ``test_size`` and ``seed``: the split of the run these checks are for. The checks that look at the target
+    (``leakage``, ``missing_leak``) use the rows outside ``reserved_test_rows`` only; the others, and the summary
+    of the target, describe the whole table."""
     if task not in (None, *TASKS):
         raise ValueError(f"task must be one of {TASKS}")
     n = len(df)
-    sample = df.sample(MAX_PROFILE_ROWS, random_state=0) if n > MAX_PROFILE_ROWS else df
+    # the rows df.sample(MAX_PROFILE_ROWS, random_state=0) takes, with their positions in the table
+    picked = pd.Series(np.arange(n)).sample(MAX_PROFILE_ROWS, random_state=0).to_numpy() if n > MAX_PROFILE_ROWS else None
+    sample = df.iloc[picked] if picked is not None else df
     columns, checks = [], []
     for c in df.columns:
         s = sample[c]
@@ -103,6 +167,7 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
                    unique_ratio=float(nun / max(1, s.notna().sum())))
         if kind == "numeric":
             v = pd.to_numeric(s, errors="coerce")
+            v = v[np.isfinite(v.to_numpy(dtype=float, na_value=np.nan))]  # +-inf: no statistic survives them
             col.update(min=float(v.min()) if v.notna().any() else None, max=float(v.max()) if v.notna().any() else None,
                        mean=float(v.mean()) if v.notna().any() else None, std=float(v.std()) if v.notna().sum() > 1 else None)
         else:
@@ -163,7 +228,9 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
                    n_classes=int(len(counts)), missing=int(df[target].isna().sum()),
                    numeric=kind_y == "numeric", suggested_task=auto)
         if task == "regression":
-            v = pd.to_numeric(df[target], errors="coerce").dropna()
+            v, finite = usable_target(df[target], "regression")
+            infinite = int((v.notna().to_numpy() & ~finite).sum())
+            v = v[finite]  # as a run reads it: +-inf is no more a value to predict than a blank
             tgt["classes"], tgt["n_classes"] = [], 0
             q = v.quantile([0.0, 0.25, 0.5, 0.75, 1.0]).tolist()
             skew = float(v.skew()) if len(v) > 2 else 0.0
@@ -173,6 +240,9 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
                                 histogram=dict(counts=hist.tolist(), edges=[float(e) for e in edges]))
             if pd.to_numeric(df[target], errors="coerce").notna().sum() < df[target].notna().sum():
                 checks.append(_check("target_not_numeric", "warning", f"Some values of “{target}” are not numbers",
+                                     "Those rows are left out of training and testing.", target))
+            if infinite:
+                checks.append(_check("target_infinite", "warning", f"{infinite} values of “{target}” are infinite",
                                      "Those rows are left out of training and testing.", target))
             if abs(skew) > 2 and v.min() >= 0:
                 checks.append(_check("skewed_target", "info", f"“{target}” is strongly skewed (skewness {skew:.1f})",
@@ -204,8 +274,13 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
                                  "They are left out of training and testing.", target))
         regression = task == "regression"
         if regression or len(counts) >= 2:
-            yy = pd.to_numeric(y, errors="coerce") if regression else y.astype(str)
-            ok = yy.notna() if regression else y.notna()
+            # One column predicting the target is judged on the rows a run trains on. The test rows must not
+            # decide which columns the models get: the fixes of these checks are on by default.
+            run_task = "regression" if regression else "classification"
+            reserved = reserved_test_rows(df, target, run_task, test_size, seed)
+            yy, ok = usable_target(y, run_task)
+            yy = yy if regression else y.astype(str)
+            ok = ok & ~(reserved[picked] if picked is not None else reserved)
             score_fn = _single_column_r2 if regression else _single_column_score
             what = "R²" if regression else "balanced accuracy"
             for col in columns:
@@ -240,18 +315,29 @@ def llm_view(prof: dict, df: pd.DataFrame | None = None, share_samples: bool = F
     return view
 
 
-def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict],
-                task: str = "classification") -> tuple[pd.DataFrame, list[str]]:
+def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "classification",
+                other_targets=()) -> tuple[pd.DataFrame, list[str]]:
     """Apply fix actions; returns the new frame and a human-readable log. For regression the target becomes
-    numbers and rows without a numeric target are dropped."""
+    numbers and rows without a finite numeric target are dropped. Rows keep their index labels, so the caller
+    can tell which rows of ``df`` are left.
+
+    ``other_targets``: the other columns predicted from this table (one model each). They are removed before any
+    fix runs, whatever the order of ``fixes``, so no fix can turn one of them into input columns."""
     log = []
+    y, ok = usable_target(df[target], task)
     if task == "regression":
-        y = pd.to_numeric(df[target], errors="coerce")
         bad = int((y.isna() & df[target].notna()).sum())
+        infinite = int((y.notna().to_numpy() & ~ok).sum())
         df = df.assign(**{target: y})
         if bad:
             log.append(f"Left out {bad} rows whose “{target}” is not a number")
-    df = df[df[target].notna()].copy()
+        if infinite:
+            log.append(f"Left out {infinite} rows whose “{target}” is infinite")
+    df = df[ok].copy()
+    others = [c for c in dict.fromkeys(other_targets or ()) if c != target and c in df.columns]
+    if others:
+        df = df.drop(columns=others)
+        log += [f"Dropped “{c}”" for c in others]
     for fx in fixes or []:
         action, col = fx.get("action"), fx.get("column")
         if action not in FIX_ACTIONS:
@@ -273,7 +359,7 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict],
                     df[f"{col}_{part}"] = vals
             df = df.drop(columns=[col])
             log.append(f"Split “{col}” into date parts")
-        elif action == "drop_rare_classes" and task != "regression":
+        elif action == "drop_rare_classes" and task != "regression" and col == target:  # not another target's fix
             counts = df[target].value_counts()
             keep = counts[counts >= int(fx.get("min_count", 5))].index
             removed = int((~df[target].isin(keep)).sum())
