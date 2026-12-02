@@ -43,7 +43,7 @@ jobs:
           AUTOML_STUDIO_HOME=/tmp/home /tmp/env/bin/automl-studio --no-browser --port 8765 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:8765/ > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8765/ | grep -q 'studio-token' && echo "the installed studio serves its page"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-package
           path: dist/
