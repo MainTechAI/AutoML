@@ -27,12 +27,14 @@ class HighCardinalityEncoder(BaseEstimator, TransformerMixin):
     * the level's share of the training rows (unseen levels: 0);
     * sklearn's ``TargetEncoder``: the level's smoothed class frequencies. ``fit_transform`` cross-fits them
       (each training row is encoded by a model that did not see it), so the encoding does not leak the row's
-      own label; ``transform`` uses all training rows. One column for binary targets, one per class otherwise.
+      own label; ``transform`` uses all training rows. One column for binary targets, one per class otherwise;
+      for ``task="regression"`` one column, the level's smoothed mean target.
     It runs inside each CV fold like every other step.
     """
 
-    def __init__(self, random_state: int = 0):
+    def __init__(self, random_state: int = 0, task: str = "classification"):
         self.random_state = random_state
+        self.task = task
 
     @staticmethod
     def _prep(X) -> np.ndarray:
@@ -52,7 +54,7 @@ class HighCardinalityEncoder(BaseEstimator, TransformerMixin):
         a = self._prep(X)
         self.n_features_in_ = a.shape[1]
         self.freq_ = [pd.Series(a[:, j]).value_counts(normalize=True).to_dict() for j in range(a.shape[1])]
-        self.te_ = _target_encoder(self.random_state, y)
+        self.te_ = _target_encoder(self.random_state, y, self.task)
         te = self.te_.fit_transform(a, y)
         return np.hstack([self._freq(a), te]).astype(np.float64)
 
@@ -66,15 +68,20 @@ class HighCardinalityEncoder(BaseEstimator, TransformerMixin):
         return np.array([f"{n}__freq" for n in names] + [f"{n}__target" for n in te], dtype=object)
 
 
-def _target_encoder(random_state: int, y) -> TargetEncoder:
-    """Shuffled 5-fold cross-fitting (sklearn 1.9 takes a splitter; earlier versions shuffle and random_state)."""
+def _target_encoder(random_state: int, y, task: str = "classification") -> TargetEncoder:
+    """Shuffled 5-fold cross-fitting (sklearn 1.9 takes a splitter; earlier versions shuffle and random_state).
+
+    The task is given, not guessed from y: ``target_type="auto"`` reads a regression target of whole numbers as
+    multiclass (one output column per distinct value), and a numeric target cannot be stratified."""
     import sklearn
     from sklearn.model_selection import KFold, StratifiedKFold
+    regression = task == "regression"
+    target_type = "continuous" if regression else "auto"
     if tuple(int(v) for v in sklearn.__version__.split(".")[:2]) >= (1, 9):
-        counts = np.unique(y, return_counts=True)[1] if y is not None else np.array([0])
+        counts = np.unique(y, return_counts=True)[1] if y is not None and not regression else np.array([0])
         cv = StratifiedKFold(5, shuffle=True, random_state=random_state) if counts.min() >= 5 else             KFold(5, shuffle=True, random_state=random_state)
-        return TargetEncoder(target_type="auto", cv=cv)
-    return TargetEncoder(target_type="auto", cv=5, shuffle=True, random_state=random_state)
+        return TargetEncoder(target_type=target_type, cv=cv)
+    return TargetEncoder(target_type=target_type, cv=5, shuffle=True, random_state=random_state)
 
 
 class FillEmptyColumns(BaseEstimator, TransformerMixin):
@@ -126,7 +133,8 @@ def split_columns(X: pd.DataFrame, cat_features=None) -> tuple[list[str], list[s
 
 
 def make_preprocessor(kind: str, num: list[str], cat: list[str], high: list[str] = (), text: list[str] = (),
-                      text_params: dict | None = None, random_state: int = 0) -> ColumnTransformer:
+                      text_params: dict | None = None, random_state: int = 0,
+                      task: str = "classification") -> ColumnTransformer:
     """Build a ColumnTransformer for a model family.
 
     kind:
@@ -135,13 +143,14 @@ def make_preprocessor(kind: str, num: list[str], cat: list[str], high: list[str]
                (for HistGradientBoosting / LightGBM / XGBoost, which handle NaN)
       "dense"  one-hot categoricals + imputed and standardised numerics
                (linear models, SVM, kNN, MLP)
-    For every kind, ``high`` (high-cardinality categoricals) get frequency + target encoding and each ``text``
-    column becomes dense text features (automl_v2.text). The low-cardinality categoricals stay first, so their
+    For every kind, ``high`` (high-cardinality categoricals) get frequency + target encoding (of the classes, or
+    for ``task="regression"`` of the numeric target) and each ``text`` column becomes dense text features
+    (automl_v2.text). The low-cardinality categoricals stay first, so their
     positions (0..len(cat)-1) are what native categorical support is told about.
     """
     blocks = _blocks(kind, num, cat)
     if high:
-        enc = HighCardinalityEncoder(random_state)
+        enc = HighCardinalityEncoder(random_state, task)
         blocks.insert(1, ("high", make_pipeline(enc, StandardScaler()) if kind == "dense" else enc, list(high)))
     if text:
         from .text import TextEncoder
