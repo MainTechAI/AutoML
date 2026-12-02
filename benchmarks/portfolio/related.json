@@ -1,0 +1,16 @@
+[
+ {"did": 16, "name": "mfeat-karhunen", "benchmark_task": "mfeat-factors",
+  "relation": "another feature set of the same 2000 handwritten digits: the same rows and labels, row by row"},
+ {"did": 20, "name": "mfeat-pixel", "benchmark_task": "mfeat-factors",
+  "relation": "another feature set of the same 2000 handwritten digits: the same rows and labels, row by row"},
+ {"did": 22, "name": "mfeat-zernike", "benchmark_task": "mfeat-factors",
+  "relation": "another feature set of the same 2000 handwritten digits: the same rows and labels, row by row"},
+ {"did": 1112, "name": "KDDCup09_churn", "benchmark_task": "KDDCup09_appetency",
+  "relation": "the same 50,000 customers and the same 230 columns, cell by cell, with another label"},
+ {"did": 29, "name": "credit-approval", "benchmark_task": "Australian",
+  "relation": "the same 690 credit applications; Australian is a recoded copy with the missing values filled in"},
+ {"did": 46, "name": "splice", "benchmark_task": "dna",
+  "relation": "the same splice-junction sequences; dna codes each nucleotide as three binary columns"},
+ {"did": 119, "name": "BNG(cmc,nominal,55296)", "benchmark_task": "cmc",
+  "relation": "synthetic rows drawn from a Bayesian network fitted to cmc"}
+]

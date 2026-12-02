@@ -116,8 +116,23 @@ AutoGluon ranks 2.86 at 300 s and 2.44 at 1800 s in the same comparison.
   - The switch point between those two measured budgets is a judgement, not a measured optimum.
 
 **Learned portfolio:** 25 configurations, selected from 161 candidates evaluated by 3-fold CV on 100 OpenML
-datasets that are disjoint from this suite ([`benchmarks/portfolio`](portfolio/README.md)). Leave-one-dataset-out
+datasets, none of them a dataset of this suite ([`benchmarks/portfolio`](portfolio/README.md)). Leave-one-dataset-out
 on those training datasets: 69 wins, 14 losses against library defaults.
+
+**Training datasets related to the suite.** Seven of the 100 are the same data as five tasks of this suite under
+another name: three other feature sets of the mfeat-factors digits, KDDCup09_churn (the customers and columns of
+KDDCup09_appetency with another label), credit-approval (Australian before recoding), splice (dna before binary
+coding) and a synthetic copy of cmc. The suite was excluded by dataset id and name, which does not catch these.
+No benchmark model was trained on a test row because of it; the question is whether the selected configurations
+were tilted towards those five tasks. `python benchmarks/portfolio/sensitivity.py` reproduces the answer:
+- **The result holds without the five tasks.** Learned portfolio vs library defaults at 1800 s on the other 50
+  tasks: 33 / 15, **p = 0.009** (all 55: 37 / 16, p = 0.005). On the five related tasks alone the portfolio's
+  advantage is smaller than elsewhere (+0.005 against +0.016 in mean normalised score). At 300 s: 23 / 27,
+  p = 0.12 without them (all 55: 25 / 30, p = 0.10).
+- **The selection barely depends on the seven datasets.** Selecting without them keeps 20 of the 25
+  configurations; leaving out seven unrelated datasets at random keeps a median of 20 (18 to 23 in 90% of 200 draws).
+- The shipped portfolio and the tables above are unchanged. A future portfolio is selected without the related
+  datasets (`related.json`).
 
 **Still open**
 - **Budget overruns:** 300 s runs still exceed the budget by more than 10% in 13–17% of cases with stacking, mostly

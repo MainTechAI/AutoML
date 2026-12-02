@@ -32,7 +32,7 @@
 ## Key results
 
 - **Second of 14 systems** on 55 AutoML Benchmark tasks at a 5-minute budget, behind AutoGluon, and **significantly better than every other system tested** (FLAML, LightAutoML, H2O, auto-sklearn, mljar, TPOT, and TabPFN and TabICL on CPU), Holm-corrected. Second of three at 30 minutes, significantly ahead of FLAML. [Details](#how-it-compares).
-- **Each improvement was measured before it became the default:** stacking, a zero-shot portfolio learned on 100 OpenML datasets kept apart from the benchmark, parallel trials and time-aware search were each benchmarked against the previous version on the same tasks, folds and seeds. A meta-learning warm start that showed no benefit was kept experimental.
+- **Each improvement was measured before it became the default:** stacking, a zero-shot portfolio learned on 100 OpenML datasets outside the benchmark suite (seven turned out to be related to five of its tasks; [the result holds without those tasks](benchmarks/RESULTS.md#automl_v2-improvements-stacking-parallel-trials-learned-portfolio)), parallel trials and time-aware search were each benchmarked against the previous version on the same tasks, folds and seeds. A meta-learning warm start that showed no benefit was kept experimental.
 - **A no-code app built around trustworthy evaluation:** leakage checks before training, a held-out test with confidence intervals, repeated cross-validation experiments with the corrected resampled t-test, and limits on model size and prediction time.
 - **Runs on a laptop or a supercomputer:** a desktop app for Windows, macOS and Linux, and Slurm scripts used on CSC Roihu (384-core nodes).
 
@@ -177,7 +177,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 - **Leak-free pipelines:** encoding, imputation, scaling and resampling are fitted inside each cross-validation fold.
 - **Stratified, shuffled k-fold** with out-of-fold predictions (for regression, stratified on quantile bins of the target, so every fold sees the whole range). The returned model is the bag of fold models that was validated.
 - **Text and high-cardinality columns:** text features (TF-IDF + SVD, or local sentence embeddings) and frequency + target encoding, all inside the folds; trusted feature steps such as reviewed AI categories travel inside the saved model.
-- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets kept apart from the benchmark; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
+- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets outside the benchmark suite; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
 - **Parallel trials** when single trials are cheap (TPE with a constant liar), one trial with all cores on big data.
 - **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits (regression: ridge on the best models' predictions, and LightGBM on the columns plus predictions), cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
 - **Real constraints:** model size and single-row latency are feasibility constraints, checked again on the object that is saved.

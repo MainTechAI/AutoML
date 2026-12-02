@@ -11,6 +11,9 @@ The selected configurations are then *ordered for anytime use*: repeatedly take 
 per unit of relative run time (its median, over datasets, of time / that dataset's median config time). With a
 short budget the cheap, strong configurations run first; with a long one the whole set is evaluated anyway. The
 first benchmark of an accuracy-only order lost to library defaults at 300 s and won at 1800 s.
+
+``--without-related`` leaves out the training datasets that are the same data as a benchmark task under another
+name (related.json). The shipped portfolio was selected with them; sensitivity.py shows what they changed.
 """
 import argparse
 import json
@@ -20,6 +23,11 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).parent
+
+
+def related_dids() -> set:
+    """The training datasets that are the same data as a benchmark task under another name (related.json)."""
+    return {int(r["did"]) for r in json.loads((HERE / "related.json").read_text())}
 
 
 def matrix(results, configs):
@@ -73,9 +81,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=int, default=25)
     ap.add_argument("--out", default=str(HERE.parents[1] / "automl_v2" / "portfolio.json"))
+    ap.add_argument("--without-related", action="store_true",
+                    help="leave out the datasets of related.json (the same data as a benchmark task)")
     args = ap.parse_args()
     configs = json.loads((HERE / "configs.json").read_text())
     results = [json.loads(p.read_text()) for p in sorted((HERE / "results").glob("*.json"))]
+    if args.without_related:
+        results = [r for r in results if int(r["did"]) not in related_dids()]
     M, names = matrix(results, configs)
     defaults = [i for i, c in enumerate(configs) if c["source"] == "default"]
 
