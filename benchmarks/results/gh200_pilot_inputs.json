@@ -1,0 +1,72 @@
+[
+  {
+    "task": 190410,
+    "task_url": "https://www.openml.org/t/190410",
+    "name": "philippine",
+    "dataset_id": 41145,
+    "dataset_version": 1,
+    "dataset_url": "https://www.openml.org/d/41145",
+    "licence_as_listed_by_openml": "Public",
+    "fold": 0,
+    "parquet_url": "https://openml.org/datasets/0004/41145/dataset_41145.pq",
+    "parquet_sha256": "d68178a4e2945df609d24099986871b019fbd03faa63ec746272d4728b3531f5",
+    "splits_url": "https://openml.org/api_splits/get/190410/Task_190410_splits.arff",
+    "splits_sha256": "e576ea2c8c99934497a89f47d1254af9092362b71768cfba7c390eff39418868"
+  },
+  {
+    "task": 211986,
+    "task_url": "https://www.openml.org/t/211986",
+    "name": "Diabetes130US",
+    "dataset_id": 4541,
+    "dataset_version": 1,
+    "dataset_url": "https://www.openml.org/d/4541",
+    "licence_as_listed_by_openml": "Public",
+    "fold": 0,
+    "parquet_url": "https://openml.org/datasets/0000/4541/dataset_4541.pq",
+    "parquet_sha256": "683805487812449c42e8f311806e831d39e817d6353da2a3ca71b3770aa693ba",
+    "splits_url": "https://openml.org/api_splits/get/211986/Task_211986_splits.arff",
+    "splits_sha256": "de4a6dacaf5ad30b0b17a80c2a04fe901e5139e4d50720f8a610e31f354910bd"
+  },
+  {
+    "task": 359967,
+    "task_url": "https://www.openml.org/t/359967",
+    "name": "Bioresponse",
+    "dataset_id": 4134,
+    "dataset_version": 1,
+    "dataset_url": "https://www.openml.org/d/4134",
+    "licence_as_listed_by_openml": "Public",
+    "fold": 0,
+    "parquet_url": "https://openml.org/datasets/0000/4134/dataset_4134.pq",
+    "parquet_sha256": "c4ade636508e91c9acd7597ea8859a72d78f43a49ef73763952fdbe3daed3e04",
+    "splits_url": "https://openml.org/api_splits/get/359967/Task_359967_splits.arff",
+    "splits_sha256": "cdcb97338fc41801dc3a6f1fce57ea6ed67d2d5e94f2da50a66d0c9ed61eca4a"
+  },
+  {
+    "task": 359983,
+    "task_url": "https://www.openml.org/t/359983",
+    "name": "adult",
+    "dataset_id": 1590,
+    "dataset_version": 2,
+    "dataset_url": "https://www.openml.org/d/1590",
+    "licence_as_listed_by_openml": "Public",
+    "fold": 0,
+    "parquet_url": "https://openml.org/datasets/0000/1590/dataset_1590.pq",
+    "parquet_sha256": "01f7570bc4c800d473e9381615e6a5b0eca53900196bbf9f751439545c909263",
+    "splits_url": "https://openml.org/api_splits/get/359983/Task_359983_splits.arff",
+    "splits_sha256": "dac4caf27b44e897f40a4c63c205f4748729db59b6575d4fdfc07d8fa9ebd437"
+  },
+  {
+    "task": 359984,
+    "task_url": "https://www.openml.org/t/359984",
+    "name": "helena",
+    "dataset_id": 41169,
+    "dataset_version": 1,
+    "dataset_url": "https://www.openml.org/d/41169",
+    "licence_as_listed_by_openml": "Public",
+    "fold": 0,
+    "parquet_url": "https://openml.org/datasets/0004/41169/dataset_41169.pq",
+    "parquet_sha256": "39b0ac0300fb52056b89b6f91dfc5d14e606a88254b92697c77f7607caabc752",
+    "splits_url": "https://openml.org/api_splits/get/359984/Task_359984_splits.arff",
+    "splits_sha256": "c0407b4f039966b61473cc4ae8bebe227f6b245a5ab826fd81798ad0efd06acd"
+  }
+]
