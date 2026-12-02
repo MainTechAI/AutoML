@@ -9,7 +9,7 @@ from sklearn.metrics import r2_score
 
 from automl_v2 import AutoMLClassifier, AutoMLRegressor
 from automl_v2.search import regression_folds, score_matrix
-from automl_v2.spaces import default_registry, regression_registry
+from automl_v2.spaces import default_registry, neural_families, regression_registry
 
 warnings.filterwarnings("ignore")
 
@@ -96,7 +96,8 @@ def test_score_matrix_and_registries():
     y = np.array([1.0, 2.0, 3.0])
     assert score_matrix("rmse", y, np.array([[1.0], [2.0], [4.0]])) == pytest.approx(-np.sqrt(1 / 3))
     assert score_matrix("mae", y, np.array([1.0, 2.0, 4.0])) == pytest.approx(-1 / 3)
-    assert default_registry("regression").keys() == regression_registry().keys()
+    # the PyTorch families join the registry when PyTorch is installed
+    assert default_registry("regression").keys() - neural_families("regression").keys() == regression_registry().keys()
     assert "logreg" in default_registry() and "logreg" not in default_registry("regression")
     with pytest.raises(ValueError):
         default_registry("ranking")
