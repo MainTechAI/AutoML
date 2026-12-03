@@ -305,7 +305,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
       <div className="row">
         <Button kind="primary" onClick={start} busy={busy === "run"} disabled={!plan}>Start the search</Button>
         {plan && <span className="muted small">Takes about {fmtSeconds(total * 1.1 + 15)}{fits > 2 ? ` (${fits} searches of ${fmtSeconds(plan.time_budget)})` : ""}.
-          {compare && rigorous ? " Each plan is tested on every split." : " 20% of rows are kept aside to test the final model."}</span>}
+          {compare && rigorous ? " Each plan is tested on every split. The 20% of rows a single run tests on are left out, for the model you train with the winner." : " 20% of rows are kept aside to test the final model."}</span>}
       </div>
     </>
   );
