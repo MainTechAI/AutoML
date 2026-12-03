@@ -59,7 +59,7 @@ export default function App() {
         history.replaceState(null, "", location.pathname);
         setProblem(err);
         setReady(false);
-      } else if (__HOSTED__) void import("./analytics").then((a) => a.count("studio connected"));
+      }
       setChecking(false);
     });
     return () => { live = false; };
@@ -81,7 +81,6 @@ export default function App() {
         <main className="stage glass connect-stage" id="main">
           <ConnectView problem={problem} connected={async () => {
             setProblem(null);
-            if (__HOSTED__) void import("./analytics").then((a) => a.count(mode() === "demo" ? "demo started" : "studio connected"));
             if (__HOSTED__ && mode() === "demo") {
               const { DEMO_START } = await import("./demo");
               history.replaceState(null, "", `#view=data&ds=${DEMO_START.ds}&target=${encodeURIComponent(DEMO_START.target)}`);
