@@ -16,3 +16,11 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+  # The web UI and the feedback functions (the built UI is committed, so a merge needs `npm run build`).
+  - package-ecosystem: npm
+    directory: "/automl_studio/web"
+    schedule:
+      interval: monthly
+    groups:
+      web-deps:
+        patterns: ["*"]

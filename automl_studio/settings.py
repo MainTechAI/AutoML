@@ -27,11 +27,25 @@ def load() -> dict:
     return data
 
 
+def _server_url(value) -> str:
+    """The address of a model server (Ollama, LM Studio) as it is saved: http or https with a host, and nothing
+    else. Prompts are sent there, so a typo or a pasted ``file:`` or ``javascript:`` address is refused here."""
+    from urllib.parse import urlparse
+    url = str(value or "").strip().rstrip("/")
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Use an address like http://localhost:11434 (http or https, no user name or password).")
+    return url
+
+
 def save(update: dict) -> dict:
     data = load()
-    for k in ("provider", "ollama_url", "lmstudio_url", "share_samples"):
+    for k in ("provider", "share_samples"):
         if k in update:
             data[k] = update[k]
+    for k in ("ollama_url", "lmstudio_url"):
+        if k in update:
+            data[k] = _server_url(update[k]) if str(update[k] or "").strip() else DEFAULTS[k]  # empty: the default
     if "models" in update and isinstance(update["models"], dict):
         data["models"].update({k: str(v) for k, v in update["models"].items() if k in PROVIDERS})
     if data["provider"] not in PROVIDERS:
