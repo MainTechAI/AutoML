@@ -140,11 +140,12 @@ export function Confusion({ matrix, classes }: { matrix: number[][]; classes: st
   if (n > 12) return <p className="muted small">The confusion matrix is shown for up to 12 classes.</p>;
   const cell = Math.min(64, Math.floor(420 / n)), L = 120, T = 30;
   const max = Math.max(...matrix.flat(), 1);
-  const W = L + n * cell + 4, H = T + n * cell + 34;
+  const W = L + n * cell + 4, H = T + n * cell + 6;
   return (
     <div className="chart" ref={ref} onMouseLeave={() => setTip(null)} style={{ maxWidth: W + 40 }}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Confusion matrix: rows are true outcomes, columns are predictions">
         <text className="lbl" x={L + (n * cell) / 2} y={14} textAnchor="middle">Predicted</text>
+        <text className="lbl" x={L - 8} y={T - 4} textAnchor="end">True outcome ↓</text>
         {classes.map((c, j) => (
           <text key={`c${c}`} className="lbl" x={L + j * cell + cell / 2} y={T - 4} textAnchor="middle">{c.slice(0, 8)}</text>
         ))}
@@ -169,7 +170,6 @@ export function Confusion({ matrix, classes }: { matrix: number[][]; classes: st
             })}
           </g>
         ))}
-        <text className="lbl" x={L - 8} y={H - 8} textAnchor="end">True outcome ↓</text>
       </svg>
       {tip}
     </div>

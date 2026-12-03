@@ -240,6 +240,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 - **Liquid Glass design:** translucent, blurred panels over a loss landscape where each trial lands as a point of light.
 - **Accessible:** light and dark themes, a solid-panel mode (`prefers-reduced-transparency`), reduced motion respected, and keyboard focus visible. Works on phones.
 - **Shareable state:** links keep their place (the URL restores the step, dataset, target and run).
+- **No statistics in the app.** The installed app reports nothing to anyone. Only the website ([automl-lab.vercel.app](https://automl-lab.vercel.app)) counts visits and measures its loading speed, without cookies and without anything from your data or the pairing link; see [what it records](automl_studio/web/README.md#privacy).
 
 ### 9. A reproducible benchmark
 

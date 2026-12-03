@@ -51,7 +51,12 @@ jobs:
       - name: Hosted (Vercel) build
         run: npm run build:hosted
         working-directory: automl_studio/web
-      - name: The local bundle has no demo data, the hosted one has
+      - name: Demo data and site statistics are only in the hosted bundle
         run: |
-          ! ls automl_studio/static/assets | grep -q '^demo-'
+          # ("! command" would not stop the step: bash's exit-on-error ignores a negated command)
+          if ls automl_studio/static/assets | grep -q '^demo-'; then echo "demo data in the local bundle"; exit 1; fi
           ls automl_studio/web/dist-hosted/assets | grep -q '^demo-'
+          # site statistics are for the hosted page only: the app people install must not contain them
+          if grep -rqE '_vercel/(insights|speed-insights)|vercel-scripts' automl_studio/static; then echo "analytics in the local bundle"; exit 1; fi
+          grep -rqE '_vercel/insights' automl_studio/web/dist-hosted/assets
+          grep -rqE '_vercel/speed-insights' automl_studio/web/dist-hosted/assets

@@ -18,6 +18,11 @@ export const REGRESSION_METRICS = ["rmse", "mae", "r2"];
 export const LOWER_IS_BETTER = new Set(["log_loss", "rmse", "mae"]);
 
 /** A number in the target's own units: four significant digits, thousands separated. */
+/** A link from outside the app (a paper's address, a catalogue entry): only http(s) addresses become links. */
+export function safeUrl(url: string | null | undefined): string | undefined {
+  return typeof url === "string" && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined;
+}
+
 export function fmtNumber(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   const a = Math.abs(v);

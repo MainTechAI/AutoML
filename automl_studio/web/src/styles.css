@@ -363,6 +363,9 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
 .connect code { font-size: 0.92em; background: var(--iris-soft); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 .hosted-bar { justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
 .hosted-bar:not(.info) { background: var(--glass-strong); }
+.privacy summary { cursor: pointer; font-weight: 600; }
+.privacy[open] summary { margin-bottom: 12px; }
+.privacy ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 @media (max-width: 720px) { .connect-stage { margin: 16px; } }
 
 /* groups of similar rows (Check step) */
@@ -399,6 +402,8 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
   .guide-badges { grid-column: 1 / -1; justify-content: flex-start; }
 }
 table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; text-overflow: clip; }
+.tablewrap.whole { max-height: none; }  /* a short table that must be read whole: no inner scrolling */
+@media (max-width: 720px) { table.data td.wrap { min-width: 130px; max-width: 160px; } .tablewrap.whole table.data th, .tablewrap.whole table.data td { padding: 8px; } }
 
 /* feedback */
 .star { border: 0; background: none; color: var(--fam-yellow); font-size: 24px; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 6px; }

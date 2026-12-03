@@ -185,12 +185,29 @@ def hosted_walk(p, url: str, shots: Shots) -> None:
     page = ctx.new_page()
     shots.watch(page, "hosted")
     page.set_default_timeout(TIMEOUT)
+    # Vercel serves its statistics scripts under /_vercel/ on the real site; a plain file server has none, so stand
+    # in for them, and record what the page asks for and tries to send
+    asked, sent = [], []
+
+    def vercel(route):
+        (sent if route.request.method == "POST" else asked).append(route.request.url)
+        route.fulfill(status=200, content_type="application/javascript", body="")
+
+    page.route("**/_vercel/**", vercel)
     page.goto(url)
     heading(page, "AutoML Studio, in your browser")
     shots.take(page, "hosted-connect")
+    page.get_by_text("Privacy: what this website records").click()
+    page.get_by_text("No cookies, no account").wait_for()
+    shots.take(page, "hosted-privacy")
     page.get_by_role("button", name="Try the demo").click()
     heading(page, "What do you want to predict?")
     shots.take(page, "hosted-demo-data")
+    for name in ("/_vercel/insights/script.js", "/_vercel/speed-insights/script.js"):
+        if not any(u.endswith(name) for u in asked):
+            shots.errors.append(f"hosted: the page did not ask for {name}")
+    if any("#" in u or "?" in u or "token" in u for u in asked + sent):
+        shots.errors.append(f"hosted: a statistics request carries more than the address: {asked + sent}")
     browser.close()
 
 

@@ -28,6 +28,31 @@ The hosted page is only the interface: models train on the visitor's own compute
 
 The demo code and fixtures are only in the hosted build: `__HOSTED__` is a build-time literal, so the local bundle drops them. CI checks this.
 
+## Privacy
+
+**The installed app (desktop or pip) has no statistics of any kind.** The analytics code is only in the hosted build, and CI checks that the local bundle doesn't contain it.
+
+**The hosted website counts visits and measures its own speed** with [Vercel Web Analytics](https://vercel.com/docs/analytics) and [Speed Insights](https://vercel.com/docs/speed-insights). The page says so itself, under *Privacy: what this website records*. What is recorded:
+
+| Recorded | Not recorded |
+| --- | --- |
+| That the page was opened, with the site's bare address (`https://automl-lab.vercel.app/`) | The pairing link, the token, the path or anything after `#` or `?` |
+| The site that linked here, the country, and the kind of device, browser and operating system | IP addresses, cookies, accounts, fingerprints |
+| How fast the page loaded and reacted (Core Web Vitals), and the connection's rough class (for example `4g`) | Tables, column names, models, results, file names |
+| Two counts with no properties: `demo started` and `studio connected` | What you do in the app |
+
+How it is enforced (`src/analytics.ts`, `src/privacy.ts`):
+
+- `beforeSend` replaces the address of every event with the site's origin, so nothing else can be sent even by mistake.
+- Nothing is loaded or sent when the browser sends *Do Not Track* or *Global Privacy Control*.
+- The scripts come from the site itself (`/_vercel/insights`, `/_vercel/speed-insights`), so the CSP still allows no third-party host.
+- Checked with Vercel's own scripts against a recording server: a visit sends `{"o": "<site>/", "r": "<referrer>"}` plus the script versions, a count adds `"en": "demo started"`, and Speed Insights sends the metric values with `"href": "<site>/"` and `"route": "/"`.
+- Vercel uses no cookies; it counts visitors with a hash of the request that changes every day and is not kept ([Vercel's description](https://vercel.com/docs/analytics/privacy-policy)).
+
+Feedback is stored only when a visitor sends it, and holds what the form shows.
+
+To add a count, extend the union type in `count()` and list it here and on the page. Never pass properties taken from data.
+
 **Deploying (Vercel Hobby, free for non-commercial and academic use):**
 1. In Vercel, choose *Add New → Project*, import `MainTechAI/AutoML`, and set **Root Directory** to `automl_studio/web`. `vercel.json` sets the build command, the output folder and strict security headers: the CSP allows connections only to the site itself and to `127.0.0.1`/`localhost`, no framing, and no referrer.
 2. The official deployment is `https://automl-lab.vercel.app` (Vercel project `auto-ml`; the auto-assigned `auto-ml-six.vercel.app` redirects there). **If the production URL changes,** put the new one in `DEFAULT_HOSTED_ORIGIN` in `automl_studio/server.py`. (`automl-studio.vercel.app` belongs to an unrelated site, so it must never be an allowed origin.) Users can also allow it locally with `AUTOML_STUDIO_ORIGINS=https://your-url python -m automl_studio --hosted https://your-url`.

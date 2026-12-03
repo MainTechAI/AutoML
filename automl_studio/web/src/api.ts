@@ -79,6 +79,20 @@ export async function connectWith(link: string): Promise<string | null> {
   return null;
 }
 
+/** Hosted page with a saved or linked connection: is that studio (still) answering? An error message, or null. */
+export async function checkConnection(): Promise<string | null> {
+  if (!connection) return null;
+  try {
+    const r = await fetch(`${connection.base}/api/health`, { headers: { "x-studio-token": connection.token } });
+    if (r.ok) return null;
+    return r.status === 401
+      ? "That link is from an earlier session of AutoML Studio. Start it again for this page and use the new link."
+      : `AutoML Studio on this computer answered ${r.status}.`;
+  } catch {
+    return "AutoML Studio isn't answering on this computer. Start it (automl-studio --hosted, or the desktop app), or allow the connection if the browser asked.";
+  }
+}
+
 export function startDemo() {
   demo = true;
 }

@@ -14,6 +14,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 from typing import Type
 
 from pydantic import BaseModel, ValidationError
@@ -48,6 +49,25 @@ def strict_schema(model: Type[BaseModel]) -> dict:
 
 
 # ----------------------------------------------------------------------------- providers
+def is_this_computer(url: str | None) -> bool:
+    """True for an address on this machine (localhost or a loopback IP). A model server anywhere else, even on the
+    home or office network, receives what is sent to it, so it is not "local" where privacy is concerned."""
+    import ipaddress
+    host = (urlparse(url or "").hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def on_this_computer(provider) -> bool:
+    """Does this provider keep prompts on this computer? Only Ollama and LM Studio at a loopback address."""
+    base = getattr(provider, "base", None)
+    return isinstance(base, str) and is_this_computer(base)
+
+
 @dataclass
 class ProviderConfig:
     provider: str

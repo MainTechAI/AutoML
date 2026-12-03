@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, disconnect, HOSTED, memory, mode } from "./api";
+import { api, checkConnection, disconnect, HOSTED, memory, mode } from "./api";
 import Backdrop from "./components/Backdrop";
 import { aiReady, LOWER_IS_BETTER } from "./components/ui";
 import type { DatasetMeta, Fix, Plan, Profile, Settings, Task, TrialEvent } from "./types";
@@ -45,12 +45,43 @@ const STEPS: { id: View; label: string }[] = [
 /** The hosted build first asks for a connection to the studio on this computer (or the demo). */
 export default function App() {
   const [ready, setReady] = useState(mode() !== "none");
+  // The hosted page may open with a connection from the link or from this tab's earlier visit. The studio behind it
+  // may be gone (closed, or restarted with a new key), so ask it before showing an app that cannot load anything.
+  const [checking, setChecking] = useState(__HOSTED__ && mode() === "hosted");
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!checking) return;
+    let live = true;
+    void checkConnection().then((err) => {
+      if (!live) return;
+      if (err) {
+        disconnect();
+        history.replaceState(null, "", location.pathname);
+        setProblem(err);
+        setReady(false);
+      } else if (__HOSTED__) void import("./analytics").then((a) => a.count("studio connected"));
+      setChecking(false);
+    });
+    return () => { live = false; };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (checking) {
+    return (
+      <>
+        <Backdrop trials={[]} better="higher" />
+        <main className="stage glass connect-stage" id="main" aria-busy="true">
+          <p className="muted">Connecting to AutoML Studio on this computer…</p>
+        </main>
+      </>
+    );
+  }
   if (!ready) {
     return (
       <>
         <Backdrop trials={[]} better="higher" />
         <main className="stage glass connect-stage" id="main">
-          <ConnectView connected={async () => {
+          <ConnectView problem={problem} connected={async () => {
+            setProblem(null);
+            if (__HOSTED__) void import("./analytics").then((a) => a.count(mode() === "demo" ? "demo started" : "studio connected"));
             if (__HOSTED__ && mode() === "demo") {
               const { DEMO_START } = await import("./demo");
               history.replaceState(null, "", `#view=data&ds=${DEMO_START.ds}&target=${encodeURIComponent(DEMO_START.target)}`);
@@ -103,8 +134,8 @@ function Studio({ leave }: { leave: () => void }) {
 
   const done: Record<View, boolean> = {
     data: !!(flow.dataset && flow.target),
-    check: !!flow.profile,
-    plan: flow.arms.length > 0,
+    check: !!(flow.profile || flow.runId),  // a run opened from a link has passed both
+    plan: flow.arms.length > 0 || !!flow.runId,
     run: !!flow.runId,
     results: false,
     guide: false,

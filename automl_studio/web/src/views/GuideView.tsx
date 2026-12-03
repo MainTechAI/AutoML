@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Swatch } from "../components/families";
 import Markdown from "../components/Markdown";
 import { memory } from "../api";
-import { ErrorNote, Head } from "../components/ui";
+import { ErrorNote, Head, safeUrl } from "../components/ui";
 import type { Task } from "../types";
 
 // The model guide: every family the search can use, what it is, its strengths and weaknesses and when to use
@@ -80,7 +80,7 @@ function Card({ f, open, toggle, task }: { f: Family; open: boolean; toggle: () 
           <div>
             <h4>Read more</h4>
             <ul className="small refs">
-              {f.refs.map((r) => <li key={r.title}>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a> : r.title}</li>)}
+              {f.refs.map((r) => <li key={r.title}>{safeUrl(r.url) ? <a href={safeUrl(r.url)} target="_blank" rel="noreferrer">{r.title}</a> : r.title}</li>)}
             </ul>
           </div>
         </div>
@@ -162,7 +162,7 @@ function ModelGuide({ task: current }: { task: Task | null }) {
         </div>
         <label className="toggle small"><input type="checkbox" checked={defaultsOnly} onChange={(e) => setDefaultsOnly(e.target.checked)} />
           <span>Only the default families</span></label>
-        <input className="input" type="search" placeholder="Search: e.g. small data, outliers, interpretable" value={q}
+        <input className="input" type="search" placeholder="Search, e.g. outliers or small data" value={q}
           onChange={(e) => setQ(e.target.value)} aria-label="Search the guide" style={{ maxWidth: 340 }} />
         {shown.length > 0 && (
           <button className="btn quiet" onClick={() => setOpen(open.size ? new Set() : new Set(shown.map((f) => f.id)))}>

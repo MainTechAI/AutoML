@@ -45,7 +45,7 @@ function Baselines({ a, m }: { a: ArmResult; m: string }) {
     <section className="panel stack" aria-label="Compared with simple baselines">
       <h2>Better than guessing?</h2>
       <div className={`notice ${v.tone === "warn" ? "" : "info"} small`}><span>{v.text}</span></div>
-      <div className="tablewrap"><table className="data">
+      <div className="tablewrap whole"><table className="data">
         <thead><tr><th scope="col">Compared with</th><th scope="col" className="n">Test {METRIC_NAMES[m] ?? m}</th>
           <th scope="col" className="n">The model is better by</th><th scope="col">95% interval</th></tr></thead>
         <tbody>
