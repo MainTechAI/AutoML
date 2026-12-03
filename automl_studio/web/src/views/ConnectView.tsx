@@ -80,8 +80,7 @@ export default function ConnectView({ connected, problem = null }: { connected: 
             <li>that the page was opened, with the site's bare address only (never the link that connects it to your
               computer, and never where you are in the app);</li>
             <li>the site that linked here, the country, and the kind of device, browser and operating system;</li>
-            <li>how fast the page loaded and reacted, and the rough class of your connection (for example “4g”);</li>
-            <li>two counts with no details: “demo started” and “studio connected”.</li>
+            <li>how fast the page loaded and reacted, and the rough class of your connection (for example “4g”).</li>
           </ul>
           <p><strong>No cookies, no account, no advertising, nothing sold or shared.</strong> Vercel counts visitors with a
             hash of the request that changes every day and is not kept, and does not store IP addresses
