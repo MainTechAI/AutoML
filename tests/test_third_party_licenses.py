@@ -15,7 +15,7 @@ SERVER_ONLY = {"@vercel/blob"}
 def _file(name: str) -> Path:
     if name.startswith("@fontsource"):
         return LICENSES / f"font-{name.split('/')[-1]}.txt"
-    return LICENSES / f"{name}.txt"
+    return LICENSES / f"{name.lstrip('@').replace('/', '-')}.txt"  # @vercel/analytics -> vercel-analytics.txt
 
 
 def test_every_bundled_dependency_has_its_license_file():
@@ -27,7 +27,7 @@ def test_every_bundled_dependency_has_its_license_file():
     for n in names:
         assert _file(n).name in table
         text = _file(n).read_text(encoding="utf-8")
-        assert re.search(r"MIT License|SIL Open Font License", text)
+        assert re.search(r"MIT License|SIL Open Font License|Apache License", text)
 
 
 def test_the_package_ships_them():
