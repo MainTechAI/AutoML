@@ -14,7 +14,7 @@ import re
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import pandas as pd
 
@@ -279,8 +279,9 @@ class SqlConnector(Connector):
         except Exception as e:  # noqa: BLE001
             raise ConnectorError("That is not a valid connection URL.") from e
         if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
-            # open SQLite files read-only
-            url = url.set(database=f"file:{url.database}?mode=ro", query={"uri": "true"})
+            # Open SQLite files read-only. The path is quoted: in a file: URI a "?" starts the options, so a file
+            # name with "?mode=rwc&" in it would otherwise replace the read-only mode with its own.
+            url = url.set(database=f"file:{quote(url.database, safe='/:' + chr(92))}?mode=ro", query={"uri": "true"})
         try:
             return create_engine(url, pool_pre_ping=True)
         except Exception as e:  # noqa: BLE001
