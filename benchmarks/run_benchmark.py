@@ -288,32 +288,39 @@ def run_autosklearn(Xtr, ytr, budget, metric, n_jobs, seed, work):
 
 
 def _foundation(kind):
-    """TabPFN v2 / TabICL: in-context learners, no search. Budget does not apply (fit is inference)."""
+    """TabPFN v2 / TabICL: in-context learners, no search. Budget does not apply (fit is inference).
+
+    FM_DEVICE=cpu (default), cuda, or auto (cuda when available) chooses where they run."""
     def run(Xtr, ytr, budget, metric, n_jobs, seed, work):
         from sklearn.preprocessing import LabelEncoder
         enc, cat_idx = numeric_encoder(Xtr)
         le = LabelEncoder().fit(ytr)
+        device = os.environ.get("FM_DEVICE", "cpu")
+        if device == "auto":
+            import torch
+            device = "cuda" if torch.cuda.is_available() else "cpu"
         if kind == "tabpfn":
-            os.environ.setdefault("TABPFN_ALLOW_CPU_LARGE_DATASET", "1")  # CPU-only benchmark; slower, not worse
+            if device == "cpu":
+                os.environ.setdefault("TABPFN_ALLOW_CPU_LARGE_DATASET", "1")  # slower on CPU, not worse
             from tabpfn import TabPFNClassifier
             if Xtr.shape[1] > 500 or len(le.classes_) > 10:
                 raise Unsupported(f"TabPFN v2 supports <= 500 features and <= 10 classes "
                                   f"(task: {Xtr.shape[1]}, {len(le.classes_)})")
             try:
                 from tabpfn.constants import ModelVersion
-                clf = TabPFNClassifier.create_default_for_version(ModelVersion.V2, device="cpu", n_jobs=n_jobs,
+                clf = TabPFNClassifier.create_default_for_version(ModelVersion.V2, device=device, n_jobs=n_jobs,
                                                                   random_state=seed,
                                                                   categorical_features_indices=cat_idx)
             except (ImportError, AttributeError):
-                clf = TabPFNClassifier(device="cpu", n_jobs=n_jobs, random_state=seed,
+                clf = TabPFNClassifier(device=device, n_jobs=n_jobs, random_state=seed,
                                        categorical_features_indices=cat_idx)
             limit = 10_000  # TabPFN v2 is trained for up to 10k samples: subsample larger training sets
         else:
             from tabicl import TabICLClassifier
-            clf = TabICLClassifier(device="cpu", n_jobs=n_jobs, random_state=seed)
+            clf = TabICLClassifier(device=device, n_jobs=n_jobs, random_state=seed)
             limit = 100_000
         X, y = enc(Xtr), le.transform(ytr)
-        info = {}
+        info = {"device": device}
         if len(y) > limit:
             from sklearn.model_selection import train_test_split
             X, _, y, _ = train_test_split(X, y, train_size=limit, stratify=y, random_state=seed)

@@ -300,7 +300,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 **How to read it:**
 - **AutoGluon is clearly ahead,** with larger and slower models: at 5 minutes, 364 MB and 0.5 s per row, against 173 MB and 0.35 s for automl_v2.
 - **automl_v2 is second, and significantly better than every other system,** including the other open-source AutoML frameworks.
-- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. GPU runs are next ([#80](https://github.com/MainTechAI/AutoML/issues/80)).
+- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. **On a GPU it finishes every run in seconds and ranks first of the 14 systems** (mean rank 2.87, against 3.03 for AutoGluon and 4.57 for automl_v2; best score on 30 tasks). It used a GPU and the others did not, so this shows the headroom, not a like-for-like result: see [the GPU run](benchmarks/RESULTS.md#foundation-models-on-a-gpu-gh200-55-tasks).
 - **What automl_v2 adds is what the app is built around:** limits on the deployed model, leak checks and honest evaluation.
 
 ## Architecture
@@ -340,7 +340,7 @@ flowchart LR
 | More HPO samplers through Optuna/OptunaHub, and a benchmark of HPO algorithms (TPE, CMA-ES, GP-BO, SMAC, HEBO, BOHB/DEHB) | 🗺️ planned | [#78](https://github.com/MainTechAI/AutoML/issues/78), [#104](https://github.com/MainTechAI/AutoML/issues/104) |
 | AutoGluon as an optional engine in Studio | 🗺️ planned | [#103](https://github.com/MainTechAI/AutoML/issues/103) |
 | Meta-learning: literature review and a state-of-the-art approach | 🚧 in progress | |
-| Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems done; GPU runs next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
+| Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems and the GPU runs done; 1-hour budgets and regression next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
 | Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
 | pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | ✅ on [PyPI](https://pypi.org/project/automl-studio/); conda-forge in review | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
 | Neural networks in PyTorch (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) on CPU or GPU | ✅ opt-in, not yet benchmarked | |
