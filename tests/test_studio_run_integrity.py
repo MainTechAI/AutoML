@@ -291,8 +291,11 @@ def test_experiment_scores_a_split_whose_training_part_misses_a_class(monkeypatc
     spec = _spec(df, "y", arms=[dict(PLAN, metric="accuracy"), dict(PLAN, metric="accuracy", title="q")],
                  protocol=dict(scheme="repeated_cv", repeats=1, folds=3))
     _, result = _execute(spec)
+    # The experiment runs on the 48 rows a single run trains on (12 are its test rows; the single "b" is never
+    # one of them), in three splits of 16.
+    assert result["n_rows"] == 48
     for arm in result["arms"]:  # all right except the one "b" no model could know (2.4.0: every "c" wrong there)
-        assert arm["failures"] == 0 and sorted(arm["scores"]) == [19 / 20, 1.0, 1.0]
+        assert arm["failures"] == 0 and sorted(arm["scores"]) == [15 / 16, 1.0, 1.0]
 
 
 def test_run_scores_a_class_that_is_only_in_the_test_rows(monkeypatch):

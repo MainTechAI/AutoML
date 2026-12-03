@@ -8,6 +8,10 @@ The hosted interface (the same UI served from Vercel, see automl_studio/web/READ
 only origins in HOSTED_ORIGINS get CORS headers, and it still needs the token, which reaches it only through the
 URL fragment of the link this server opens (`python -m automl_studio --hosted`). Requests from any other web origin
 are refused.
+
+Every response also tells the browser what the page may do (PAGE_HEADERS): scripts, styles and fonts only from this
+server, connections only to it, and no other site may show the page in a frame (a framed studio could be clicked
+blind). See SECURITY.md for the whole threat model.
 """
 from __future__ import annotations
 
@@ -30,7 +34,18 @@ from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
 TOKEN = secrets.token_urlsafe(24)
-ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+# Host names this server answers to. A browser tricked into calling it under another name (DNS rebinding) is refused.
+# The tests' HTTP client calls itself "testserver": tests/conftest.py adds that name, a running studio never has it
+# (on a network that resolves single-label names, another machine could otherwise pose as that host).
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"} | {h for h in [os.environ.get("AUTOML_STUDIO_TEST_HOST")] if h}
+PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                               "font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
+                               "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 # The official hosted interface; more (e.g. a fork's deployment) via AUTOML_STUDIO_ORIGINS="https://a,https://b".
 DEFAULT_HOSTED_ORIGIN = "https://automl-lab.vercel.app"
 HOSTED_ORIGINS = {DEFAULT_HOSTED_ORIGIN} | {o.strip().rstrip("/") for o in
@@ -67,7 +82,7 @@ def _cors_headers(origin: str) -> dict:
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
     if host not in ALLOWED_HOSTS:
         return PlainTextResponse("forbidden host", status_code=403)
     api = request.url.path.startswith("/api/")
@@ -90,6 +105,8 @@ async def guard(request: Request, call_next):
         response = await call_next(request)
     if hosted:
         response.headers.update(_cors_headers(origin))
+    for name, value in PAGE_HEADERS.items():
+        response.headers.setdefault(name, value)
     return response
 
 
@@ -699,10 +716,12 @@ def create_run(body: RunIn):
         # The other targets are never inputs, and no fix may make inputs out of one (a date split into parts
         # would survive a later drop of the column): they go first, and fixes of those columns are left out.
         # profiling.apply_fixes drops ``other_targets`` before any fix as well, whatever the order here.
+        # A drop that a check proposed after looking at this target is marked (profiling.tag_fixes): the run
+        # repeats that check on the rows it trains on instead of taking the decision from here.
         others = [o for o in targets if o != t]
         specs.append(dict(base, target=t, task=t_task, arms=t_arms, other_targets=others,
                           fixes=[dict(action="drop_column", column=o) for o in others]
-                          + [fx for fx in body.fixes if fx.get("column") not in others]))
+                          + profiling.tag_fixes([fx for fx in body.fixes if fx.get("column") not in others], t_prof)))
     ids = runner.start_group(specs)
     if also:
         notes.append(f"{len(targets)} targets, one model each, trained one after another. "
@@ -784,7 +803,11 @@ def restart_run(run_id: str):
     keep = ("dataset_id", "dataset_name", "target", "task", "arms", "fixes", "other_targets", "test_size", "seed",
             "protocol", "n_jobs")
     specs = [storage.read_json(runner.run_dir(r) / "spec.json") for r in spec.get("group", [run_id])]  # a group: all of it
-    ids = runner.start_group([{k: s[k] for k in keep if k in s} for s in specs])
+    specs = [{k: s[k] for k in keep if k in s} for s in specs]
+    for s in specs:  # runs saved before the marks existed get them now (profiling.tag_fixes)
+        if (storage.home() / "datasets" / storage.safe_id(s["dataset_id"]) / "data.parquet").exists():
+            s["fixes"] = profiling.tag_fixes(s.get("fixes") or [], _profile(s["dataset_id"], s["target"], s.get("task")))
+    ids = runner.start_group(specs)
     return dict(id=ids[0], group=ids)
 
 
@@ -897,4 +920,6 @@ def spa(path: str):
     if not index.exists():
         return HTMLResponse("<p>The web UI is not built. Run <code>npm run build</code> in automl_studio/web.</p>")
     html = index.read_text(encoding="utf-8")
-    return HTMLResponse(html.replace("</head>", f'<meta name="studio-token" content="{TOKEN}"></head>', 1))
+    # no-store: the page carries this process's token, and a copy from an earlier start would hold a dead one
+    return HTMLResponse(html.replace("</head>", f'<meta name="studio-token" content="{TOKEN}"></head>', 1),
+                        headers={"Cache-Control": "no-store"})

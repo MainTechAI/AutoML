@@ -36,7 +36,8 @@ has a recorded demo for visitors without an install. See [web/README.md](web/REA
 - Every plan is searched and tested on R × K stratified splits (default 3 × 5), all with the same metric.
 - Plans are compared with the first by the corrected resampled t-test (Nadeau & Bengio, 2003), Holm-corrected. CV splits share training rows, so the plain paired t-test is overconfident; the correction widens the interval by the test/train size ratio.
 - The result shows each plan's mean with a 95% interval, every split's score, and a plain-language verdict.
-- One click trains the winner on all the data.
+- A column the leakage checks propose to drop is checked again on each split's training rows and dropped for that split only if it gives the target away there. The test rows of a split never decide which columns its models get.
+- The 20% of rows a single run tests on take no part in an experiment. One click trains the winner in a single run, and its test rows had no say in which plan won.
 - In Research, "Set up this experiment" carries the protocol's metric and design into the Plan step.
 
 ## Data connectors

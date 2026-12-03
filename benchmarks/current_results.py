@@ -5,7 +5,9 @@ variant runs (results/amlb_roihu_v2_variants.tgz) used the same tasks, folds, se
 what the default does today: stacking with library defaults at 300 s (variant v2s) and stacking with the learned
 anytime portfolio at 1800 s (variant v2pf2), then aggregates as usual.
 
-    python benchmarks/current_results.py OUT_DIR      # writes OUT_DIR/results and OUT_DIR/summary.csv
+    python benchmarks/current_results.py OUT_DIR           # writes OUT_DIR/results and OUT_DIR/summary.csv
+    python benchmarks/current_results.py OUT_DIR --gh200   # also OUT_DIR/results_gh200 and summary_gh200.csv:
+                                                           # the 300 s table with the foundation models on a GPU
 """
 import json
 import shutil
@@ -15,9 +17,12 @@ import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).parent
-out = Path(sys.argv[1] if len(sys.argv) > 1 else "current_results")
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+out = Path(args[0] if args else "current_results")
 tmp = out / "_extract"
-shutil.rmtree(out, ignore_errors=True)
+# only what this script writes is replaced: OUT_DIR may hold other files
+for d in ("results", "results_gh200", "_extract"):
+    shutil.rmtree(out / d, ignore_errors=True)
 for name, sub in (("amlb_roihu_2026-11.tgz", "main"), ("amlb_roihu_v2_variants.tgz", "var")):
     with tarfile.open(HERE / "results" / name) as t:
         t.extractall(tmp / sub, filter="data")
@@ -30,6 +35,19 @@ for b, variant in (("b300", "results_v2s"), ("b1800", "results_v2pf2")):
         r = json.loads(f.read_text())
         r["system"] = "automl_v2"
         (out / "results" / b / "automl_v2" / f.name).write_text(json.dumps(r))
-shutil.rmtree(tmp)
 subprocess.run([sys.executable, str(HERE / "aggregate.py"), str(out / "results"), "--csv", str(out / "summary.csv")],
                check=True)
+if "--gh200" in sys.argv:
+    # the same 300 s table with TabICL and TabPFN v2 run on a GH200 GPU instead of CPU (pilot: fold 0 of five
+    # tasks; full run: every other task fold)
+    gpu = out / "results_gh200" / "b300"
+    shutil.copytree(out / "results" / "b300", gpu, ignore=shutil.ignore_patterns("tabicl", "tabpfn"))
+    for name, sub in (("amlb_roihu_gh200_pilot.tgz", "results_pilot"), ("amlb_roihu_gh200_full.tgz", "results_full")):
+        with tarfile.open(HERE / "results" / name) as t:
+            t.extractall(tmp / "gpu", filter="data")
+        for f in (tmp / "gpu" / sub / "b300").glob("*/*.json"):
+            (gpu / f.parent.name).mkdir(exist_ok=True)
+            shutil.copy(f, gpu / f.parent.name / f.name)
+    subprocess.run([sys.executable, str(HERE / "aggregate.py"), str(gpu.parent), "--csv", str(out / "summary_gh200.csv")],
+                   check=True)
+shutil.rmtree(tmp)

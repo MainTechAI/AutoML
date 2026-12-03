@@ -1,0 +1,40 @@
+name: codeql
+
+# GitHub's code scanning for the Python and the TypeScript code: injection, path handling, unsafe deserialisation,
+# and the workflows themselves. Findings appear under Security > Code scanning, not in the logs.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "30 4 * * 2"  # weekly: new queries find old code
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # upload the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - automl_studio/static
+              - auto_ml
+              - meta_learning
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

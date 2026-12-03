@@ -32,7 +32,7 @@
 ## Key results
 
 - **Second of 14 systems** on 55 AutoML Benchmark tasks at a 5-minute budget, behind AutoGluon, and **significantly better than every other system tested** (FLAML, LightAutoML, H2O, auto-sklearn, mljar, TPOT, and TabPFN and TabICL on CPU), Holm-corrected. Second of three at 30 minutes, significantly ahead of FLAML. [Details](#how-it-compares).
-- **Each improvement was measured before it became the default:** stacking, a zero-shot portfolio learned on 100 OpenML datasets kept apart from the benchmark, parallel trials and time-aware search were each benchmarked against the previous version on the same tasks, folds and seeds. A meta-learning warm start that showed no benefit was kept experimental.
+- **Each improvement was measured before it became the default:** stacking, a zero-shot portfolio learned on 100 OpenML datasets outside the benchmark suite (seven turned out to be related to five of its tasks; [the result holds without those tasks](benchmarks/RESULTS.md#automl_v2-improvements-stacking-parallel-trials-learned-portfolio)), parallel trials and time-aware search were each benchmarked against the previous version on the same tasks, folds and seeds. A meta-learning warm start that showed no benefit was kept experimental.
 - **A no-code app built around trustworthy evaluation:** leakage checks before training, a held-out test with confidence intervals, repeated cross-validation experiments with the corrected resampled t-test, and limits on model size and prediction time.
 - **Runs on a laptop or a supercomputer:** a desktop app for Windows, macOS and Linux, and Slurm scripts used on CSC Roihu (384-core nodes).
 
@@ -177,7 +177,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 - **Leak-free pipelines:** encoding, imputation, scaling and resampling are fitted inside each cross-validation fold.
 - **Stratified, shuffled k-fold** with out-of-fold predictions (for regression, stratified on quantile bins of the target, so every fold sees the whole range). The returned model is the bag of fold models that was validated.
 - **Text and high-cardinality columns:** text features (TF-IDF + SVD, or local sentence embeddings) and frequency + target encoding, all inside the folds; trusted feature steps such as reviewed AI categories travel inside the saved model.
-- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets kept apart from the benchmark; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
+- **Zero-shot portfolio, then Optuna TPE** over conditional search spaces. From a 15-minute budget up, the portfolio is 25 configurations learned on 100 OpenML datasets outside the benchmark suite; below that, each family's library defaults. Warm-start configurations are accepted (`warm_start=`).
 - **Parallel trials** when single trials are cheap (TPE with a constant liar), one trial with all cores on big data.
 - **Level-2 stacking:** logistic regression on the best models' logits and LightGBM on the columns plus logits (regression: ridge on the best models' predictions, and LightGBM on the columns plus predictions), cross-fitted on the same folds and offered to ensemble selection as ordinary candidates.
 - **Real constraints:** model size and single-row latency are feasibility constraints, checked again on the object that is saved.
@@ -206,7 +206,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 ### 6. Compare plans, or run a real experiment
 
 - **Quick comparison:** up to 4 plans trained on the same rows and scored on the same test rows. Paired bootstrap, Holm correction, and a plain verdict ("within what chance alone produces").
-- **Experiment mode:** every plan is searched and tested on *R × K* repeated stratified cross-validation splits. Plans are compared with the **corrected resampled t-test** (Nadeau & Bengio 2003), because CV splits share training rows and the plain t-test is overconfident. A plan that fails on a split is shown, not hidden. One click trains the winner on all the data.
+- **Experiment mode:** every plan is searched and tested on *R × K* repeated stratified cross-validation splits. Plans are compared with the **corrected resampled t-test** (Nadeau & Bengio 2003), because CV splits share training rows and the plain t-test is overconfident. A plan that fails on a split is shown, not hidden. Nothing that looks at the target is decided outside a split: a column the leakage checks propose to drop is checked again on each split's training rows. One click then trains the winner in a single run, tested on rows that took no part in the experiment.
 
 ### 7. Optional AI assistant
 
@@ -235,7 +235,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 
 ### 8. Built to be safe and fast to use
 
-- **Local by default:** the server listens on 127.0.0.1 only, rejects foreign Host headers (DNS rebinding), and every API call needs a per-session token.
+- **Local by default:** the server listens on 127.0.0.1 only, rejects foreign Host headers (DNS rebinding), and every API call needs a per-session token. The page may load scripts only from the app itself and cannot be framed by another site. The threat model is in [SECURITY.md](SECURITY.md).
 - **Responsive:** runs execute in their own process with live progress over server-sent events, so the UI never freezes. A search can be paused (it is frozen, and its time budget waits) and resumed, and a stopped search can be started again.
 - **Liquid Glass design:** translucent, blurred panels over a loss landscape where each trial lands as a point of light.
 - **Accessible:** light and dark themes, a solid-panel mode (`prefers-reduced-transparency`), reduced motion respected, and keyboard focus visible. Works on phones.
@@ -301,7 +301,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 **How to read it:**
 - **AutoGluon is clearly ahead,** with larger and slower models: at 5 minutes, 364 MB and 0.5 s per row, against 173 MB and 0.35 s for automl_v2.
 - **automl_v2 is second, and significantly better than every other system,** including the other open-source AutoML frameworks.
-- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. GPU runs are next ([#80](https://github.com/MainTechAI/AutoML/issues/80)).
+- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. **On a GPU it finishes every run in seconds and ranks first of the 14 systems** (mean rank 2.87, against 3.03 for AutoGluon and 4.57 for automl_v2; best score on 30 tasks). It used a GPU and the others did not, so this shows the headroom, not a like-for-like result: see [the GPU run](benchmarks/RESULTS.md#foundation-models-on-a-gpu-gh200-55-tasks).
 - **What automl_v2 adds is what the app is built around:** limits on the deployed model, leak checks and honest evaluation.
 
 ## Architecture
@@ -341,7 +341,7 @@ flowchart LR
 | More HPO samplers through Optuna/OptunaHub, and a benchmark of HPO algorithms (TPE, CMA-ES, GP-BO, SMAC, HEBO, BOHB/DEHB) | 🗺️ planned | [#78](https://github.com/MainTechAI/AutoML/issues/78), [#104](https://github.com/MainTechAI/AutoML/issues/104) |
 | AutoGluon as an optional engine in Studio | 🗺️ planned | [#103](https://github.com/MainTechAI/AutoML/issues/103) |
 | Meta-learning: literature review and a state-of-the-art approach | 🚧 in progress | |
-| Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems done; GPU runs next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
+| Benchmark: foundation models on GPU (TabPFN, TabICL), 1-hour budgets, regression tasks | 🚧 14 systems and the GPU runs done; 1-hour budgets and regression next | [#80](https://github.com/MainTechAI/AutoML/issues/80) |
 | Portfolio learned across datasets (replacing meta-learning) | ✅ shipped, used from 15-minute budgets | [benchmarks/RESULTS.md](benchmarks/RESULTS.md) |
 | pip packaging: `pyproject.toml`, optional extras, `automl-studio` command | ✅ on [PyPI](https://pypi.org/project/automl-studio/); conda-forge in review | [#94](https://github.com/MainTechAI/AutoML/issues/94) |
 | Neural networks in PyTorch (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) on CPU or GPU | ✅ opt-in, not yet benchmarked | |

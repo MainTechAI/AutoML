@@ -1,6 +1,6 @@
 # Benchmark results (CSC Roihu, November 2026)
 
-The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [five-task GH200 pilot](#gh200-foundation-model-pilot), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
+The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks) (all 55 tasks, and the earlier [five-task pilot](#gh200-foundation-model-pilot)), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
 
 Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv`. Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
 
@@ -39,7 +39,7 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 **How to read it**
 - **AutoGluon** is clearly best at 5 minutes: it beats automl_v2 on 40 of 55 tasks.
 - **automl_v2** is a clear second, and **significantly better than every other system**: FLAML, LightAutoML, H2O, auto-sklearn, mljar, CatBoost, the foundation models, the plain library defaults, TPOT and the original `auto_ml`. Stacking moved it from 4.52 (the first run, before stacking) to 4.08 and made the FLAML, LightAutoML, auto-sklearn and mljar differences significant.
-- **Foundation models:** TabPFN and TabICL failed mostly by timing out. They are in-context models, and CPU inference on test folds of up to 11k rows didn't finish within 20 minutes. TabPFN also can't run on 27 runs (>500 features or >10 classes). Where they finish, they are very strong: **TabICL has the single best score on 18 of the 55 tasks**, more than any other system, despite failing 81 of its 165 runs. They need GPU runs (Roihu GH200 nodes) before they can be ranked fairly, and they are natural ensemble members for small data.
+- **Foundation models:** TabPFN and TabICL failed mostly by timing out. They are in-context models, and CPU inference on test folds of up to 11k rows didn't finish within 20 minutes. TabPFN also can't run on 27 runs (>500 features or >10 classes). Where they finish, they are very strong: **TabICL has the single best score on 18 of the 55 tasks**, more than any other system, despite failing 81 of its 165 runs. On a GPU they finish every run they support, and TabICL then ranks first: see [Foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks).
 - **The original `auto_ml`:** it overran the time limit on 42 of 165 runs. Its `duration` is only checked between trials, so the median fit took 1.9 × the budget. Even where it finished, it ranks last.
 - **automl_v2 cost:** stacking doubles the single-row latency (350 ms median), and 14.5% of runs exceed the budget by more than 10%, mostly from measuring the final ensemble on large data. Its 5-fold bags make models large next to FLAML's single refitted model. Refit and distillation are tracked in #79.
 
@@ -54,6 +54,42 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 With 30 minutes, automl_v2 (now with the learned portfolio) is significantly better than FLAML and significantly worse than AutoGluon, which has the best score on 39 of the 55 tasks.
 
 The automl_v2 rows are the current default (`portfolio="auto"`, stacking on): the variant runs with stacking and library defaults at 300 s, and with the learned anytime portfolio at 1800 s. All other systems are unchanged from the main run, on the same tasks, folds, seeds and resources. `python benchmarks/current_results.py OUT_DIR` rebuilds these tables from the two archives (`results/summary_current.csv`). The first run's automl_v2 is the "old v2" row in the improvements section below.
+
+## Foundation models on a GPU (GH200), 55 tasks
+
+On December 3, 2026, TabICL and TabPFN v2 were run on all 55 tasks and 3 folds on one NVIDIA GH200 GPU, with the same code, folds and seeds as the CPU campaign (`FM_DEVICE=cuda`). The table is the 300 s comparison above with these GPU runs in place of the CPU runs of the two models. The other 12 systems are unchanged, on 8 CPU cores.
+
+| Rank | System | Mean rank (95% CI) | Best of all systems on (tasks) | Failures / 165 | Tasks won by it / by automl_v2 | Holm p | Fit + predict, median | One row, median |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **TabICL (GH200)** | **2.87** (2.15–3.65) | **30** | 0 | 44 / 11 | **4×10⁻⁴** | 8 s | 0.8 s |
+| 2 | AutoGluon 1.6.3 best_quality | 3.03 (2.61–3.44) | 8 | 0 | 40 / 15 | **3×10⁻⁴** | 300 s budget | 0.5 s |
+| 3 | automl_v2 | 4.57 (4.00–5.17) | 2 | 0 | *reference* |  | 300 s budget | 0.35 s |
+| 9 | TabPFN v2 (GH200) | 7.20 (5.93–8.43) | 6 | 27 | 23 / 32 | **0.02** | 9 s | 0.9 s |
+
+Ranks 4 to 8 and 10 to 14 keep their order (FLAML 6.53 … auto_ml 12.35); every row is in [`results/summary_gh200.csv`](results/summary_gh200.csv), and every run in [`results/summary_gh200_runs.csv`](results/summary_gh200_runs.csv).
+
+**What this shows**
+
+- **On a GPU, TabICL is the best single system here.** It finished all 165 runs (81 failed on CPU) and has the best score of all 14 systems on 30 of 55 tasks. Against AutoGluon it is better on 37 tasks and worse on 18 (Wilcoxon p = 0.02); against automl_v2, 44 to 11.
+- **It does this in seconds.** Fit and prediction together took 8 s at the median, 35 s at the 90th percentile and 125 s at most, against a 300 s search for the AutoML systems.
+- **The lead is largest on small tables.** Up to 10,000 training rows (37 tasks) TabICL beats automl_v2 on 32 and AutoGluon on 28. Above that (18 tasks, up to 91,589 rows) it is 12 to 6 and 10 to 8.
+- **TabPFN v2 is limited by its design, not by speed.** It cannot run the 9 tasks with more than 500 features or 10 classes (27 runs, scored as the class-prior predictor). On the tasks it supports it is close to TabICL, and it is the best system on 6.
+- **A foundation model beats every other system on 36 of 55 tasks.** That is the case for adding one to automl_v2's ensemble (item 5 under *Where automl_v2 should improve*).
+- **The GPU changes the speed, not the answers.** On the 142 runs that finished on both devices, CPU and GPU scores differ by 0.0003 at the median and 0.006 at most.
+
+**Limits of this comparison**
+
+- **Different hardware.** The two models used a GH200 GPU and 8 CPU cores, with far more memory than the 16 GB of the CPU runs. The other systems had no GPU. This shows what the models can do, not what they do on the same machine.
+- **Sharing the GPU cost four runs.** Two runs at a time shared the GPU. Four TabICL runs failed that way (two with CUDA out of memory, two killed for host memory while Fashion-MNIST used 58 GB) and were rerun alone, where all four finished. Their first records are in the archive under `failed_while_sharing/`.
+- **Subsampling.** TabPFN v2 uses at most 10,000 training rows. TabICL's 100,000-row cap was never reached.
+- **Prediction is slow for one row** (0.8 s on the GPU, 17.6 s on CPU), because the model reads the training table at prediction time.
+- **Pretraining data.** TabICL is pretrained on synthetic tables. TabPFN v2's checkpoint is the one pinned in the pilot archive.
+
+**Reproducing it**
+
+- `python benchmarks/current_results.py OUT_DIR --gh200` rebuilds the table from the archives.
+- [`results/amlb_roihu_gh200_full.tgz`](results/amlb_roihu_gh200_full.tgz) has the 320 result JSONs, logs, job lists, the job script (`slurm/fm_gpu.sbatch`), GPU memory traces, Slurm accounting and `SHA256SUMS`. The other 10 runs (fold 0 of five tasks) are the pilot below, and its archive documents the environment and the pretrained checkpoints.
+- Cost: 2 h 38 min of one GH200 (about 530 GPU BU).
 
 ## GH200 foundation-model pilot
 
@@ -81,7 +117,7 @@ The 6-dataset pilot in the review (and in #70) reported automl_v2 slightly ahead
 2. **A portfolio learned across datasets** instead of library defaults (AutoGluon's "zeroshot" configs, TabRepo).
 3. **Hard per-trial deadlines and out-of-bag forests** (#79).
 4. **Refit-on-full-data or distillation** for deployment size and latency.
-5. **GPU foundation models as ensemble members** for small data.
+5. **Foundation models as ensemble members** for small data. The [GPU run](#foundation-models-on-a-gpu-gh200-55-tasks) shows the headroom: one of them beats every other system on 36 of 55 tasks.
 
 ## automl_v2 improvements: stacking, parallel trials, learned portfolio
 
@@ -116,8 +152,23 @@ AutoGluon ranks 2.86 at 300 s and 2.44 at 1800 s in the same comparison.
   - The switch point between those two measured budgets is a judgement, not a measured optimum.
 
 **Learned portfolio:** 25 configurations, selected from 161 candidates evaluated by 3-fold CV on 100 OpenML
-datasets that are disjoint from this suite ([`benchmarks/portfolio`](portfolio/README.md)). Leave-one-dataset-out
+datasets, none of them a dataset of this suite ([`benchmarks/portfolio`](portfolio/README.md)). Leave-one-dataset-out
 on those training datasets: 69 wins, 14 losses against library defaults.
+
+**Training datasets related to the suite.** Seven of the 100 are the same data as five tasks of this suite under
+another name: three other feature sets of the mfeat-factors digits, KDDCup09_churn (the customers and columns of
+KDDCup09_appetency with another label), credit-approval (Australian before recoding), splice (dna before binary
+coding) and a synthetic copy of cmc. The suite was excluded by dataset id and name, which does not catch these.
+No benchmark model was trained on a test row because of it; the question is whether the selected configurations
+were tilted towards those five tasks. `python benchmarks/portfolio/sensitivity.py` reproduces the answer:
+- **The result holds without the five tasks.** Learned portfolio vs library defaults at 1800 s on the other 50
+  tasks: 33 / 15, **p = 0.009** (all 55: 37 / 16, p = 0.005). On the five related tasks alone the portfolio's
+  advantage is smaller than elsewhere (+0.005 against +0.016 in mean normalised score). At 300 s: 23 / 27,
+  p = 0.12 without them (all 55: 25 / 30, p = 0.10).
+- **The selection barely depends on the seven datasets.** Selecting without them keeps 20 of the 25
+  configurations; leaving out seven unrelated datasets at random keeps a median of 20 (18 to 23 in 90% of 200 draws).
+- The shipped portfolio and the tables above are unchanged. A future portfolio is selected without the related
+  datasets (`related.json`).
 
 **Still open**
 - **Budget overruns:** 300 s runs still exceed the budget by more than 10% in 13–17% of cases with stacking, mostly
