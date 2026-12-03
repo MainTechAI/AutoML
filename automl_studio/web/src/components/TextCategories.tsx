@@ -31,7 +31,10 @@ export default function TextCategories({ datasetId, column, settings, onUse, onC
 
   const provider = settings?.provider ?? "";
   const providerTitle = settings?.providers.find((p) => p.name === provider)?.title ?? provider;
-  const remote = !LOCAL.has(provider) && !settings?.share_samples;
+  // On this computer only if the studio says so (Ollama or LM Studio at a localhost address); the name alone is
+  // not enough, and the "sample rows" setting is not a yes to sending hundreds of texts.
+  const local = settings?.local_providers ? settings.local_providers.includes(provider) : LOCAL.has(provider);
+  const remote = !local;
   const allowed = !remote || consent;
 
   const subgroups = useMemo(() => (tax?.groups ?? []).flatMap((g) => g.subgroups.map((s) => ({ id: s.id, label: `${g.name} / ${s.name}` }))), [tax]);
@@ -136,12 +139,13 @@ export default function TextCategories({ datasetId, column, settings, onUse, onC
 
       {step === "setup" && (
         <div className="stack">
-          <p className="small">Uses <strong>{providerTitle || "no AI model"}</strong>{LOCAL.has(provider) ? ", which runs on this computer: your texts stay here." : "."}</p>
+          <p className="small">Uses <strong>{providerTitle || "no AI model"}</strong>{local ? ", which runs on this computer: your texts stay here."
+            : LOCAL.has(provider) ? ", set up in Settings at an address on another computer: your texts are sent there." : "."}</p>
           {remote && (
             <label className="toggle">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>Send about {150 + nLabels} sample texts from “{column}” to {providerTitle}
-                <span className="small muted" style={{ display: "block" }}>Or choose Ollama or LM Studio in Settings to keep the texts on this computer.</span></span>
+                <span className="small muted" style={{ display: "block" }}>Or use Ollama or LM Studio on this computer (Settings) to keep the texts here.</span></span>
             </label>
           )}
           <div className="grid2">

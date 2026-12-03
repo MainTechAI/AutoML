@@ -182,7 +182,26 @@ def test_categories_propose_label_train_and_privacy(studio_home):
     assert set(cat.output_columns) <= set(added.columns)
     with pytest.raises(LLMError):
         tc.check_privacy(RuleModel("openai"), allow_remote=False, share_samples=False)
-    tc.check_privacy(RuleModel("ollama"), allow_remote=False, share_samples=False)  # local: fine
+
+
+def test_texts_leave_this_computer_only_after_a_yes_for_them(studio_home):
+    from automl_studio import settings, text_categories as tc
+    from automl_studio.llm import LLMError, OllamaProvider, ProviderConfig as Cfg
+
+    here = OllamaProvider(Cfg(provider="ollama", base_url="http://localhost:11434"))
+    loopback = OllamaProvider(Cfg(provider="ollama", base_url="http://127.0.0.1:11434"))
+    elsewhere = OllamaProvider(Cfg(provider="ollama", base_url="http://192.168.1.20:11434"))
+    tc.check_privacy(here, allow_remote=False)
+    tc.check_privacy(loopback, allow_remote=False)
+    with pytest.raises(LLMError):  # the name says "local"; the address says another machine
+        tc.check_privacy(elsewhere, allow_remote=False)
+    with pytest.raises(LLMError):  # "let the AI see sample rows" is five rows for the assistant, not this
+        tc.check_privacy(RuleModel("openai"), allow_remote=False, share_samples=True)
+    tc.check_privacy(RuleModel("openai"), allow_remote=True)
+    tc.check_privacy(elsewhere, allow_remote=True)
+    # the browser is told which providers really are on this computer
+    assert settings.public(dict(settings.DEFAULTS))["local_providers"] == ["ollama", "lmstudio"]
+    assert settings.public(dict(settings.DEFAULTS, ollama_url="http://10.0.0.5:11434"))["local_providers"] == ["lmstudio"]
 
 
 def test_categorizer_is_inside_the_saved_model(tmp_path):

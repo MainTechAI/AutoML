@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { CatalogEntry, DatasetMeta } from "../types";
-import { Button, ErrorNote, fmtMetric } from "./ui";
+import { Button, ErrorNote, fmtMetric, safeUrl } from "./ui";
 
 const SUITES = ["All", "Residential energy", "AutoML Benchmark", "OpenML-CC18", "OpenML-CTR23", "Classic"] as const;
 const SUITE_NOTES: Record<string, string> = {
@@ -87,7 +87,7 @@ export default function CatalogPicker({ imported }: {
           <li key={d.id}>
             <div className="catalog-main">
               <div className="catalog-title">
-                <a href={d.url} target="_blank" rel="noreferrer"><strong>{d.name}</strong></a>
+                <a href={safeUrl(d.url)} target="_blank" rel="noreferrer"><strong>{d.name}</strong></a>
                 <span className="small muted">{d.rows.toLocaleString()} rows · {d.features} columns · {d.task === "regression" ? "a number to predict (regression)" : `${d.classes} classes`}{d.missing ? " · missing values" : ""}</span>
               </div>
               {d.summary && <p className="small muted catalog-summary">{d.summary}</p>}

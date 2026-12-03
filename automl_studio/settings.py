@@ -6,7 +6,7 @@ import os
 import stat
 
 from . import storage
-from .llm import PROVIDERS, ProviderConfig
+from .llm import PROVIDERS, ProviderConfig, is_this_computer
 
 DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434",
                 lmstudio_url="http://localhost:1234", share_samples=False)
@@ -89,7 +89,9 @@ def public(data: dict | None = None) -> dict:
     for name, cls in PROVIDERS.items():
         k = get_key(name)
         keys[name] = None if not k else ("…" + k[-4:] if len(k) > 8 else "set")
-    return dict(data, keys=keys, keychain=_keyring() is not None,
+    # which providers keep prompts on this computer: Ollama or LM Studio, and only at a localhost address
+    local = [n for n in ("ollama", "lmstudio") if is_this_computer(data.get(f"{n}_url"))]
+    return dict(data, keys=keys, keychain=_keyring() is not None, local_providers=local,
                 providers=[dict(name=n, title=c.title, default_model=c.default_model, needs_key=c.needs_key)
                            for n, c in PROVIDERS.items()])
 

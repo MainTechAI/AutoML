@@ -264,6 +264,8 @@ export interface Settings {
   ollama_url: string;
   lmstudio_url: string;
   share_samples: boolean;
+  /** Providers that run on this computer (Ollama or LM Studio at a localhost address). Absent on older servers. */
+  local_providers?: string[];
   keys: Record<string, string | null>;
   keychain: boolean;
   providers: { name: string; title: string; default_model: string; needs_key: boolean }[];

@@ -3,7 +3,7 @@ import type { Flow } from "../App";
 import { api, memory } from "../api";
 import CatalogPicker from "../components/CatalogPicker";
 import ConnectorForm, { type ConnectorInfo } from "../components/ConnectorForm";
-import { Button, ErrorNote, Head } from "../components/ui";
+import { Button, ErrorNote, Head, safeUrl } from "../components/ui";
 import type { DatasetMeta, Workbook } from "../types";
 
 export default function DataView({ flow, update, next }: { flow: Flow; update: (p: Partial<Flow>) => void; next: () => void }) {
@@ -166,8 +166,8 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
             <div>
               <h2>{ds.name}</h2>
               <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns
-                {ds.source && ds.source.connector === "openml" && <>, from <a href={ds.source.url ?? "#"} target="_blank" rel="noreferrer">OpenML</a></>}
-                {ds.source && ds.source.connector === "catalog" && <>, from <a href={ds.source.url ?? "#"} target="_blank" rel="noreferrer">{ds.source.name ?? "its publisher"}</a></>}
+                {ds.source && ds.source.connector === "openml" && <>, from <a href={safeUrl(ds.source.url)} target="_blank" rel="noreferrer">OpenML</a></>}
+                {ds.source && ds.source.connector === "catalog" && <>, from <a href={safeUrl(ds.source.url)} target="_blank" rel="noreferrer">{ds.source.name ?? "its publisher"}</a></>}
                 {ds.source && ds.source.connector !== "file" && ds.source.connector !== "openml" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
             </div>
             <label className="field" style={{ minWidth: 260 }}>

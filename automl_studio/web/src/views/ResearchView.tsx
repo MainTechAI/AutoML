@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
-import { aiReady, Button, ErrorNote, Head, METRIC_NAMES } from "../components/ui";
+import { aiReady, Button, ErrorNote, Head, METRIC_NAMES, safeUrl } from "../components/ui";
 import type { Paper, Research, Settings } from "../types";
 
 const STRENGTH: Record<string, string> = { strong: "Strong evidence", moderate: "Moderate evidence", weak: "Weak evidence" };
@@ -32,7 +32,7 @@ export default function ResearchView({ flow, settings, goSettings, setUp }: {
   const byId = new Map<string, Paper>((res?.papers ?? []).map((p) => [p.id, p]));
   const cite = (ids: string[]) => ids.map((id) => {
     const p = byId.get(id);
-    return p ? <a key={id} className="cite" href={p.url} target="_blank" rel="noreferrer" title={p.title}>[{(p.authors[0] ?? "").split(" ").pop()} {p.year}]</a> : null;
+    return p ? <a key={id} className="cite" href={safeUrl(p.url)} target="_blank" rel="noreferrer" title={p.title}>[{(p.authors[0] ?? "").split(" ").pop()} {p.year}]</a> : null;
   });
 
   return (
@@ -113,7 +113,7 @@ export default function ResearchView({ flow, settings, goSettings, setUp }: {
               {res.papers.map((p) => (
                 <li key={p.id}>
                   <span className="muted small num">{p.year ?? ""}</span>
-                  <span><a href={p.url} target="_blank" rel="noreferrer">{p.title}</a>
+                  <span><a href={safeUrl(p.url)} target="_blank" rel="noreferrer">{p.title}</a>
                     <span className="small muted"> {p.authors.slice(0, 3).join(", ")}{p.venue ? `, ${p.venue}` : ""}{p.citations !== null ? `, cited ${p.citations}×` : ""}</span></span>
                 </li>
               ))}

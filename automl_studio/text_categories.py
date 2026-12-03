@@ -21,7 +21,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, create_model
 
 from . import storage
-from .llm import LLMError, Provider, ask
+from .llm import LLMError, Provider, ask, on_this_computer
 
 LOCAL_PROVIDERS = {"ollama", "lmstudio"}
 MAX_TEXT_CHARS = 400        # per text in a prompt
@@ -108,11 +108,14 @@ def subgroup_index(tax: dict) -> dict[str, tuple[str, str]]:
 
 
 # ----------------------------------------------------------------------------- the LLM steps
-def check_privacy(provider: Provider, allow_remote: bool, share_samples: bool) -> None:
-    if provider.name in LOCAL_PROVIDERS or allow_remote or share_samples:
+def check_privacy(provider: Provider, allow_remote: bool, share_samples: bool = False) -> None:
+    """Texts leave this computer only when the user confirmed it for this column. The "sample rows" setting is not
+    that confirmation (it covers five rows for the assistant, this sends hundreds of texts), and neither is the
+    provider's name: Ollama or LM Studio on another machine is another machine."""
+    if on_this_computer(provider) or allow_remote:
         return
     raise LLMError(f"This sends sample texts from your data to {provider.title}. Confirm it in the dialog, "
-                   "or use a local model (Ollama or LM Studio).")
+                   "or use a model on this computer (Ollama or LM Studio at a localhost address).")
 
 
 def sample_texts(df: pd.DataFrame, column: str, n: int, seed: int = 0) -> list[str]:
