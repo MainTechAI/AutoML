@@ -143,6 +143,7 @@ class RuleModel(Provider):
     def __init__(self, name="fake"):
         super().__init__(ProviderConfig(provider=name))
         self.name = name
+        self.base = "http://127.0.0.1:11434" if name == "ollama" else None  # "local" is judged by the address
         self.prompts = []
 
     def complete_json(self, system, prompt, schema, max_tokens, effort):
@@ -230,7 +231,7 @@ def test_api_categories_and_a_run_that_uses_them(studio_home, monkeypatch):
     X.assign(outcome=y).to_csv(buf, index=False)
     ds = client.post("/api/datasets", headers=h, files={"file": ("r.csv", buf.getvalue(), "text/csv")}).json()
     remote = client.post("/api/text-categories/propose", headers=h, json=dict(dataset_id=ds["id"], column="comment"))
-    assert remote.status_code == 502 and "local model" in remote.json()["detail"]  # texts stay local without consent
+    assert remote.status_code == 502 and "model on this computer" in remote.json()["detail"]  # texts stay local without consent
     provider["name"] = "ollama"
     tax = client.post("/api/text-categories/propose", headers=h,
                       json=dict(dataset_id=ds["id"], column="comment")).json()["taxonomy"]
