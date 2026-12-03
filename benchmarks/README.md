@@ -12,6 +12,7 @@ meta-learned warm start helps.
 | `aggregate.py` | Ranks, normalised scores, Wilcoxon tests and cost summary. |
 | `metalearning_eval.py` | Meta-learned warm start against defaults and a random-neighbour control, on one dataset. |
 | `slurm/run_pool.sbatch`, `slurm/one_run.sh`, `slurm/meta_pool.sbatch` | Run job lists on a Slurm cluster (written for CSC Roihu). |
+| `slurm/fm_gpu.sbatch` | The foundation models on one GPU (`FM_DEVICE=cuda`), two runs at a time. |
 
 ## Protocol
 
@@ -38,7 +39,7 @@ meta-learned warm start helps.
   - `mljar`: mljar-supervised 1.3, `mode="Compete"`, `total_time_limit=budget`
   - `tpot`: TPOT 1.1, `max_time_mins=budget/60`, 5-fold CV, on ordinal-encoded features
   - `autosklearn`: auto-sklearn 0.15. Unmaintained since 2023, it needs scikit-learn 0.24, hence Python 3.9.
-  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`.
+  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`. `FM_DEVICE=cpu` (default), `cuda` or `auto` chooses the device, and the result records it.
 
 The frameworks have conflicting dependency pins, so each gets its own container. `benchmarks/envs/` holds the conda + pip specs used:
 
