@@ -403,7 +403,7 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 8p
 }
 table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; text-overflow: clip; }
 .tablewrap.whole { max-height: none; }  /* a short table that must be read whole: no inner scrolling */
-@media (max-width: 720px) { table.data td.wrap { min-width: 150px; max-width: 190px; } .tablewrap.whole table.data th, .tablewrap.whole table.data td { padding: 8px; } }
+@media (max-width: 720px) { table.data td.wrap { min-width: 130px; max-width: 160px; } .tablewrap.whole table.data th, .tablewrap.whole table.data td { padding: 8px; } }
 
 /* feedback */
 .star { border: 0; background: none; color: var(--fam-yellow); font-size: 24px; line-height: 1; padding: 2px 3px; cursor: pointer; border-radius: 6px; }
