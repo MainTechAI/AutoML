@@ -38,7 +38,7 @@ The demo code and fixtures are only in the hosted build: `__HOSTED__` is a build
 | --- | --- |
 | That the page was opened, with the site's bare address (`https://automl-lab.vercel.app/`) | The pairing link, the token, the path or anything after `#` or `?` |
 | The site that linked here, the country, and the kind of device, browser and operating system | IP addresses, cookies, accounts, fingerprints |
-| How fast the page loaded and reacted (Core Web Vitals) | Tables, column names, models, results, file names |
+| How fast the page loaded and reacted (Core Web Vitals), and the connection's rough class (for example `4g`) | Tables, column names, models, results, file names |
 | Two counts with no properties: `demo started` and `studio connected` | What you do in the app |
 
 How it is enforced (`src/analytics.ts`, `src/privacy.ts`):
@@ -46,6 +46,7 @@ How it is enforced (`src/analytics.ts`, `src/privacy.ts`):
 - `beforeSend` replaces the address of every event with the site's origin, so nothing else can be sent even by mistake.
 - Nothing is loaded or sent when the browser sends *Do Not Track* or *Global Privacy Control*.
 - The scripts come from the site itself (`/_vercel/insights`, `/_vercel/speed-insights`), so the CSP still allows no third-party host.
+- Checked with Vercel's own scripts against a recording server: a visit sends `{"o": "<site>/", "r": "<referrer>"}` plus the script versions, a count adds `"en": "demo started"`, and Speed Insights sends the metric values with `"href": "<site>/"` and `"route": "/"`.
 - Vercel uses no cookies; it counts visitors with a hash of the request that changes every day and is not kept ([Vercel's description](https://vercel.com/docs/analytics/privacy-policy)).
 
 Feedback is stored only when a visitor sends it, and holds what the form shows.
