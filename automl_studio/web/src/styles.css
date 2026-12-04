@@ -438,3 +438,59 @@ table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
   vertical-align: middle; margin-right: 6px; }
 .rash-bar-range { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--iris); opacity: 0.6; }
 .rash-bar-mark { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+/* run: the plans of a comparison, one after another */
+.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(64px, 160px); gap: 12px; align-items: center;
+  padding: 10px 12px; border-radius: 14px; border: 1px solid var(--hairline); }
+.plan-list li[data-state="current"] { border-color: var(--iris); box-shadow: 0 0 0 1px var(--iris) inset; background: var(--iris-soft); }
+.plan-list li[data-state="waiting"] { opacity: 0.75; }
+.plan-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700;
+  border: 1.5px solid var(--ink-3); color: var(--ink-2); }
+.plan-list li[data-state="done"] .plan-dot { background: var(--lagoon); border-color: var(--lagoon); color: #fff; }
+.plan-list li[data-state="current"] .plan-dot { border-color: var(--iris); color: var(--ink); }
+.plan-text { gap: 2px; min-width: 0; }
+.plan-meter { height: 6px; border-radius: 99px; background: var(--glass-shade); overflow: hidden; }
+.plan-meter > span { display: block; height: 100%; background: var(--iris); border-radius: 99px; }
+.plan-list li[data-state="done"] .plan-meter > span { background: var(--lagoon); }
+@media (max-width: 520px) { .plan-list li { grid-template-columns: auto minmax(0, 1fr); } .plan-meter { grid-column: 2; } }
+.run-phase { margin: 12px 0 0; }
+@media (prefers-reduced-motion: reduce) { .meter > div { transition: none; } }
+/* results: how the final model is built (Composition.tsx) */
+.compo { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.compo-scroll { overflow-x: auto; }
+.compo-svg { display: block; width: 100%; height: auto; }
+.compo-node { cursor: pointer; outline: none; }
+.compo-node rect { fill: var(--chart-surface); stroke: var(--hairline); stroke-width: 1.2; transition: opacity 150ms; }
+.compo-node.final rect { stroke: var(--iris); stroke-width: 2; }
+.compo-node text { font-family: var(--text); }
+.compo-title { fill: var(--ink); font-size: 13px; font-weight: 700; }
+.compo-sub { fill: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.compo-node[data-state="on"] rect { stroke: var(--iris); stroke-width: 2; }
+.compo-node[data-state="off"] { opacity: 0.35; }
+.compo-node[aria-pressed="true"] rect { fill: var(--iris-soft); }
+.compo-node:focus-visible rect { stroke: var(--iris); stroke-width: 3; }
+.compo-edge path { fill: none; stroke: var(--series); stroke-opacity: 0.55; stroke-linecap: round; transition: stroke-opacity 150ms; }
+.compo-edge.reads path { stroke: var(--ink-3); stroke-opacity: 0.6; }
+.compo-edge[data-state="on"] path { stroke-opacity: 0.95; }
+.compo-edge[data-state="off"] path { stroke-opacity: 0.08; }
+.compo-edge[data-state="off"] .compo-weight { opacity: 0.25; }
+.compo-weight { fill: var(--ink); font-family: var(--text); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--chart-surface); stroke-width: 4px; stroke-linejoin: round; }
+.compo-words { margin: 0; padding-left: 20px; font-size: 14px; }
+.compo-words ul { padding-left: 20px; margin: 4px 0; }
+.compo-words li { margin: 3px 0; overflow-wrap: anywhere; }
+.compo-list.closed { display: none; }
+@media (max-width: 720px) {  /* a phone reads the list: the drawing would be too small */
+  .compo, .compo-toggle { display: none; }
+  .compo-list.closed { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .compo-node rect, .compo-edge path { transition: none; } }
+.rash-reads { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+/* wiki: the target of an in-page link (a reference or a heading), marked until the next jump or a click elsewhere */
+.wiki .wiki-target { background: var(--iris-soft); box-shadow: 0 0 0 2px var(--iris); border-radius: 8px; outline: none; }
+.wiki li.wiki-target { padding: 6px 10px; margin-left: -10px; margin-right: -10px; animation: wiki-mark 1.6s ease-out 1; }
+.wiki h1.wiki-target, .wiki h2.wiki-target, .wiki h3.wiki-target, .wiki h4.wiki-target { padding: 2px 8px; margin-left: -8px; }
+.wiki a.wiki-target { padding: 0 3px; }
+.wiki .wiki-back { min-height: 32px; padding: 4px 10px; border-color: var(--iris); background: var(--glass-strong); font-size: 13px; font-family: var(--text); font-weight: 600; vertical-align: middle; }
+@keyframes wiki-mark { from { box-shadow: 0 0 0 6px var(--iris); } to { box-shadow: 0 0 0 2px var(--iris); } }
+@media (prefers-reduced-motion: reduce) { .wiki li.wiki-target { animation: none; } }

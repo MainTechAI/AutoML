@@ -155,6 +155,14 @@ export function withToken(path: string): string {
   return `${connection?.base ?? ""}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
 
+/** The clock of the run being shown, in seconds like the events' ``t``. A live run uses this computer's clock; the
+ *  demo replays a recording faster than it ran (``speed``), and its clock runs that much faster too, so the time
+ *  shown, the trials and the chart always agree with the recording. */
+export const runClock = {
+  speed: 1,
+  now: () => Date.now() / 1000,
+};
+
 // Progress events of a run, each delivered once, then the final state.
 // A dropped stream is reopened here, not by the browser: the browser reopens the same address, and a server that
 // ignores Last-Event-ID then sends the whole run again. Every event carries a position (its SSE id) that `?offset=`

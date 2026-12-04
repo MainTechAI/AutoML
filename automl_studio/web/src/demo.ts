@@ -1,7 +1,7 @@
 // The demo backend of the hosted build: recorded responses of a real run (scripts/record_demo.py), so visitors
 // can click through Data -> Check -> Plan -> Run -> Results without installing anything. Nothing is sent anywhere.
 import fixtures from "./demo/fixtures.json";
-import { ApiError } from "./api";
+import { ApiError, runClock } from "./api";
 
 const fx = fixtures as any;
 const DS = fx.dataset.id as string;
@@ -39,19 +39,27 @@ export async function demoRequest<T>(method: string, path: string, _body?: unkno
   throw new ApiError(DEMO_NOTE);
 }
 
-/** Replay the recorded progress events, three times faster than they happened; then report the final state. */
+/** How much faster than it ran the demo replays the recorded run; the Run page says so. */
+export const DEMO_SPEED = 3;
+
+/** Replay the recorded progress events, DEMO_SPEED times faster than they happened; then report the final state.
+ *  The run's clock (api.runClock) runs as fast while the replay lasts: an event's time and every time the Run page
+ *  shows are those of the recording, so the page never shows a trial before its time. Nothing is added or left out. */
 export function demoEvents(runId: string, onEvent: (e: any) => void, onEnd: (status: any) => void): () => void {
   if (runId !== RUN) {
     onEnd({ state: "failed", error: DEMO_NOTE });
     return () => {};
   }
-  const speed = 3;
-  const start = Date.now() / 1000;
-  const timers = (fx.events as any[]).map((e) => setTimeout(() => {
-    // timestamps become "now", so elapsed-time displays move as if the run were live
-    onEvent({ ...e, t: start + e.t / speed });
-  }, (e.t / speed) * 1000));
+  const speed = DEMO_SPEED;
+  const start = Date.now() / 1000;  // the recording's second 0
+  runClock.speed = speed;
+  runClock.now = () => start + (Date.now() / 1000 - start) * speed;
+  const timers = (fx.events as any[]).map((e) => setTimeout(() => onEvent({ ...e, t: start + e.t }), (e.t / speed) * 1000));
   const last = Math.max(...(fx.events as any[]).map((e) => e.t)) / speed;
   timers.push(setTimeout(() => onEnd(fx.run.status), last * 1000 + 600));
-  return () => timers.forEach(clearTimeout);
+  return () => {
+    timers.forEach(clearTimeout);
+    runClock.speed = 1;  // the page has left the replay: back to this computer's clock
+    runClock.now = () => Date.now() / 1000;
+  };
 }

@@ -276,6 +276,18 @@ def test_fastest_skips_stackers_and_must_be_faster_than_the_best():
     assert st["members"][0]["config"] == "level-2 model on 2 models"
 
 
+def test_a_stacked_member_names_the_trials_it_reads():
+    oof = probas([0.9, 0.2])
+    t = R.rashomon_report(search("classification", "roc_auc", [
+        dict(number=4, model="lightgbm", score=0.899, oof=oof),
+        dict(number=7, model="logreg", score=0.80, oof=None),         # read by the stack, not in the set
+        dict(number=-1, model="stack_logreg", score=0.90, oof=oof, source="stack", params={"bases": [4, 7, 99]})]),
+        eps=0.05)["tolerances"][0]
+    by = {m["trial"]: m for m in t["members"]}
+    assert by[-1]["reads"] == [dict(trial=4, family="lightgbm"), dict(trial=7, family="logreg")]  # 99: not a trial
+    assert by[4]["reads"] == []
+
+
 def test_bad_tolerance_and_unfitted_search():
     clf = search("classification", "roc_auc", [("lightgbm", 0.9, probas([0.9, 0.1]))])
     for bad in (-0.1, float("nan"), float("inf")):

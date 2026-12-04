@@ -125,6 +125,14 @@ function Studio({ leave }: { leave: () => void }) {
   }, [update]);
 
   useEffect(() => {
+    // The Guide adds a history entry for each jump inside an article (Markdown.tsx), with the Guide's address. After
+    // leaving the Guide, the browser's Back reaches such an entry: show the Guide again, as its address says.
+    const onPop = () => { if (new URLSearchParams(location.hash.slice(1)).get("view") === "guide") setView("guide"); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
     const link = new URLSearchParams({ view });
     if (flow.dataset) link.set("ds", flow.dataset.id);
     if (flow.target) link.set("target", flow.target);

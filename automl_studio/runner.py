@@ -12,7 +12,12 @@ Protocol for every run:
 * every arm is also compared with simple baselines on the same test rows (random guessing, always the same answer,
   a simple linear model and a small tree; automl_v2.baselines), so its score has a reference point;
 * every arm reports the models its search found about as good as its best one, and where they disagree
-  (``rashomon``: the engine's rashomon_report, read from the finished search; experiments have none).
+  (``rashomon``: the engine's rashomon_report, read from the finished search; experiments have none), and what its
+  final model is built from (``composition``: the engine's composition(); experiments have none).
+
+Progress events (events.jsonl, served by /api/runs/{id}/events): ``prepared``; per arm (and split) ``arm_start``,
+one ``trial`` per finished trial or stacked model, ``arm_searched`` when the search itself is over (its time, why
+it stopped, and the test that follows), then ``arm_done`` (or ``arm_failed``); finally ``done`` or ``failed``.
 
 Experiments (``protocol: {"scheme": "repeated_cv", "repeats": R, "folds": K}``) replace the single test split by
 R x K stratified cross-validation: every arm is searched and scored on each split, and arms are compared with the
@@ -424,6 +429,21 @@ def rashomon(clf, table_rows, y_train) -> dict | None:
         return None
 
 
+def composition(clf) -> dict | None:
+    """What the final model is built from (the engine's ``composition``), for the results page; None when it cannot
+    be made. Read-only."""
+    try:
+        return clf.composition()
+    except Exception:  # noqa: BLE001 - extra information, never a reason to fail the run
+        return None
+
+
+def _searched(folder: Path, clf, elapsed: float, **where) -> None:
+    """The search of an arm is over: how long it took and why it stopped, before the model is tested."""
+    _emit(folder, "arm_searched", elapsed=round(elapsed, 2), n_trials=len(clf.records_),
+          n_stacked=len(getattr(clf, "stack_records_", [])), reason=getattr(clf, "stop_reason_", "time"), **where)
+
+
 def _model_classes(clf, classes):
     """The classes the model learnt (those of its training rows), or None when they are the run's ``classes`` and
     its columns need no alignment (always for regression, where ``classes`` is None)."""
@@ -716,6 +736,7 @@ def _experiment(folder: Path, spec: dict, raw, fixes: list[dict], X, y, log, see
                 clf = _model(task, dict(plan, metric=metric), n_jobs=n_jobs, random_state=seed + s_i,
                              callback=on_trial, clock=clock, **plan_options(plan, steps))
                 clf.fit(Xtr, y.iloc[tr].reset_index(drop=True))
+                _searched(folder, clf, clock() - t0, arm=a_i, split=s_i)
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
                 # a class with fewer rows than folds is missing from some training parts: align by class label
                 value = _display(metric, score_matrix(metric, yy[te], *_aligned(
@@ -819,6 +840,7 @@ def execute(folder: str, home: str) -> None:
             clf = _model(task, plan, n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
                          **plan_options(plan, category_steps(fixes, X)))
             clf.fit(Xtr, ytr)
+            _searched(folder, clf, clock() - t0, arm=i)
             if regression:
                 threshold_note, cm = None, None
                 proba, metrics, ci, fit = _evaluate_regression(clf, Xte, yte_enc, plan["metric"], rng)
@@ -845,7 +867,7 @@ def execute(folder: str, home: str) -> None:
                        text_columns=[str(c) for c in clf.text_columns_],
                        high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
                        category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
-                       rashomon=rashomon(clf, X.index.to_numpy()[order[~test]], ytr),
+                       rashomon=rashomon(clf, X.index.to_numpy()[order[~test]], ytr), composition=composition(clf),
                        model_file=model_path.name, _proba=ranked_proba, _thr=ranked_thr)
             try:
                 from automl_v2.baselines import compare as compare_baselines
