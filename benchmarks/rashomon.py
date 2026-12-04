@@ -41,65 +41,11 @@ RESULTS = HERE / "results"
 TOLERANCES = (0.01, 0.02, 0.05, 0.10)
 
 # ----------------------------------------------------------------------------- pure functions
-
-
-def rashomon_set(errors, eps: float) -> np.ndarray:
-    """Members of the Rashomon set: error <= (1 + eps) * the smallest error. Missing errors are never members."""
-    e = np.asarray(errors, dtype=float)
-    if not np.isfinite(e).any():
-        return np.zeros(e.shape, dtype=bool)
-    best = np.nanmin(e)
-    with np.errstate(invalid="ignore"):
-        return np.isfinite(e) & (e <= (1 + eps) * best + 1e-12)
-
-
-def one_se_set(fold_errors, best: int | None = None) -> np.ndarray:
-    """Members within one standard error of the best model, on paired per-fold differences.
-
-    fold_errors: (n_models, n_folds). best: the reference row (default: lowest mean error). A model is a member
-    when the mean of its per-fold differences to the best is at most their standard error (sample standard
-    deviation / sqrt(n_folds)). Rows with a missing value are not members; the best model always is.
-    """
-    f = np.asarray(fold_errors, dtype=float)
-    ok = np.isfinite(f).all(axis=1)
-    out = np.zeros(len(f), dtype=bool)
-    if not ok.any():
-        return out
-    if best is None:
-        best = int(np.argmin(np.where(ok, f.mean(axis=1) if ok.all() else np.nanmean(f, axis=1), np.inf)))
-    d = f - f[best]
-    k = f.shape[1]
-    se = d.std(axis=1, ddof=1) / np.sqrt(k) if k > 1 else np.zeros(len(f))
-    out[ok] = d[ok].mean(axis=1) <= se[ok] + 1e-12
-    out[best] = True
-    return out
-
-
-def ambiguity(labels, reference) -> float:
-    """Share of rows where at least one member predicts another class than the reference model (Marx et al. 2020).
-
-    labels: (n_members, n_rows) predicted classes; reference: (n_rows,) predicted classes of the reference model."""
-    lab = np.asarray(labels)
-    if lab.size == 0:
-        return 0.0
-    return float((lab != np.asarray(reference)[None, :]).any(axis=0).mean())
-
-
-def discrepancy(labels, reference) -> float:
-    """The largest share of rows on which one member predicts another class than the reference (Marx et al. 2020)."""
-    lab = np.asarray(labels)
-    if lab.size == 0:
-        return 0.0
-    return float((lab != np.asarray(reference)[None, :]).mean(axis=1).max())
-
-
-def probability_spread(probas) -> np.ndarray:
-    """Per row: the largest range (max - min over members) of a class probability, over the classes.
-
-    probas: (n_members, n_rows, n_classes). For two classes this is the width of the range of P(class 1), the
-    viable prediction range of Watson-Daniels et al. (2023) over the members."""
-    p = np.asarray(probas, dtype=float)
-    return (p.max(axis=0) - p.min(axis=0)).max(axis=1)
+# Membership, the one-standard-error set and the disagreement measures live in the engine (automl_v2/rashomon.py),
+# which also reports them after a search (AutoMLClassifier.rashomon_report).
+sys.path.insert(0, str(HERE.parent))
+from automl_v2.rashomon import (SIMPLE_FAMILIES, ambiguity, discrepancy, one_se_set,  # noqa: E402,F401
+                                probability_spread, rashomon_set)
 
 
 def error_of(metric: str, score: float) -> float:
@@ -204,7 +150,7 @@ def print_systems(res: pd.DataFrame) -> None:
 
 # ----------------------------------------------------------------------------- search
 
-SIMPLE = {"logreg", "knn", "naive_bayes", "decision_tree", "lda", "nearest_centroid"}  # simple families
+SIMPLE = SIMPLE_FAMILIES["classification"]  # simple families
 BUDGET, N_JOBS, SEED, N_FOLDS = 300, 8, 0, 5
 
 

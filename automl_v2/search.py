@@ -523,6 +523,7 @@ class AutoMLClassifier:
                 raise ValueError("y must be numbers (no missing, infinite or text values) for regression")
             self.label_encoder_ = None
             self.n_classes_, self.n_out_ = 0, 1
+            self.target_std_ = float(np.std(y))  # only for reports (rashomon_report); the search does not use it
             if self.metric not in REGRESSION_METRICS:
                 raise ValueError(f"metric must be one of {sorted(REGRESSION_METRICS)}")
             if self.imbalance is not None:
@@ -931,6 +932,32 @@ class AutoMLClassifier:
                      ensemble_weight=weights.get(id(r), 0.0), params=r.params)
                 for r in self.records_ + getattr(self, "stack_records_", [])]
         return pd.DataFrame(rows).sort_values("score", ascending=False, ignore_index=True)
+
+    def rashomon_set(self, eps: float = 0.05) -> pd.DataFrame:
+        """The candidates about as good as the best one (a Rashomon set): every trial or stacker that meets the
+        limits and whose cross-validated error is at most (1 + eps) times the best one's. Read-only.
+
+        Error is lower-is-better: 1 - score for ROC AUC, accuracy, balanced accuracy, F1, F1 macro, Matthews
+        correlation and R² (their best value is 1), and the loss itself for log loss, RMSE and MAE. A best error of
+        0 admits only equally perfect candidates. One row per member, best first: ``trial``, ``source``,
+        ``family``, ``config`` (a short description), ``score`` (in the metric's own terms), ``error``,
+        ``gap_pct`` (how much larger its error is than the best one's, in percent), ``fit_seconds`` (a stacker's
+        counts its level-2 models only), ``ensemble_weight``, ``is_best``, ``is_simple`` (a linear model, nearest
+        neighbours, naive Bayes or a single tree) and ``has_predictions`` (its out-of-fold predictions were kept:
+        the best ``top_k`` candidates). See automl_v2.rashomon.
+        """
+        from .rashomon import rashomon_frame
+        return rashomon_frame(self, eps)
+
+    def rashomon_report(self, eps=(0.01, 0.02, 0.05, 0.10), top_rows: int = 20) -> dict:
+        """A JSON-serialisable summary of the Rashomon set at each tolerance in ``eps``: its size and members (as in
+        ``rashomon_set``), the threshold in the metric's own terms, the fastest and the simplest member other than
+        the best, and where the members whose predictions were kept disagree (classification: ambiguity,
+        discrepancy and the spread of predicted probabilities; regression: the range of predictions), with the
+        ``top_rows`` rows where they disagree most. Read-only; see automl_v2.rashomon.rashomon_report.
+        """
+        from .rashomon import rashomon_report
+        return rashomon_report(self, eps, top_rows)
 
     def save(self, path):
         """Write the fitted predictor (see ``FittedPredictor``); load it with ``joblib.load(path)``.
