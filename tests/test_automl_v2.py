@@ -139,7 +139,10 @@ def test_memory_limit_stops_oversized_trials_and_bounds_kept_models():
 
 def test_stacking_adds_cross_fitted_level2_candidates():
     X, y = make_classification(600, 12, n_informative=6, flip_y=0.05, random_state=1)
-    clf = AutoMLClassifier(time_budget=25, n_folds=3, models=["hist_gb", "logreg", "random_forest"],
+    # Families that fit in milliseconds. Stacking refits its bases in the last 15% of the budget and takes a base
+    # only while that refit fits in half of the time left, so with boosting and a forest (about a second per fit on
+    # a fast machine) a slow CI runner had no time for two bases and built no stack: the test failed at random.
+    clf = AutoMLClassifier(time_budget=25, n_folds=3, models=["logreg", "naive_bayes", "decision_tree"],
                            random_state=0, n_jobs=2).fit(X, y)
     stacks = {r.model for r in clf.stack_records_}
     assert "stack_logreg" in stacks
