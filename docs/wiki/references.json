@@ -29,6 +29,19 @@
   "url": "https://arxiv.org/abs/2406.04824",
   "theme": "learned-optimizer"
  },
+ "apicella2026impact": {
+  "title": "The Impact of Stochasticity on the Rashomon Effect in Machine Learning",
+  "year": 2026,
+  "authors": [
+   "Andrea Apicella",
+   "Francesco Isgrò",
+   "Andrea Pollastro",
+   "Roberto Prevete"
+  ],
+  "venue": "Neurocomputing",
+  "url": "https://arxiv.org/abs/2609.32934",
+  "theme": "rashomon"
+ },
  "arango2021hpo": {
   "title": "HPO-B: A Large-Scale Reproducible Benchmark for Black-Box HPO based on OpenML",
   "year": 2021,
@@ -155,6 +168,19 @@
   "url": "https://arxiv.org/abs/2510.01842",
   "theme": "algorithm-selection"
  },
+ "biecek2024performance": {
+  "title": "Performance is not enough: the story told by a Rashomon quartet",
+  "year": 2024,
+  "authors": [
+   "Przemyslaw Biecek",
+   "Hubert Baniecki",
+   "Mateusz Krzyzinski",
+   "Dianne Cook"
+  ],
+  "venue": "Journal of Computational and Graphical Statistics",
+  "url": "https://arxiv.org/abs/2302.13356",
+  "theme": "rashomon"
+ },
  "billa2026interpretable": {
   "title": "Interpretable ML Under the Microscope: Performance, Meta-Features, and the Regression-Classification Predictability Gap",
   "year": 2026,
@@ -207,6 +233,30 @@
   "url": "https://arxiv.org/abs/2107.05847",
   "theme": "survey"
  },
+ "black2022model": {
+  "title": "Model Multiplicity: Opportunities, Concerns, and Solutions",
+  "year": 2022,
+  "authors": [
+   "Emily Black",
+   "Manish Raghavan",
+   "Solon Barocas"
+  ],
+  "venue": "ACM Conference on Fairness, Accountability, and Transparency",
+  "url": "https://doi.org/10.1145/3531146.3533149",
+  "theme": "rashomon"
+ },
+ "black2022selective": {
+  "title": "Selective Ensembles for Consistent Predictions",
+  "year": 2022,
+  "authors": [
+   "Emily Black",
+   "Klas Leino",
+   "Matt Fredrikson"
+  ],
+  "venue": "ICLR 2022",
+  "url": "https://arxiv.org/abs/2111.08230",
+  "theme": "rashomon"
+ },
  "bordt2024elephants": {
   "title": "Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models",
   "year": 2024,
@@ -249,6 +299,53 @@
   "url": "https://doi.org/10.1007/978-3-030-67024-5",
   "theme": "survey"
  },
+ "caruana2004ensemble": {
+  "title": "Ensemble Selection from Libraries of Models",
+  "year": 2004,
+  "authors": [
+   "Rich Caruana",
+   "Alexandru Niculescu-Mizil",
+   "Geoff Crew",
+   "Alex Ksikes"
+  ],
+  "venue": "ICML 2004",
+  "url": "https://www.cs.cornell.edu/~alexn/papers/shotgun.icml04.revised.rev2.pdf",
+  "theme": "rashomon"
+ },
+ "cavus2024experimental": {
+  "title": "An Experimental Study on the Rashomon Effect of Balancing Methods in Imbalanced Classification",
+  "year": 2024,
+  "authors": [
+   "Mustafa Cavus",
+   "Przemysław Biecek"
+  ],
+  "venue": "ECML PKDD 2024 workshops",
+  "url": "https://arxiv.org/abs/2405.01557",
+  "theme": "rashomon"
+ },
+ "cavus2025beyond": {
+  "title": "Beyond the Single-Best Model: Rashomon Partial Dependence Profile for Trustworthy Explanations in AutoML",
+  "year": 2025,
+  "authors": [
+   "Mustafa Cavus",
+   "Jan N. van Rijn",
+   "Przemysław Biecek"
+  ],
+  "venue": "Discovery Science 2025",
+  "url": "https://arxiv.org/abs/2507.14744",
+  "theme": "rashomon"
+ },
+ "cavus2025investigating": {
+  "title": "Investigating the Impact of Balancing, Filtering, and Complexity on Predictive Multiplicity: A Data-Centric Perspective",
+  "year": 2025,
+  "authors": [
+   "Mustafa Cavus",
+   "Przemyslaw Biecek"
+  ],
+  "venue": "Information Fusion",
+  "url": "https://arxiv.org/abs/2412.09712",
+  "theme": "rashomon"
+ },
  "chen2022learning": {
   "title": "Towards Learning Universal Hyperparameter Optimizers with Transformers",
   "year": 2022,
@@ -283,6 +380,67 @@
   "url": "https://arxiv.org/abs/2610.21246",
   "theme": "llm"
  },
+ "coston2021characterizing": {
+  "title": "Characterizing Fairness Over the Set of Good Models Under Selective Labels",
+  "year": 2021,
+  "authors": [
+   "Amanda Coston",
+   "Ashesh Rambachan",
+   "Alexandra Chouldechova"
+  ],
+  "venue": "ICML 2021",
+  "url": "https://arxiv.org/abs/2101.00352",
+  "theme": "rashomon"
+ },
+ "damour2022underspecification": {
+  "title": "Underspecification Presents Challenges for Credibility in Modern Machine Learning",
+  "year": 2022,
+  "authors": [
+   "Alexander D'Amour",
+   "Katherine Heller",
+   "Dan Moldovan",
+   "Ben Adlam",
+   "Babak Alipanahi",
+   "Alex Beutel",
+   "Christina Chen",
+   "Jonathan Deaton",
+   "Jacob Eisenstein",
+   "Matthew D. Hoffman",
+   "Farhad Hormozdiari",
+   "Neil Houlsby",
+   "Shaobo Hou",
+   "Ghassen Jerfel",
+   "Alan Karthikesalingam",
+   "Mario Lucic",
+   "Yian Ma",
+   "Cory McLean",
+   "Diana Mincu",
+   "Akinori Mitani",
+   "Andrea Montanari",
+   "Zachary Nado",
+   "Vivek Natarajan",
+   "Christopher Nielson",
+   "Thomas F. Osborne",
+   "Rajiv Raman",
+   "Kim Ramasamy",
+   "Rory Sayres",
+   "Jessica Schrouff",
+   "Martin Seneviratne",
+   "Shannon Sequeira",
+   "Harini Suresh",
+   "Victor Veitch",
+   "Max Vladymyrov",
+   "Xuezhi Wang",
+   "Kellie Webster",
+   "Steve Yadlowsky",
+   "Taedong Yun",
+   "Xiaohua Zhai",
+   "D. Sculley"
+  ],
+  "venue": "Journal of Machine Learning Research",
+  "url": "https://arxiv.org/abs/2011.03395",
+  "theme": "rashomon"
+ },
  "deshwal2024sample": {
   "title": "Sample-Efficient Bayesian Optimization with Transfer Learning for Heterogeneous Search Spaces",
   "year": 2024,
@@ -295,6 +453,30 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2409.05325",
   "theme": "transfer-hpo"
+ },
+ "dong2020exploring": {
+  "title": "Exploring the cloud of variable importance for the set of all good models",
+  "year": 2020,
+  "authors": [
+   "Jiayun Dong",
+   "Cynthia Rudin"
+  ],
+  "venue": "Nature Machine Intelligence",
+  "url": "https://arxiv.org/abs/1901.03209",
+  "theme": "rashomon"
+ },
+ "donnelly2023rashomon": {
+  "title": "The Rashomon Importance Distribution: Getting RID of Unstable, Single Model-based Variable Importance",
+  "year": 2023,
+  "authors": [
+   "Jon Donnelly",
+   "Srikar Katta",
+   "Cynthia Rudin",
+   "Edward P. Browne"
+  ],
+  "venue": "NeurIPS 2023",
+  "url": "https://arxiv.org/abs/2309.13775",
+  "theme": "rashomon"
  },
  "erickson2020autogluon": {
   "title": "AutoGluon-Tabular: Robust and Accurate AutoML for Structured Data",
@@ -327,6 +509,20 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2506.16791",
   "theme": "foundation"
+ },
+ "ewald2026cashomon": {
+  "title": "CASHomon Sets: Efficient Rashomon Sets Across Multiple Model Classes and their Hyperparameters",
+  "year": 2026,
+  "authors": [
+   "Fiona Katharina Ewald",
+   "Martin Binder",
+   "Matthias Feurer",
+   "Bernd Bischl",
+   "Giuseppe Casalicchio"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2603.15321",
+  "theme": "rashomon"
  },
  "feurer2015efficient": {
   "title": "Efficient and robust automated machine learning",
@@ -368,6 +564,18 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2007.04074",
   "theme": "warm-start"
+ },
+ "fisher2019all": {
+  "title": "All Models are Wrong, but Many are Useful: Learning a Variable's Importance by Studying an Entire Class of Prediction Models Simultaneously",
+  "year": 2019,
+  "authors": [
+   "Aaron Fisher",
+   "Cynthia Rudin",
+   "Francesca Dominici"
+  ],
+  "venue": "Journal of Machine Learning Research",
+  "url": "https://arxiv.org/abs/1801.01489",
+  "theme": "rashomon"
  },
  "franceschi2025hyperparameter": {
   "title": "Hyperparameter Optimization in Machine Learning",
@@ -413,6 +621,18 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2609.37989",
   "theme": "foundation"
+ },
+ "ganesh2025systemizing": {
+  "title": "Systemizing Multiplicity: The Curious Case of Arbitrariness in Machine Learning",
+  "year": 2025,
+  "authors": [
+   "Prakhar Ganesh",
+   "Afaf Taik",
+   "Golnoosh Farnadi"
+  ],
+  "venue": "AAAI/ACM Conference on AI, Ethics, and Society",
+  "url": "https://arxiv.org/abs/2501.14959",
+  "theme": "rashomon"
  },
  "gardner2024large": {
   "title": "Large Scale Transfer Learning for Tabular Data via Language Modeling",
@@ -651,6 +871,30 @@
   "url": "https://arxiv.org/abs/2004.05439",
   "theme": "survey"
  },
+ "hsu2022rashomon": {
+  "title": "Rashomon Capacity: A Metric for Predictive Multiplicity in Classification",
+  "year": 2022,
+  "authors": [
+   "Hsiang Hsu",
+   "Flavio du Pin Calmon"
+  ],
+  "venue": "NeurIPS 2022",
+  "url": "https://arxiv.org/abs/2206.01295",
+  "theme": "rashomon"
+ },
+ "hsu2024dropout": {
+  "title": "Dropout-Based Rashomon Set Exploration for Efficient Predictive Multiplicity Estimation",
+  "year": 2024,
+  "authors": [
+   "Hsiang Hsu",
+   "Guihong Li",
+   "Shaohan Hu",
+   "Chun-Fu Chen"
+  ],
+  "venue": "ICLR 2024",
+  "url": "https://arxiv.org/abs/2402.00728",
+  "theme": "rashomon"
+ },
  "huang2024meets": {
   "title": "When large language model meets optimization",
   "year": 2024,
@@ -729,6 +973,20 @@
   "url": "https://arxiv.org/abs/1710.06219",
   "theme": "warm-start"
  },
+ "kobylinska2024exploration": {
+  "title": "Exploration of the Rashomon Set Assists Trustworthy Explanations for Medical Data",
+  "year": 2024,
+  "authors": [
+   "Katarzyna Kobylińska",
+   "Mateusz Krzyziński",
+   "Rafał Machowicz",
+   "Mariusz Adamek",
+   "Przemysław Biecek"
+  ],
+  "venue": "IEEE Journal of Biomedical and Health Informatics",
+  "url": "https://arxiv.org/abs/2308.11446",
+  "theme": "rashomon"
+ },
  "kochnev2025nngpt": {
   "title": "NNGPT: Rethinking AutoML with Large Language Models",
   "year": 2025,
@@ -776,6 +1034,20 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2609.37959",
   "theme": "foundation"
+ },
+ "laberge2023partial": {
+  "title": "Partial Order in Chaos: Consensus on Feature Attributions in the Rashomon Set",
+  "year": 2023,
+  "authors": [
+   "Gabriel Laberge",
+   "Yann Pequignot",
+   "Alexandre Mathieu",
+   "Foutse Khomh",
+   "Mario Marchand"
+  ],
+  "venue": "Journal of Machine Learning Research",
+  "url": "https://arxiv.org/abs/2110.13369",
+  "theme": "rashomon"
  },
  "lee2024cost": {
   "title": "Cost-Sensitive Multi-Fidelity Bayesian Optimization with Transfer of Learning Curve Extrapolation",
@@ -883,6 +1155,18 @@
   "url": "https://arxiv.org/abs/2410.18164",
   "theme": "foundation"
  },
+ "marx2020predictive": {
+  "title": "Predictive Multiplicity in Classification",
+  "year": 2020,
+  "authors": [
+   "Charles T. Marx",
+   "Flavio du Pin Calmon",
+   "Berk Ustun"
+  ],
+  "venue": "ICML 2020",
+  "url": "https://arxiv.org/abs/1909.06677",
+  "theme": "rashomon"
+ },
  "mccarter2025exactly": {
   "title": "What exactly has TabPFN learned to do?",
   "year": 2025,
@@ -917,6 +1201,21 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2112.10510",
   "theme": "learned-optimizer"
+ },
+ "muller2023empirical": {
+  "title": "An Empirical Evaluation of the Rashomon Effect in Explainable Machine Learning",
+  "year": 2023,
+  "authors": [
+   "Sebastian Müller",
+   "Vanessa Toborek",
+   "Katharina Beckh",
+   "Matthias Jakobs",
+   "Christian Bauckhage",
+   "Pascal Welke"
+  ],
+  "venue": "ECML PKDD 2023",
+  "url": "https://arxiv.org/abs/2306.15786",
+  "theme": "rashomon"
  },
  "muller2023pfns4bo": {
   "title": "PFNs4BO: In-Context Learning for Bayesian Optimization",
@@ -972,6 +1271,16 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2206.08476",
   "theme": "portfolio"
+ },
+ "parikh2026why": {
+  "title": "Why are there many equally good models? An Anatomy of the Rashomon Effect",
+  "year": 2026,
+  "authors": [
+   "Harsh Parikh"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2601.06730",
+  "theme": "rashomon"
  },
  "perrone2018scalable": {
   "title": "Scalable Hyperparameter Transfer Learning",
@@ -1139,6 +1448,25 @@
   "url": "https://arxiv.org/abs/1808.10406",
   "theme": "meta-features"
  },
+ "rudin2024amazing": {
+  "title": "Amazing Things Come From Having Many Good Models",
+  "year": 2024,
+  "authors": [
+   "Cynthia Rudin",
+   "Chudi Zhong",
+   "Lesia Semenova",
+   "Margo Seltzer",
+   "Ronald Parr",
+   "Jiachang Liu",
+   "Srikar Katta",
+   "Jon Donnelly",
+   "Harry Chen",
+   "Zachery Boner"
+  ],
+  "venue": "ICML 2024",
+  "url": "https://arxiv.org/abs/2407.04846",
+  "theme": "rashomon"
+ },
  "saadallah2026meta": {
   "title": "A Meta-Knowledge-Augmented LLM Framework for Hyperparameter Optimization in Time-Series Forecasting",
   "year": 2026,
@@ -1173,6 +1501,47 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2311.02971",
   "theme": "portfolio"
+ },
+ "semenova2022existence": {
+  "title": "On the Existence of Simpler Machine Learning Models",
+  "year": 2022,
+  "authors": [
+   "Lesia Semenova",
+   "Cynthia Rudin",
+   "Ronald Parr"
+  ],
+  "venue": "ACM Conference on Fairness, Accountability, and Transparency",
+  "url": "https://arxiv.org/abs/1908.01755",
+  "theme": "rashomon"
+ },
+ "semenova2023path": {
+  "title": "A Path to Simpler Models Starts With Noise",
+  "year": 2023,
+  "authors": [
+   "Lesia Semenova",
+   "Harry Chen",
+   "Ronald Parr",
+   "Cynthia Rudin"
+  ],
+  "venue": "NeurIPS 2023",
+  "url": "https://arxiv.org/abs/2310.19726",
+  "theme": "rashomon"
+ },
+ "sharma2025x": {
+  "title": "X Hacking: The Threat of Misguided AutoML",
+  "year": 2025,
+  "authors": [
+   "Rahul Sharma",
+   "Sergey Redyuk",
+   "Sumantrak Mukherjee",
+   "Andrea Šipka",
+   "Eyke Hüllermeier",
+   "Sebastian Vollmer",
+   "David Selby"
+  ],
+  "venue": "ICML 2025",
+  "url": "https://arxiv.org/abs/2401.08513",
+  "theme": "rashomon"
  },
  "shchur2023autogluon": {
   "title": "AutoGluon-TimeSeries: AutoML for Probabilistic Time Series Forecasting",
@@ -1317,6 +1686,18 @@
   "url": "https://arxiv.org/abs/2506.15167",
   "theme": "llm"
  },
+ "watsondaniels2023predictive": {
+  "title": "Predictive Multiplicity in Probabilistic Classification",
+  "year": 2023,
+  "authors": [
+   "Jamelle Watson-Daniels",
+   "David C. Parkes",
+   "Berk Ustun"
+  ],
+  "venue": "AAAI 2023",
+  "url": "https://arxiv.org/abs/2206.01131",
+  "theme": "rashomon"
+ },
  "winkelmolen2020practical": {
   "title": "Practical and sample efficient zero-shot HPO",
   "year": 2020,
@@ -1376,6 +1757,34 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2611.07659",
   "theme": "warm-start"
+ },
+ "woznica2026equally": {
+  "title": "Equally Good, Yet Different: Benchmarking Rashomon sets in AutoML packages",
+  "year": 2026,
+  "authors": [
+   "Katarzyna Woźnica",
+   "Katarzyna Rogalska",
+   "Zuzanna Sieńko",
+   "Mustafa Cavus"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.36970",
+  "theme": "rashomon"
+ },
+ "xin2022exploring": {
+  "title": "Exploring the Whole Rashomon Set of Sparse Decision Trees",
+  "year": 2022,
+  "authors": [
+   "Rui Xin",
+   "Chudi Zhong",
+   "Zhi Chen",
+   "Takuya Takagi",
+   "Margo Seltzer",
+   "Cynthia Rudin"
+  ],
+  "venue": "NeurIPS 2022",
+  "url": "https://arxiv.org/abs/2209.08040",
+  "theme": "rashomon"
  },
  "ye2025closer": {
   "title": "A Closer Look at TabPFN v2: Understanding Its Strengths and Extending Its Capabilities",
@@ -1495,6 +1904,20 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2609.13785",
   "theme": "algorithm-selection"
+ },
+ "zhong2023exploring": {
+  "title": "Exploring and Interacting with the Set of Good Sparse Generalized Additive Models",
+  "year": 2023,
+  "authors": [
+   "Chudi Zhong",
+   "Zhi Chen",
+   "Jiachang Liu",
+   "Margo Seltzer",
+   "Cynthia Rudin"
+  ],
+  "venue": "NeurIPS 2023",
+  "url": "https://arxiv.org/abs/2303.16047",
+  "theme": "rashomon"
  },
  "zhu2026llm": {
   "title": "LLM-Driven Performance-Space Augmentation for Meta-Learning-Based Algorithm Selection",

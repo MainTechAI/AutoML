@@ -94,6 +94,7 @@ const ARTICLES = [
   { id: "models", title: "Model families" },
   { id: "meta-learning", title: "Meta-learning", load: () => import("../../../../docs/wiki/meta-learning.md?raw") },
   { id: "foundation-models", title: "Foundation models", load: () => import("../../../../docs/wiki/foundation-models.md?raw") },
+  { id: "rashomon-sets", title: "Rashomon sets", load: () => import("../../../../docs/wiki/rashomon-sets.md?raw") },
 ] as const;
 
 function Article({ id }: { id: string }) {

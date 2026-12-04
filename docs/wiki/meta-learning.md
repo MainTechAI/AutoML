@@ -206,6 +206,7 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 
 - **Ensemble selection** over out-of-fold predictions and **stacking** follow the auto-sklearn and AutoGluon designs ([Feurer et al. 2015](#ref-feurer2015efficient); [Erickson et al. 2020](#ref-erickson2020autogluon)).
 - The baselines on the Results page ("Better than guessing?") are the evaluation-side counterpart: every result is compared with what no learning at all would achieve.
+- **Many near-best models:** a search usually ends with several candidates, often of different families, that score almost as well as the winner. The article [Rashomon sets](rashomon-sets.md) covers what such sets are, how their models differ, and how large they were in this project's benchmark and searches.
 
 ## Open questions
 
