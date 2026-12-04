@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { level2Of, ReadsList, stackReads } from "./Composition";
 import { family, Swatch } from "./families";
 import { fmtMetric, fmtNumber, LOWER_IS_BETTER, METRIC_NAMES } from "./ui";
 import type {
@@ -64,7 +65,23 @@ function Marks({ m, t }: { m: RashomonMember; t: RashomonTolerance }) {
   return <>{marks.map((x) => <span key={x} className={`badge rash-mark${x === "Best" ? " strong" : ""}`}>{x}</span>)}</>;
 }
 
-function Members({ t, metric }: { t: RashomonTolerance; metric: string }) {
+/** Links from a stacked model's row to the diagram of the final model. */
+interface FinalLinks { inFinal: Set<number>; showInFinal: (trial: number) => void }
+
+/** What a member is: its settings, or for a stacked model the models it reads (by family and trial). */
+function Config({ m, links }: { m: RashomonMember; links: FinalLinks }) {
+  if (m.source !== "stack" || !m.reads?.length)
+    return <span className="small muted rash-config">{breakable(m.config)}{m.trial >= 0 ? ` · trial ${m.trial}` : ""}</span>;
+  const what = stackReads(level2Of(m.family), m.reads.length, m.family === "stack_lgbm");
+  return (
+    <span className="small muted rash-reads">{what[0].toUpperCase() + what.slice(1)}: <ReadsList reads={m.reads} />.
+      {" "}{links.inFinal.has(m.trial)
+        ? <button className="linkish" onClick={() => links.showInFinal(m.trial)}>See it in the final model</button>
+        : "It is not part of the final model."}</span>
+  );
+}
+
+function Members({ t, metric, links }: { t: RashomonTolerance; metric: string; links: FinalLinks }) {
   const [all, setAll] = useState(false);
   const best = t.members[0];
   const rows = all ? t.members : t.members.slice(0, SHOWN);
@@ -80,7 +97,7 @@ function Members({ t, metric }: { t: RashomonTolerance; metric: string }) {
             <tr key={m.trial}>
               <td className="wrap"><span className="rash-model"><span className="families"><span><Swatch model={m.family} />{family(m.family).label}</span></span>
                 <Marks m={m} t={t} /></span>
-                <span className="small muted rash-config">{breakable(m.config)}{m.trial >= 0 ? ` · trial ${m.trial}` : ""}</span></td>
+                <Config m={m} links={links} /></td>
               <td className="n">{fmtScore(metric, m.score, d)}</td>
               <td className="n">{m.is_best ? "—" : <>{fmtGap(metric, Math.abs(m.score - best.score), d)} <span className="muted small">({m.gap_pct < 0.05 ? "<0.1" : m.gap_pct.toFixed(1)}%)</span></>}</td>
               <td className="n">{fmtFit(m.fit_seconds)}{m.source === "stack" ? <span className="muted small"> + its models</span> : null}</td>
@@ -203,7 +220,12 @@ function Advice({ t }: { t: RashomonTolerance }) {
   );
 }
 
-export default function Rashomon({ report, target, openGuide }: { report: RashomonReport | null | undefined; target: string; openGuide: () => void }) {
+export default function Rashomon({ report, target, openGuide, inFinal, showInFinal }: {
+  report: RashomonReport | null | undefined; target: string; openGuide: () => void;
+  /** The models the final model uses (its diagram), and how to show one there. */
+  inFinal?: Set<number>; showInFinal?: (trial: number) => void;
+}) {
+  const links: FinalLinks = { inFinal: inFinal ?? new Set(), showInFinal: showInFinal ?? (() => undefined) };
   const [eps, setEps] = useState(0.05);
   const guide = <button className="linkish" onClick={openGuide}>read about Rashomon sets in the Guide</button>;
   const intro = (
@@ -244,7 +266,7 @@ export default function Rashomon({ report, target, openGuide }: { report: Rashom
         {" "}Scores come from the search's cross-validation on the training rows.
         {t.set_size > 1 && <> These models come from {t.families} {t.families === 1 ? "family" : "families"}.</>}
       </p>
-      <Members key={t.eps} t={t} metric={metric} />
+      <Members key={t.eps} t={t} metric={metric} links={links} />
       {others > 0 && (
         <div className="stack" style={{ gap: 10 }}>
           <h3 style={{ margin: 0 }}>Where they disagree</h3>

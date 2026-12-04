@@ -455,3 +455,34 @@ table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
 @media (max-width: 520px) { .plan-list li { grid-template-columns: auto minmax(0, 1fr); } .plan-meter { grid-column: 2; } }
 .run-phase { margin: 12px 0 0; }
 @media (prefers-reduced-motion: reduce) { .meter > div { transition: none; } }
+/* results: how the final model is built (Composition.tsx) */
+.compo { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.compo-scroll { overflow-x: auto; }
+.compo-svg { display: block; width: 100%; height: auto; }
+.compo-node { cursor: pointer; outline: none; }
+.compo-node rect { fill: var(--chart-surface); stroke: var(--hairline); stroke-width: 1.2; transition: opacity 150ms; }
+.compo-node.final rect { stroke: var(--iris); stroke-width: 2; }
+.compo-node text { font-family: var(--text); }
+.compo-title { fill: var(--ink); font-size: 13px; font-weight: 700; }
+.compo-sub { fill: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.compo-node[data-state="on"] rect { stroke: var(--iris); stroke-width: 2; }
+.compo-node[data-state="off"] { opacity: 0.35; }
+.compo-node[aria-pressed="true"] rect { fill: var(--iris-soft); }
+.compo-node:focus-visible rect { stroke: var(--iris); stroke-width: 3; }
+.compo-edge path { fill: none; stroke: var(--series); stroke-opacity: 0.55; stroke-linecap: round; transition: stroke-opacity 150ms; }
+.compo-edge.reads path { stroke: var(--ink-3); stroke-opacity: 0.6; }
+.compo-edge[data-state="on"] path { stroke-opacity: 0.95; }
+.compo-edge[data-state="off"] path { stroke-opacity: 0.08; }
+.compo-edge[data-state="off"] .compo-weight { opacity: 0.25; }
+.compo-weight { fill: var(--ink); font-family: var(--text); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--chart-surface); stroke-width: 4px; stroke-linejoin: round; }
+.compo-words { margin: 0; padding-left: 20px; font-size: 14px; }
+.compo-words ul { padding-left: 20px; margin: 4px 0; }
+.compo-words li { margin: 3px 0; overflow-wrap: anywhere; }
+.compo-list.closed { display: none; }
+@media (max-width: 720px) {  /* a phone reads the list: the drawing would be too small */
+  .compo, .compo-toggle { display: none; }
+  .compo-list.closed { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .compo-node rect, .compo-edge path { transition: none; } }
+.rash-reads { display: block; margin-top: 2px; overflow-wrap: anywhere; }

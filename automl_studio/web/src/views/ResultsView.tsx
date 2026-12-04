@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { api, mode, withToken } from "../api";
 import { systemName } from "../components/CatalogPicker";
 import { ArmCompare, BarList, Confusion, PredictedActual } from "../components/charts";
+import Composition, { COMPOSITION_ID } from "../components/Composition";
 import { family, Swatch } from "../components/families";
 import Rashomon from "../components/Rashomon";
 import { Button, ErrorNote, fmtBytes, fmtMetric, fmtNumber, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
@@ -93,6 +94,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
   const [script, setScript] = useState<string | null>(null);
   const [demoNote, setDemoNote] = useState(false);
   const [published, setPublished] = useState<CatalogEntry | null>(null);
+  const [focus, setFocus] = useState<{ trial: number; n: number } | null>(null);  // a model to mark in the diagram
   useEffect(() => {  // a table from the scientific catalogue: show the benchmark's scores for it
     if (!info) return;
     api.get<DatasetMeta>(`/api/datasets/${info.spec.dataset_id}`).then((m) => {
@@ -174,7 +176,9 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
         <section className="panel stack">
           <h2>The model you get</h2>
           <dl className="kv">
-            <dt>Made of</dt><dd><Ensemble a={a} /></dd>
+            <dt>Made of</dt><dd><Ensemble a={a} />
+              {a.composition && a.composition.kind !== "single" && <span className="small" style={{ display: "block" }}>
+                <a href={`#${COMPOSITION_ID}`} onClick={(e) => { e.preventDefault(); setFocus({ trial: NaN, n: (focus?.n ?? 0) + 1 }); }}>How it is built</a></span>}</dd>
             <dt>File size</dt><dd>{fmtBytes(a.size_bytes)}{plan.max_model_bytes ? ` (limit ${fmtBytes(plan.max_model_bytes)})` : ""}</dd>
             <dt>One prediction</dt><dd>{a.latency_ms.toFixed(1)} ms{plan.max_predict_ms ? ` (limit ${plan.max_predict_ms} ms)` : ""}</dd>
             {a.threshold !== null && a.threshold !== undefined && <><dt>Says “{a.classes[1]}” when</dt>
@@ -190,6 +194,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
           {demoNote && <p className="small muted" role="status">The demo is a recording, so it has no model file to download. Install AutoML Studio to train on your own data and download the model.</p>}
         </section>
       </div>
+      <Composition key={`c${arm}`} c={a.composition} focus={focus} />
       <Baselines a={a} m={m} />
 
       {script && (
@@ -226,7 +231,9 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
         </section>
       )}
 
-      <Rashomon key={arm} report={a.rashomon} target={info.spec.target} openGuide={() => openGuide("rashomon-sets")} />
+      <Rashomon key={arm} report={a.rashomon} target={info.spec.target} openGuide={() => openGuide("rashomon-sets")}
+        inFinal={new Set((a.composition?.kind === "ensemble" ? a.composition.models : []).map((x) => x.trial))}
+        showInFinal={(trial) => setFocus({ trial, n: (focus?.n ?? 0) + 1 })} />
 
       <section className="panel stack">
         <h2>Best models found</h2>
