@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { family, Swatch } from "./families";
 import { fmtMetric, fmtNumber, LOWER_IS_BETTER, METRIC_NAMES } from "./ui";
 import type {
@@ -10,6 +10,10 @@ import type {
 
 const SHOWN = 10;      // members listed before "Show all"
 const ROWS = 8;        // rows listed where the models disagree most
+
+// "learning_rate=0.0388, max_depth=3": a narrow column may break after "=", so a value is not split in the middle
+const breakable = (config: string) =>
+  config.split("=").map((part, i) => <Fragment key={i}>{i > 0 && <>=<wbr /></>}{part}</Fragment>);
 
 const pct = (eps: number) => `${+(eps * 100).toFixed(1)}%`;
 
@@ -76,7 +80,7 @@ function Members({ t, metric }: { t: RashomonTolerance; metric: string }) {
             <tr key={m.trial}>
               <td className="wrap"><span className="rash-model"><span className="families"><span><Swatch model={m.family} />{family(m.family).label}</span></span>
                 <Marks m={m} t={t} /></span>
-                <span className="small muted rash-config">{m.config}{m.trial >= 0 ? ` · trial ${m.trial}` : ""}</span></td>
+                <span className="small muted rash-config">{breakable(m.config)}{m.trial >= 0 ? ` · trial ${m.trial}` : ""}</span></td>
               <td className="n">{fmtScore(metric, m.score, d)}</td>
               <td className="n">{m.is_best ? "—" : <>{fmtGap(metric, Math.abs(m.score - best.score), d)} <span className="muted small">({m.gap_pct < 0.05 ? "<0.1" : m.gap_pct.toFixed(1)}%)</span></>}</td>
               <td className="n">{fmtFit(m.fit_seconds)}{m.source === "stack" ? <span className="muted small"> + its models</span> : null}</td>
@@ -250,7 +254,7 @@ export default function Rashomon({ report, target, openGuide }: { report: Rashom
               ? <RegressionDisagreement d={d as RashomonRegressionDisagreement} t={t} target={target} />
               : <ClassDisagreement d={d as RashomonClassDisagreement} t={t} classes={report.classes ?? []} />}
           {d !== null && t.members_with_predictions < t.set_size && (
-            <p className="muted small">The search keeps the validation predictions of its 25 best models only, so this covers {t.members_with_predictions} of these {t.set_size}; with all of them the models could only disagree more.</p>
+            <p className="muted small">The search keeps the validation predictions only of its best trials (25 at most) and its stacked models, so this covers {t.members_with_predictions} of these {t.set_size}; with all of them the models could only disagree more.</p>
           )}
         </div>
       )}

@@ -944,7 +944,7 @@ class AutoMLClassifier:
         ``gap_pct`` (how much larger its error is than the best one's, in percent), ``fit_seconds`` (a stacker's
         counts its level-2 models only), ``ensemble_weight``, ``is_best``, ``is_simple`` (a linear model, nearest
         neighbours, naive Bayes or a single tree) and ``has_predictions`` (its out-of-fold predictions were kept:
-        the best ``top_k`` candidates). See automl_v2.rashomon.
+        the best ``top_k`` trials within the memory budget, and the stackers). See automl_v2.rashomon.
         """
         from .rashomon import rashomon_frame
         return rashomon_frame(self, eps)

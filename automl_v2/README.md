@@ -83,8 +83,9 @@ naive Bayes, a single tree) when the best one is not from such a family. Then wh
 - regression: the per-row range of predicted values, in the target's units and in standard deviations of the
   target (median and 90th percentile), and the `top_rows` rows where it is widest.
 
-Rows are positions in the training data given to `fit`. The search keeps the out-of-fold predictions of its best
-`top_k` candidates only (25 by default), so these measures cover `members_with_predictions` of `set_size` members.
+Rows are positions in the training data given to `fit`. The search keeps the out-of-fold predictions only of its best
+`top_k` trials (25 by default, fewer if they exceed the memory budget) and of its stackers, so these measures cover
+`members_with_predictions` of `set_size` members.
 Adding members can only add disagreement, so when part of the set is covered, the numbers are lower bounds.
 [docs/wiki/rashomon-sets.md](../docs/wiki/rashomon-sets.md) explains the idea and its literature.
 

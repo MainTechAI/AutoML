@@ -12,10 +12,10 @@ So at 5% and a best ROC AUC of 0.900 (error 0.100), the members have an error of
 0.895. A best error of exactly 0 leaves room only for candidates that are just as perfect, whatever the tolerance.
 
 The candidates are the search's trials and stackers that meet the user's limits (``feasible``), scored on the
-search's pooled out-of-fold predictions. The engine keeps those predictions only for the best ``top_k`` candidates
-(25 by default) and keeps no fold models of the others, so the disagreement measures cover the members whose
-predictions were kept: ``members_with_predictions`` of ``set_size``. Since a measure over part of the set can only
-grow when the rest is added, they are lower bounds ("at least") when only part of the set is covered.
+search's pooled out-of-fold predictions. The engine keeps those predictions only for its best ``top_k`` trials (25
+by default; fewer when they exceed the memory budget) and for its stackers, so the disagreement measures cover the
+members whose predictions were kept: ``members_with_predictions`` of ``set_size``. Since a measure over part of the
+set can only grow when the rest is added, they are lower bounds ("at least") when only part of the set is covered.
 
 The pure functions (membership, the one-standard-error set, ambiguity, discrepancy and probability spread) are
 also used by benchmarks/rashomon.py.
