@@ -166,15 +166,20 @@ def _candidates(clf):
 
 def _member_rows(clf, cands, err, weights, member, best: int) -> list[dict]:
     simple = SIMPLE_FAMILIES["regression" if clf.task == "regression" else "classification"]
+    family_of = {r.number: r.model for r in clf.records_}
     best_err = err[best]
     rows = []
     for i in np.flatnonzero(member):
         r = cands[i]
         gap = 0.0 if best_err == 0 else 100.0 * (err[i] / best_err - 1.0)
+        # a stacked model: the trials whose predictions its level-2 model reads (empty for a trial)
+        reads = [dict(trial=int(b), family=family_of[b]) for b in r.params.get("bases", []) if b in family_of] \
+            if r.source == "stack" else []
         rows.append(dict(trial=int(r.number), source=r.source, family=r.model, config=describe(r.params, r.source),
                          score=display_score(clf.metric, r.score), error=float(err[i]), gap_pct=float(max(gap, 0.0)),
                          fit_seconds=float(r.fit_seconds), ensemble_weight=weights.get(id(r), 0.0),
-                         is_best=bool(i == best), is_simple=r.model in simple, has_predictions=r.oof is not None))
+                         is_best=bool(i == best), is_simple=r.model in simple, has_predictions=r.oof is not None,
+                         reads=reads))
     # best first, then by error; ties keep the search's order
     order = sorted(range(len(rows)), key=lambda k: (not rows[k]["is_best"], rows[k]["error"]))
     return [rows[k] for k in order]
@@ -273,6 +278,9 @@ def rashomon_report(clf, eps=TOLERANCES, top_rows: int = 20) -> dict:
      "tolerances": [{"eps", "threshold": {"best_score", "score", "error", "direction"}, "candidates", "set_size",
                      "members_with_predictions", "families", "family_list", "members", "fastest", "simplest",
                      "disagreement"}]}
+
+    Each member has the columns of ``rashomon_set`` and "reads": for a stacked model the trials its level-2 model
+    reads ([{"trial", "family"}]), for a trial an empty list.
 
     "disagreement" is None when fewer than two members have kept predictions. For classification it holds
     "ambiguity", "discrepancy", "most_different", "spread_median", "spread_p90" and "rows": the ``top_rows`` rows

@@ -55,7 +55,8 @@ def _check_shape(rep, metric, task):
         assert 1 <= t["set_size"] == len(t["members"]) <= t["candidates"] == rep["candidates"]
         assert t["members"][0]["is_best"]
         assert set(t["members"][0]) == {"trial", "source", "family", "config", "score", "error", "gap_pct",
-                                        "fit_seconds", "ensemble_weight", "is_best", "is_simple", "has_predictions"}
+                                        "fit_seconds", "ensemble_weight", "is_best", "is_simple", "has_predictions",
+                                        "reads"}
 
 
 def test_a_new_classification_run_stores_and_serves_the_report():

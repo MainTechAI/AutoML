@@ -642,6 +642,9 @@ class AutoMLClassifier:
         deadline = t_start + self.time_budget - reserve
         self.hard_deadline_ = t_start + 0.95 * self.time_budget
         self.end_ = t_start + self.time_budget
+        # Why the trials stopped, for a progress display: "time" (the deadline above), or "too_slow" (no model
+        # family could finish another trial before the hard deadline, so the search stopped before its time was up).
+        self.stop_reason_ = "time"
 
         def too_slow(name: str) -> bool:
             """Skip a configuration that its family's history says cannot finish before the deadline."""
@@ -659,6 +662,7 @@ class AutoMLClassifier:
             source = trial.user_attrs.get("source", "tpe")
             if too_slow(name):
                 if all(too_slow(n) for n in names):
+                    self.stop_reason_ = "too_slow"
                     trial.study.stop()
                 raise optuna.TrialPruned(f"{name} would not finish before the time budget")
             try:
@@ -958,6 +962,12 @@ class AutoMLClassifier:
         """
         from .rashomon import rashomon_report
         return rashomon_report(self, eps, top_rows)
+
+    def composition(self) -> dict:
+        """What the final model is built from, as plain JSON: the blend's members and their weights, and for every
+        stacked member the trials it reads and its level-2 model. Read-only; see automl_v2.composition."""
+        from .composition import composition
+        return composition(self)
 
     def save(self, path):
         """Write the fitted predictor (see ``FittedPredictor``); load it with ``joblib.load(path)``.
