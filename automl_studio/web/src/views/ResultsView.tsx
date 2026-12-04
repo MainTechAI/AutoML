@@ -3,6 +3,7 @@ import { api, mode, withToken } from "../api";
 import { systemName } from "../components/CatalogPicker";
 import { ArmCompare, BarList, Confusion, PredictedActual } from "../components/charts";
 import { family, Swatch } from "../components/families";
+import Rashomon from "../components/Rashomon";
 import { Button, ErrorNote, fmtBytes, fmtMetric, fmtNumber, Head, LOWER_IS_BETTER, METRIC_NAMES } from "../components/ui";
 import type { ArmResult, Baseline, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
@@ -81,8 +82,10 @@ function Ensemble({ a }: { a: ArmResult }) {
   );
 }
 
-export default function ResultsView({ runId, again, trainWinner, openRun }: {
+export default function ResultsView({ runId, again, trainWinner, openRun, openGuide }: {
   runId: string; again: () => void; trainWinner: (p: Plan) => void; openRun: (runId: string) => void;
+  /** Open a Guide article, e.g. "rashomon-sets". */
+  openGuide: (article: string) => void;
 }) {
   const [info, setInfo] = useState<RunInfo | null>(null);
   const [arm, setArm] = useState(0);
@@ -222,6 +225,8 @@ export default function ResultsView({ runId, again, trainWinner, openRun }: {
           <Confusion matrix={a.confusion} classes={a.classes} />
         </section>
       )}
+
+      <Rashomon key={arm} report={a.rashomon} target={info.spec.target} openGuide={() => openGuide("rashomon-sets")} />
 
       <section className="panel stack">
         <h2>Best models found</h2>

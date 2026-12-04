@@ -28,6 +28,7 @@ has a recorded demo for visitors without an install. See [web/README.md](web/REA
 5. **Results.**
    - The test score from rows held out before the search, with a 95% bootstrap interval, and all other metrics.
    - The size and single-row latency of the saved model, a confusion matrix, permutation importance and a leaderboard.
+   - Models about as good as the best: how many of the search's models are within 1%, 2%, 5% or 10% of the best one, which they are (score, gap, fit time, share of the final model, the fastest and the simplest marked), and where they disagree: the share of rows on which one of them predicts another class (for a number: how far their predictions spread) and the rows of your table where they differ most. Read-only; old results without it still open. See the Guide article "Rashomon sets".
    - Model download and a Python snippet for predicting new rows.
 
 **Comparing plans.** A run can compare up to 4 plans on the same training and test rows, for example an AI plan against the suggested preset. Each plan is tested against the first with a paired bootstrap, and p-values are Holm-corrected. The app says plainly when a difference is within chance.

@@ -108,8 +108,9 @@ function Article({ id }: { id: string }) {
   return text ? <Markdown source={text} /> : <p className="muted">Loading…</p>;
 }
 
-export default function GuideView({ task }: { task: Task | null }) {
-  const [article, setArticle] = useState<string>(() => memory.get("guide-article") ?? "models");
+export default function GuideView({ task, article: open }: { task: Task | null; article?: string | null }) {
+  // ``open``: an article another view links to (the results page to "rashomon-sets"); else the last one read
+  const [article, setArticle] = useState<string>(() => (open && ARTICLES.some((a) => a.id === open) ? open : memory.get("guide-article") ?? "models"));
   useEffect(() => { memory.set("guide-article", article); }, [article]);
   return (
     <>
