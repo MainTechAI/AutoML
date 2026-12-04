@@ -42,6 +42,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
 
+from .budget import (ORDER_SHARE, TrialGuard, TrialTooSlow, order_by_cost, prior_seconds,  # noqa: F401
+                     trial_limit)
 from .ensemble import caruana_selection
 from .preprocessing import (high_cardinality_columns, make_preprocessor, make_sampler, native_categorical_mask,
                             split_columns)
@@ -195,10 +197,6 @@ class StackedModel:
         Z = stack_features([b.predict_proba(X) for b in self.bases], reg)
         inp = self.l2_input(X, Z)
         return np.mean([_predictions(m, inp, self.n_classes, reg) for m in self.l2_models], axis=0)
-
-
-class TrialTooSlow(RuntimeError):
-    pass
 
 
 def release_memory() -> None:
@@ -355,6 +353,7 @@ class TrialRecord:
     source: str
     oof: np.ndarray | None = field(default=None, repr=False)
     bagged: BaggedModel | None = field(default=None, repr=False)
+    measure_seconds: float = 0.0  # time to measure its size and latency; the final model is measured the same way
 
 
 class AutoMLClassifier:
@@ -464,31 +463,42 @@ class AutoMLClassifier:
     def _now(self) -> float:
         return self.clock() if self.clock is not None else time.perf_counter()
 
-    def _evaluate(self, name, params, X, y, folds, number, source) -> TrialRecord:
+    def _evaluate(self, name, params, X, y, folds, number, source, guard: TrialGuard | None = None) -> TrialRecord:
+        """Cross-validate one configuration. ``guard`` holds the trial's time limit (see automl_v2.budget); without
+        one the trial may run until the hard deadline, and the first trial of a search is always finished."""
         spec = self.registry_[name]
         pipe = self._pipeline(spec, params)
         oof = np.zeros((len(y), self.n_out_))
         fold_models = []
         t0 = self._now()
+        if guard is None:
+            guard = TrialGuard(self._now, self.hard_deadline_, len(folds), exempt=lambda: not self.records_, start=t0,
+                               latest=self.hard_deadline_)
         held = 0
         for tr, va in folds:
-            m = clone(pipe).fit(X.iloc[tr], y[tr])
+            m = clone(pipe)
+            try:
+                guard.fit(m, X.iloc[tr], y[tr])
+            except TrialTooSlow as e:
+                raise TrialTooSlow(f"{name} {e}") from None
             oof[va] = _predictions(m, X.iloc[va], self.n_classes_, self.regression_)
             fold_models.append(m)
             held += serialized_bytes(m)
             share = self.memory_budget_ / self.parallel_
             if held > share:  # e.g. a fully grown forest on 100k rows, times 5 folds
                 raise TrialTooLarge(f"{name} fold models need more than {share / 1e9:.2f} GB")
-            if self.records_ and self._now() > self.hard_deadline_ and len(fold_models) < len(folds):
-                raise TrialTooSlow(f"{name} stopped after {len(fold_models)} folds at the time budget")
         fit_s = self._now() - t0
         bagged = BaggedModel(fold_models, self.n_classes_, self.regression_)
+        t1 = self._now()
         size, latency = self._measure(bagged)
+        measure_s = self._now() - t1
+        t2 = time.perf_counter()
         score = self._score(y, oof)
+        self.score_seconds_.append(time.perf_counter() - t2)  # what ensemble selection pays per candidate and round
         feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
                     and (self.max_predict_ms is None or latency <= self.max_predict_ms)
                     and (self.min_score is None or score >= self.min_score))
-        return TrialRecord(number, name, params, score, fit_s, size, latency, feasible, source, oof, bagged)
+        return TrialRecord(number, name, params, score, fit_s, size, latency, feasible, source, oof, bagged, measure_s)
 
     def _prune_memory(self):
         keep, used = [], 0
@@ -548,8 +558,12 @@ class AutoMLClassifier:
         if self.n_parallel == "auto":
             # Parallel trials pay off when single trials are cheap; on big or many-class data one trial with all
             # cores reaches a first model sooner (Fashion-MNIST, helena never finished a trial in 300 s otherwise).
+            # Few rows give the threads of one model little to share, however wide the data: on micro-mass (513 rows,
+            # 1,300 columns, 20 classes) four trials of 2 threads fitted 2.5 times the folds per minute of one trial
+            # of 8 with LightGBM and XGBoost (issue #165), so only data with many rows runs one trial at a time.
             work = len(X) * X.shape[1] * max(1.0, self.n_out_ / 2)
-            self.parallel_ = 1 if n_jobs < 4 or work > 5e6 else min(4, n_jobs // 2)
+            big = work > 5e6 and len(X) >= 2000
+            self.parallel_ = 1 if n_jobs < 4 or big else min(4, n_jobs // 2)
         else:
             self.parallel_ = max(1, min(int(self.n_parallel), n_jobs))
         self.ctx_ = Context(n_rows=len(X), n_features=X.shape[1], n_classes=self.n_classes_,
@@ -572,6 +586,7 @@ class AutoMLClassifier:
             k = int(min(self.n_folds, max(2, min_class)))
             folds = list(StratifiedKFold(k, shuffle=True, random_state=self.random_state).split(X, y))
         self.records_: list[TrialRecord] = []
+        self.score_seconds_: list[float] = []
         self.hard_deadline_ = float("inf")
         return X, y, folds
 
@@ -638,19 +653,54 @@ class AutoMLClassifier:
         self.stack_records_: list[TrialRecord] = []
         names = list(self.registry_)
         lock = threading.Lock()
+        # The budget covers the whole fit (automl_v2/budget.py). No trial starts after `deadline`; a trial that runs
+        # beyond it must end by `hard_deadline_`, and so must stacking, which then also leaves the time the final
+        # ensemble is estimated to need; each trial has its own, earlier limit as well.
         reserve = (0.2 if self.stacking else 0.1) * self.time_budget  # time kept for stacking and ensembling
         deadline = t_start + self.time_budget - reserve
         self.hard_deadline_ = t_start + 0.95 * self.time_budget
         self.end_ = t_start + self.time_budget
         # Why the trials stopped, for a progress display: "time" (the deadline above), or "too_slow" (no model
         # family could finish another trial before the hard deadline, so the search stopped before its time was up).
+        # "over_budget" replaces either when the whole fit ended more than a second after its budget; over_budget_
+        # then says which step could not be stopped in time.
         self.stop_reason_ = "time"
+        self.over_budget_: str | None = None
+        self.phase_seconds_: dict[str, float] = {"prepare": self._now() - t_start}
+        late: list[str] = []
+        state = dict(attempts=0, running=0)
+        # Per family, the seconds of every fold seen so far, in finished and in stopped trials (a boosting fit
+        # stopped inside its first fold counts with its projected time): what one trial costs at the least.
+        self.fold_seconds_seen_: dict[str, list[float]] = {}
+
+        def least_seconds(name: str) -> float | None:
+            with lock:
+                seen = self.fold_seconds_seen_.get(name)
+            return min(seen) * len(folds) if seen else None
 
         def too_slow(name: str) -> bool:
-            """Skip a configuration that its family's history says cannot finish before the deadline."""
+            """Skip a configuration whose family's fastest fold so far says it cannot finish before the deadline."""
+            least = least_seconds(name)
+            return least is not None and self._now() + least > self.hard_deadline_
+
+        def guard_for_trial(name: str) -> TrialGuard | None:
+            """The trial's limit: its share of the time left for trials, given the trials still wanted. None when
+            even the family's fastest fold so far says the trial cannot finish within it."""
             with lock:
-                past = [r.fit_seconds for r in self.records_ if r.model == name]
-            return bool(past) and self._now() + float(np.median(past)) > self.hard_deadline_
+                now = self._now()
+                limit = trial_limit(deadline - now, self.time_budget, self.parallel_, state["attempts"],
+                                    state["running"])
+                kept = sum(r.oof is not None for r in self.records_)
+                # never past the time the end game will need, as far as it can be told now
+                latest = min(self.hard_deadline_, self.end_ - self._final_seconds(kept + 2 * self.stacking))
+            guard = TrialGuard(self._now, min(now + limit, latest), len(folds),
+                               exempt=lambda: not self.records_, start=now, latest=latest)
+            least = least_seconds(name)
+            if least is not None and not guard.exempt() and now + least > guard.stop_at:
+                return None
+            with lock:
+                state["running"] += 1
+            return guard
 
         def objective(trial: optuna.Trial):
             if self.clock is not None and self._now() >= deadline:  # Optuna's own timeout uses the wall clock
@@ -665,11 +715,25 @@ class AutoMLClassifier:
                     self.stop_reason_ = "too_slow"
                     trial.study.stop()
                 raise optuna.TrialPruned(f"{name} would not finish before the time budget")
+            guard = guard_for_trial(name)
+            if guard is None:
+                raise optuna.TrialPruned(f"{name} would not finish within its time limit")
             try:
-                rec = self._evaluate(name, params, X, y, folds, trial.number, source)
+                rec = self._evaluate(name, params, X, y, folds, trial.number, source, guard)
             except Exception as e:  # recorded, never silently scored as 999
                 trial.set_user_attr("error", f"{type(e).__name__}: {e}"[:300])
                 raise
+            finally:
+                with lock:
+                    state["running"] -= 1
+                    state["attempts"] += 1
+                    seen = guard.fold_seconds or ([guard.fold_estimate] if guard.fold_estimate else [])
+                    self.fold_seconds_seen_.setdefault(name, []).extend(seen)
+                    over = self._now() - self.hard_deadline_
+                    if over > 1.0:
+                        late.append(f"trial {trial.number} ({name}) ended {over:.0f} s after the trials' deadline"
+                                    + (": it was the first model and is always finished" if guard.exempt() else
+                                       ": a fold of it cannot be interrupted" if not guard.stopped else ""))
             # feasibility-aware TPE: values > 0 mean "violated"
             if self.max_model_bytes is not None:
                 trial.set_constraint("size", (rec.size_bytes - self.max_model_bytes) / self.max_model_bytes)
@@ -695,7 +759,17 @@ class AutoMLClassifier:
             seed=self.random_state, multivariate=True, group=True, n_startup_trials=10,
             constant_liar=self.parallel_ > 1)
         self.study_ = optuna.create_study(direction="maximize", sampler=sampler)
-        for name, p in self._portfolio(names):  # zero-shot portfolio first
+        portfolio = self._portfolio(names)
+        self.portfolio_reordered_ = False
+        if not isinstance(self.portfolio, list):  # an explicit list is run in the order it is given
+            # Cheap before expensive when they could take a good part of the time for trials: prior seconds for 3
+            # folds with one thread, scaled to this search's folds and parallel trials (threads within a trial are
+            # not counted on: on small data they help little).
+            scale = len(folds) / 3 / self.parallel_
+            costs = [prior_seconds(n, p, len(y), X.shape[1], self.n_classes_) for n, p in portfolio]
+            portfolio, self.portfolio_reordered_ = order_by_cost(
+                portfolio, [None if c is None else c * scale for c in costs], ORDER_SHARE * (deadline - self._now()))
+        for name, p in portfolio:  # zero-shot portfolio first
             self.study_.enqueue_trial({"model": name}, user_attrs={"fixed_params": p, "source": "portfolio"})
         for cfg in self.warm_start:  # e.g. meta-learned configs from similar OpenML datasets
             if cfg.get("model") in self.registry_:
@@ -712,13 +786,33 @@ class AutoMLClassifier:
                 stop = lambda study, trial: study.stop() if self._now() >= deadline else None  # noqa: E731
                 self.study_.optimize(objective, catch=(Exception,), n_jobs=self.parallel_, callbacks=[stop])
             self._prune_memory()
+            t_trials = self._now()
+            self.phase_seconds_["trials"] = t_trials - t_start - self.phase_seconds_["prepare"]
+            # The end game is counted before it starts: stacking must leave the time that ensemble selection and
+            # measuring the final model are estimated to take (with the two stackers it may add as candidates).
+            kept = sum(r.oof is not None for r in self.records_)
+            self.hard_deadline_ = min(self.hard_deadline_, self.end_ - self._final_seconds(kept + 2 * self.stacking))
             if self.stacking:
                 self._stack(X, y, folds)
+                over = self._now() - self.hard_deadline_
+                if over > 1.0:
+                    late.append(f"stacking ended {over:.0f} s after its deadline: a level-2 fit cannot be interrupted")
+            self.phase_seconds_["stacking"] = self._now() - t_trials
 
+        t_final = self._now()
         cands = [r for r in self.records_ + self.stack_records_ if r.feasible and r.oof is not None]
         if not cands:
             raise RuntimeError(self._no_model_message())
         cands.sort(key=lambda r: -r.score)
+        # Admission to the final blend: ensemble selection scores every candidate in every round, so when the time
+        # left cannot pay for all of them, only the best that it can pay for take part. (The blend's members are the
+        # trials' own fold models, so no member is refitted at the end.)
+        best_single = cands[0].score
+        per_candidate = (self.ensemble_size + 1) * self._score_seconds()
+        if per_candidate > 0:
+            affordable = max(1, int((self.end_ - self._now() - self._final_seconds(0)) // per_candidate))
+            cands = cands[:affordable]
+        self.final_candidates_ = len(cands)
         fn = lambda yy, pp: self._score(yy, pp)  # noqa: E731
         limits = [(lim, attr) for lim, attr in [(self.max_model_bytes, "size_bytes"),
                                                 (self.max_predict_ms, "latency_ms")] if lim is not None]
@@ -742,9 +836,26 @@ class AutoMLClassifier:
             raise RuntimeError(f"no saved predictor fits the limits (smallest tried: {size} bytes, {latency:.2f} ms); "
                                "relax max_model_bytes / max_predict_ms")
         self.final_size_bytes_, self.final_latency_ms_ = size, latency
-        self.best_single_score_ = cands[0].score
+        self.best_single_score_ = best_single
         self.fit_seconds_ = self._now() - t_start
+        self.phase_seconds_["final"] = self._now() - t_final
+        if self.fit_seconds_ > self.time_budget + 1.0:
+            self.stop_reason_ = "over_budget"
+            self.over_budget_ = "; ".join(late) or "measuring the final model took longer than estimated"
         return self
+
+    def _score_seconds(self) -> float:
+        """Median seconds of scoring one out-of-fold matrix, as the trials did it."""
+        times = getattr(self, "score_seconds_", None)
+        return float(np.median(times)) if times else 0.0
+
+    def _final_seconds(self, n_candidates: int) -> float:
+        """Estimated seconds of the end game: ensemble selection over ``n_candidates`` (every candidate is scored in
+        every round), tuning a decision threshold (99 scores), and measuring the final model, which costs about what
+        measuring its largest member did (measured during the search, beside other trials: on micro-mass the largest
+        took 19 s there and the whole final model 9 s alone)."""
+        measure = max((r.measure_seconds for r in self.records_ if r.oof is not None), default=0.0)
+        return 0.5 + measure + ((self.ensemble_size + 1) * n_candidates + 100) * self._score_seconds()
 
     def _set_predictor(self, y):
         ens_oof = sum(wi * r.oof for wi, r in self.ensemble_)
@@ -802,9 +913,17 @@ class AutoMLClassifier:
             out[k, va] = rec.oof[va]
         for tr, predict in fits:
             # A refit sees fewer rows than the trial's fold models did, so their mean time is an upper estimate.
-            if self._now() + rec.fit_seconds / len(folds) > self.hard_deadline_:
+            now = self._now()
+            if now + rec.fit_seconds / len(folds) > self.hard_deadline_:
                 raise TrialTooSlow(f"{rec.model} stopped at the time budget")
-            m = clone(pipe).fit(X.iloc[tr], y[tr])
+            m = clone(pipe)
+            # Boosting is stopped at the deadline by the trials' callback.
+            guard = TrialGuard(self._now, self.hard_deadline_, 1, start=now, latest=self.hard_deadline_)
+            try:
+                m.fit(X.iloc[tr], y[tr], **guard.fit_params(m))
+            finally:
+                guard.release(m)
+            guard.check()
             for k, rows in predict:
                 out[k, rows] = _predictions(m, X.iloc[rows], self.n_classes_, self.regression_)
         return out
@@ -896,13 +1015,24 @@ class AutoMLClassifier:
                         if self._now() + slowest * left > self.hard_deadline_:
                             raise TrialTooSlow("stacking reached the time budget")
                         t1 = self._now()
-                        m = make().fit(rows(part, tr), y[tr])
+                        m = make()
+                        # A LightGBM stacker is stopped at the deadline (or once it is projected to pass it) by
+                        # the same callback as the trials; the logistic and ridge stackers fit in moments.
+                        guard = TrialGuard(self._now, self.hard_deadline_, 1, start=t1, latest=self.hard_deadline_)
+                        try:
+                            m.fit(rows(part, tr), y[tr], **guard.fit_params(m))
+                        finally:
+                            guard.release(m)
+                        guard.check()
                         if scored:
                             oof[va] = _predictions(m, rows(part, va), self.n_classes_, self.regression_)
                         else:
                             holder.l2_models.append(m)
                         slowest = max(slowest, self._now() - t1)
             except Exception:  # noqa: BLE001 - a failed stacker is simply not a candidate
+                continue
+            # Measuring a stacker predicts through all of its bases: about what measuring them took.
+            if self._now() + sum(r.measure_seconds for r in bases) > self.hard_deadline_:
                 continue
             size, latency = self._measure(holder)
             score = self._score(y, oof)
