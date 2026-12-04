@@ -108,7 +108,7 @@ This is the model that this project's benchmark calls **TabICL v2** ([Qu et al. 
 ### Other models
 
 - **TabDPT** is trained on real data only: 123 OpenML datasets, with a random column as the target and the nearest rows as context. Its authors checked the training list against their two test suites ([Ma et al. 2024](#ref-ma2024tabdpt)).
-- **Mitra** studies which mixture of synthetic generators works best ([Zhang et al. 2025](#ref-zhang2025mitra)). **LimiX** trains one model for classification, regression and filling in missing values ([Zhang et al. 2025](#ref-zhang2025limix)).
+- **Mitra** studies which mixture of synthetic generators works best ([Zhang et al. 2025b](#ref-zhang2025mitra)). **LimiX** trains one model for classification, regression and filling in missing values ([Zhang et al. 2025a](#ref-zhang2025limix)).
 - **TabuLa-8B** is a different kind of model: a language model (Llama 3, 8 billion parameters) trained on 4 million tables collected from the web, which predicts from rows written as text ([Gardner et al. 2024](#ref-gardner2024large)).
 - **Benchmarks that compare them:** TabArena ([Erickson et al. 2025](#ref-erickson2025tabarena)) and BeyondArena ([Purucker et al. 2026](#ref-purucker2026beyond)). The latter finds the open models competitive up to about 100,000 rows, and tuned classical models ahead on larger and grouped data.
 
@@ -231,6 +231,6 @@ The benchmark has 55 classification tasks of the AutoML Benchmark ([Gijsbers et 
 - <a id="ref-qu2026tabiclv2"></a>Jingang Qu, David Holzmüller, Gaël Varoquaux, Marine Le Morvan (2026). TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model. *ICML 2026*. [arxiv.org/abs/2602.11139](https://arxiv.org/abs/2602.11139)
 - <a id="ref-tenachi2026tabular"></a>Wassim Tenachi, Yashar Hezaveh, Laurence Perreault Levasseur, Pierre-Luc Bacon (2026). Do Tabular Foundation Models Know Physics? Contamination, Units, and the Deterministic Limit. [arxiv.org/abs/2609.02766](https://arxiv.org/abs/2609.02766)
 - <a id="ref-ye2025closer"></a>Han-Jia Ye, Si-Yang Liu, Wei-Lun Chao (2025). A Closer Look at TabPFN v2: Understanding Its Strengths and Extending Its Capabilities. [arxiv.org/abs/2502.17361](https://arxiv.org/abs/2502.17361)
-- <a id="ref-zhang2025limix"></a>Xingxuan Zhang, Gang Ren, Han Yu, Hao Yuan, Hui Wang, Jiansheng Li et al. (2025). LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence. [arxiv.org/abs/2509.03505](https://arxiv.org/abs/2509.03505)
-- <a id="ref-zhang2025mitra"></a>Xiyuan Zhang, Danielle C. Maddix, Junming Yin, Nick Erickson, Abdul Fatir Ansari, Boran Han et al. (2025). Mitra: Mixed Synthetic Priors for Enhancing Tabular Foundation Models. [arxiv.org/abs/2510.21204](https://arxiv.org/abs/2510.21204)
+- <a id="ref-zhang2025limix"></a>Xingxuan Zhang, Gang Ren, Han Yu, Hao Yuan, Hui Wang, Jiansheng Li et al. (2025a). LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence. [arxiv.org/abs/2509.03505](https://arxiv.org/abs/2509.03505)
+- <a id="ref-zhang2025mitra"></a>Xiyuan Zhang, Danielle C. Maddix, Junming Yin, Nick Erickson, Abdul Fatir Ansari, Boran Han et al. (2025b). Mitra: Mixed Synthetic Priors for Enhancing Tabular Foundation Models. [arxiv.org/abs/2510.21204](https://arxiv.org/abs/2510.21204)
 `;export{e as default};

@@ -24,7 +24,7 @@ The hosted page is only the interface: models train on the visitor's own compute
    - it still requires the token.
 
    Requests from any other website are refused. Chrome, Edge and Firefox allow an HTTPS page to call `http://127.0.0.1`; Safari may block it.
-4. **Without a local studio,** *Try the demo* replays a recorded real session (`src/demo/fixtures.json`, about 210 KB): checks, groups of similar rows, two plans compared, live trials, results, and the models about as good as the best. Nothing is sent anywhere. Uploads and AI features say that they need the installed app.
+4. **Without a local studio,** *Try the demo* replays a recorded real session (`src/demo/fixtures.json`, about 200 KB): checks, groups of similar rows, two plans compared, live trials (three times faster than they ran, with the clock running as fast, as the Run page says), results, how the final model is built, and the models about as good as the best. Nothing is sent anywhere. Uploads and AI features say that they need the installed app.
 
 The demo code and fixtures are only in the hosted build: `__HOSTED__` is a build-time literal, so the local bundle drops them. CI checks this.
 
