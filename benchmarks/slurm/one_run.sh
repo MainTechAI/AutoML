@@ -11,11 +11,20 @@ ARGS=(--system "$SYS" --task "$TID" --fold "$FOLD" --budget "$BUDGET" --out "${R
 LOG="${LOGDIR:-logs}/b${BUDGET}_${SYS}_${TID}_f${FOLD}.log"
 mkdir -p "$(dirname "$LOG")"
 echo "$(date -Is) start hard_limit=${HARD}s host=$(hostname)" > "$LOG"
+T0=$SECONDS
 timeout --kill-after=60 "$HARD" python benchmarks/run_benchmark.py "${ARGS[@]}" >> "$LOG" 2>&1
 rc=$?
-if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
-    python benchmarks/run_benchmark.py "${ARGS[@]}" --mark-failed timeout_or_oom >> "$LOG" 2>&1
+TOOK=$((SECONDS - T0))
+# 124: stopped at the hard limit. 137: killed (SIGKILL). After the hard limit that is still the timeout (the run
+# ignored the first signal). Before it, something else killed the run: in practice the memory limit of the job.
+if [ $rc -eq 124 ] || { [ $rc -eq 137 ] && [ $TOOK -ge "$HARD" ]; }; then
+    STATUS=timeout
+elif [ $rc -eq 137 ]; then
+    STATUS=killed_out_of_memory
 elif [ $rc -ne 0 ]; then
-    python benchmarks/run_benchmark.py "${ARGS[@]}" --mark-failed "crash_rc$rc" >> "$LOG" 2>&1
+    STATUS="crash_rc$rc"
 fi
-echo "$(date -Is) done rc=$rc" >> "$LOG"
+if [ $rc -ne 0 ]; then
+    python benchmarks/run_benchmark.py "${ARGS[@]}" --mark-failed "$STATUS" --seconds "$TOOK" >> "$LOG" 2>&1
+fi
+echo "$(date -Is) done rc=$rc after ${TOOK}s" >> "$LOG"

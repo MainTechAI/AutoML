@@ -283,25 +283,25 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, an
 
 | System | Mean rank (lower is better) | Best of all systems on | Head-to-head with automl_v2 (tasks won / lost) |
 |---|---|---|---|
-| AutoGluon 1.6 (best quality) | **2.65** | 14 tasks | AutoGluon wins, 40 / 15 (significant) |
-| **automl_v2 (this project)** | **4.08** | 5 tasks | *reference* |
-| FLAML 2.8 | 6.00 | 0 | automl_v2 wins, 41 / 14 (significant) |
-| LightAutoML 0.4 | 6.16 | 3 | automl_v2 wins, 39 / 16 (significant) |
-| H2O AutoML 3.46 | 6.47 | 2 | automl_v2 wins, 46 / 9 (significant) |
-| auto-sklearn 0.15 | 6.48 | 4 | automl_v2 wins, 39 / 16 (significant) |
-| mljar-supervised 1.3 | 6.65 | 0 | automl_v2 wins, 41 / 14 (significant) |
-| CatBoost (defaults, no tuning) | 6.98 | 2 | automl_v2 wins, 44 / 11 (significant) |
-| TabICL (foundation model, CPU) | 7.52 | **18** | automl_v2 wins, 30 / 25 (significant) |
-| TabPFN v2 (foundation model, CPU) | 10.06 | 5 | automl_v2 wins, 40 / 15 (significant) |
-| LightGBM and random forest defaults, TPOT 1.1 | 9.55–10.77 | 0–1 | automl_v2 wins, 52–53 / 2–3 (significant) |
-| original `auto_ml` (2020) | 11.40 | 0 | automl_v2 wins, 53 / 2 (significant) |
+| AutoGluon 1.6 (best quality) | **2.75** | 14 tasks | AutoGluon wins, 40 / 15 (significant) |
+| **automl_v2 (this project)** | **4.21** | 5 tasks | *reference* |
+| FLAML 2.8 | 6.20 | 0 | automl_v2 wins, 41 / 14 (significant) |
+| LightAutoML 0.4 | 6.35 | 3 | automl_v2 wins, 39 / 16 (significant) |
+| H2O AutoML 3.46 | 6.64 | 2 | automl_v2 wins, 46 / 9 (significant) |
+| auto-sklearn 0.15 | 6.68 | 3 | automl_v2 wins, 39 / 16 (significant) |
+| mljar-supervised 1.3 | 6.79 | 0 | automl_v2 wins, 41 / 14 (significant) |
+| CatBoost (defaults, no tuning) | 7.18 | 2 | automl_v2 wins, 44 / 11 (significant) |
+| TabICL v2 (foundation model, CPU) | 7.25 | **18** | automl_v2 wins, 29 / 26 (significant) |
+| TabPFN v2 (foundation model, CPU) | 7.53 | 6 | automl_v2 wins, 34 / 21 (significant) |
+| LightGBM and random forest defaults, TPOT 1.1 | 9.87–11.17 | 0–1 | automl_v2 wins, 52–53 / 2–3 (significant) |
+| original `auto_ml` (2020) | 11.82 | 0 | automl_v2 wins, 53 / 2 (significant) |
 
 **30-minute budget:** AutoGluon 1.40, **automl_v2 2.08**, FLAML 2.52 (mean rank among three). automl_v2 beats FLAML on 39 of 55 tasks and loses to AutoGluon on 42; both differences are significant.
 
 **How to read it:**
 - **AutoGluon is clearly ahead,** with larger and slower models: at 5 minutes, 364 MB and 0.5 s per row, against 173 MB and 0.35 s for automl_v2.
 - **automl_v2 is second, and significantly better than every other system,** including the other open-source AutoML frameworks.
-- **The foundation models are the surprise.** On CPU, TabICL timed out on about half its runs, yet it had the single best score on 18 tasks, more than any other system. **On a GPU it finishes every run in seconds and ranks first of the 14 systems** (mean rank 2.87, against 3.03 for AutoGluon and 4.57 for automl_v2; best score on 30 tasks). It used a GPU and the others did not, so this shows the headroom, not a like-for-like result: see [the GPU run](benchmarks/RESULTS.md#foundation-models-on-a-gpu-gh200-55-tasks).
+- **The foundation models are the surprise.** On CPU with 16 GB, TabICL ran out of memory on 72 of its 165 runs, yet it had the single best score on 18 tasks, more than any other system. **On a GPU it finishes every run in seconds and ranks first of the 14 systems** (mean rank 2.87, against 3.03 for AutoGluon and 4.57 for automl_v2; best score on 30 tasks). It used a GPU and the others did not, so this shows the headroom, not a like-for-like result: see [the GPU run](benchmarks/RESULTS.md#foundation-models-on-a-gpu-gh200-55-tasks).
 - **What automl_v2 adds is what the app is built around:** limits on the deployed model, leak checks and honest evaluation.
 
 ## Architecture
