@@ -56,6 +56,28 @@
   "url": "https://arxiv.org/abs/2306.03828",
   "theme": "learned-optimizer"
  },
+ "baesens2026tabular": {
+  "title": "Tabular Foundation Models for Credit Risk Prediction: A Dedicated Review and Empirical Comparison",
+  "year": 2026,
+  "authors": [
+   "Bart Baesens",
+   "Andreas Goethals",
+   "Stefan Lessmann",
+   "Simon De Vos",
+   "Cristián Bravo",
+   "David Martens",
+   "Victor Medina-Olivares",
+   "Christophe Mues",
+   "Maria Oskarsdóttir",
+   "Seppe vanden Broucke",
+   "Tony Van Gestel",
+   "Tim Verdonck",
+   "Wouter Verbeke"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2605.18147",
+  "theme": "foundation"
+ },
  "bai2023transfer": {
   "title": "Transfer Learning for Bayesian Optimization: A Survey",
   "year": 2023,
@@ -184,6 +206,20 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2107.05847",
   "theme": "survey"
+ },
+ "bordt2024elephants": {
+  "title": "Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models",
+  "year": 2024,
+  "authors": [
+   "Sebastian Bordt",
+   "Harsha Nori",
+   "Vanessa Rodrigues",
+   "Besmira Nushi",
+   "Rich Caruana"
+  ],
+  "venue": "COLM 2024",
+  "url": "https://arxiv.org/abs/2404.06209",
+  "theme": "llm"
  },
  "bouadi2026shaping": {
   "title": "Shaping the Prior: How Synthetic Task Distributions Determine Tabular Foundation Model Quality",
@@ -378,6 +414,18 @@
   "url": "https://arxiv.org/abs/2609.37989",
   "theme": "foundation"
  },
+ "gardner2024large": {
+  "title": "Large Scale Transfer Learning for Tabular Data via Language Modeling",
+  "year": 2024,
+  "authors": [
+   "Josh Gardner",
+   "Juan C. Perdomo",
+   "Ludwig Schmidt"
+  ],
+  "venue": "NeurIPS 2024",
+  "url": "https://arxiv.org/abs/2406.12031",
+  "theme": "foundation"
+ },
  "garg2025real": {
   "title": "Real-TabPFN: Improving Tabular Foundation Models via Continued Pre-training With Real-World Data",
   "year": 2025,
@@ -445,6 +493,17 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2207.12560",
   "theme": "benchmark"
+ },
+ "gorla2026illusion": {
+  "title": "The Illusion of Generalization in Tabular Language Models",
+  "year": 2026,
+  "authors": [
+   "Aditya Gorla",
+   "Ratish Puduppully"
+  ],
+  "venue": "ICML 2026",
+  "url": "https://arxiv.org/abs/2602.04031",
+  "theme": "foundation"
  },
  "grafe2026efficient": {
   "title": "Efficient Knowledge Transfer in Federated Bayesian Optimization through Neural Network Surrogates",
@@ -1010,6 +1069,19 @@
   "url": "https://arxiv.org/abs/2502.05564",
   "theme": "foundation"
  },
+ "qu2026tabiclv2": {
+  "title": "TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model",
+  "year": 2026,
+  "authors": [
+   "Jingang Qu",
+   "David Holzmüller",
+   "Gaël Varoquaux",
+   "Marine Le Morvan"
+  ],
+  "venue": "ICML 2026",
+  "url": "https://arxiv.org/abs/2602.11139",
+  "theme": "foundation"
+ },
  "rakotoarison2022learning": {
   "title": "Learning Meta-features for AutoML",
   "year": 2022,
@@ -1130,6 +1202,19 @@
   ],
   "venue": null,
   "url": "https://arxiv.org/abs/2511.02802",
+  "theme": "foundation"
+ },
+ "tenachi2026tabular": {
+  "title": "Do Tabular Foundation Models Know Physics? Contamination, Units, and the Deterministic Limit",
+  "year": 2026,
+  "authors": [
+   "Wassim Tenachi",
+   "Yashar Hezaveh",
+   "Laurence Perreault Levasseur",
+   "Pierre-Luc Bacon"
+  ],
+  "venue": null,
+  "url": "https://arxiv.org/abs/2609.02766",
   "theme": "foundation"
  },
  "tighineanu2022transfer": {

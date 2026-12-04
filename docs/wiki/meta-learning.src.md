@@ -116,7 +116,7 @@ LLMs bring prior knowledge about algorithms and datasets in natural language.
 
 ### 6. Tabular foundation models: meta-learning taken to the limit
 
-**Idea:** instead of tuning a model per dataset, pre-train one model across millions of (mostly synthetic) datasets, so that predicting for a new table is in-context learning: the training rows are the "prompt", and there's no training or tuning.
+**Idea:** instead of tuning a model per dataset, pre-train one model across millions of (mostly synthetic) datasets, so that predicting for a new table is in-context learning: the training rows are the "prompt", and there's no training or tuning. The article [Tabular foundation models](foundation-models.md) covers these models paper by paper, including what each was trained on.
 
 - **TabPFN** solved small classification problems in under a second without tuning [@hollmann2022tabpfn].
   - Its successor outperformed all previous methods on datasets with up to 10,000 samples, beating in 2.8 seconds an ensemble of strong baselines tuned for 4 hours. It is "a learning algorithm that is itself learned across millions of synthetic datasets" [@hollmann2025accurate].
@@ -124,7 +124,7 @@ LLMs bring prior knowledge about algorithms and datasets in natural language.
     - It leads the TabArena benchmark and matches AutoGluon 1.4's four-hour tuned ensemble.
     - Its distillation engine produces a small MLP or tree ensemble for fast deployment.
 - **Larger tables:**
-  - **TabICL** builds row embeddings first, so in-context learning scales to 500,000 rows. It matches TabPFN v2 while being up to 10 times faster, and on 53 datasets with more than 10,000 rows it beat TabPFN v2 and CatBoost [@qu2025tabicl].
+  - **TabICL** builds row embeddings first, so in-context learning scales to 500,000 rows. It matches TabPFN v2 while being up to 10 times faster, and on 53 datasets with more than 10,000 rows it beat TabPFN v2 and CatBoost [@qu2025tabicl]. Its successor, TabICLv2, adds regression and was ahead of the tuned Real-TabPFN-2.5 on two benchmarks without tuning [@qu2026tabiclv2].
   - **Other models:** TabDPT scales on real data [@ma2024tabdpt], plus Mitra [@zhang2025mitra], LimiX [@zhang2025limix], TabSwift [@liu2026tabswift] and TabFM [@kong2026tabfm].
   - **Continued pre-training on curated real tables** improves TabPFN further [@garg2025real].
 - **The prior is the model:** what these models can do depends on the synthetic task distribution they are trained on, which is now studied directly [@bouadi2026shaping; @turkmen2026evaluating; @bartz-beielstein2026structured].
@@ -195,7 +195,10 @@ Following the portfolio line of work [@pfisterer2018learning; @feurer2020auto; @
 
 ### Foundation models: strong where they run
 
-In the 14-system benchmark on CPU (8 cores, 5 minutes), TabICL had the **single best score on 18 of the 55 tasks**, more than any other system. But it failed 81 of its 165 runs, mostly by timing out on test sets of up to 11,000 rows. TabPFN v2 couldn't run on 27 runs (more than 500 features or more than 10 classes). They need GPU runs to be ranked fairly (issue [#80](https://github.com/MainTechAI/AutoML/issues/80)). They are natural candidates as ensemble members for small data.
+- **On CPU** (8 cores, 16 GB, 5 minutes for the other systems), TabICLv2 had the **single best score on 18 of the 55 tasks**, more than any other system. But it failed 72 of its 165 runs, all by running out of memory, on most tasks above 10,000 rows. TabPFN v2 failed 48: 21 were too slow and 27 unsupported (more than 500 features or more than 10 classes).
+- **On a GPU**, TabICLv2 finished every run, in 8 s at the median, and ranked first of the 14 systems, ahead of AutoGluon.
+- They are natural candidates as ensemble members for small data.
+- **A caution about TabPFN v2:** the checkpoint the package loads by default was trained further on real datasets, and six of our 55 tasks are among them. The article [Tabular foundation models](foundation-models.md) has the check and the measured effect.
 
 ### Also in the search
 
