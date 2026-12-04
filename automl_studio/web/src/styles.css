@@ -438,3 +438,20 @@ table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
   vertical-align: middle; margin-right: 6px; }
 .rash-bar-range { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--iris); opacity: 0.6; }
 .rash-bar-mark { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+/* run: the plans of a comparison, one after another */
+.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(64px, 160px); gap: 12px; align-items: center;
+  padding: 10px 12px; border-radius: 14px; border: 1px solid var(--hairline); }
+.plan-list li[data-state="current"] { border-color: var(--iris); box-shadow: 0 0 0 1px var(--iris) inset; background: var(--iris-soft); }
+.plan-list li[data-state="waiting"] { opacity: 0.75; }
+.plan-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700;
+  border: 1.5px solid var(--ink-3); color: var(--ink-2); }
+.plan-list li[data-state="done"] .plan-dot { background: var(--lagoon); border-color: var(--lagoon); color: #fff; }
+.plan-list li[data-state="current"] .plan-dot { border-color: var(--iris); color: var(--ink); }
+.plan-text { gap: 2px; min-width: 0; }
+.plan-meter { height: 6px; border-radius: 99px; background: var(--glass-shade); overflow: hidden; }
+.plan-meter > span { display: block; height: 100%; background: var(--iris); border-radius: 99px; }
+.plan-list li[data-state="done"] .plan-meter > span { background: var(--lagoon); }
+@media (max-width: 520px) { .plan-list li { grid-template-columns: auto minmax(0, 1fr); } .plan-meter { grid-column: 2; } }
+.run-phase { margin: 12px 0 0; }
+@media (prefers-reduced-motion: reduce) { .meter > div { transition: none; } }

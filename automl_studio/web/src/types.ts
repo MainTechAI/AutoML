@@ -187,12 +187,41 @@ export interface ArmResult {
   fit_seconds: number;
   /** The models about as good as the best one (automl_v2 rashomon_report). Missing in results stored before it. */
   rashomon?: RashomonReport | null;
+  /** What the final model is built from (automl_v2 composition). Missing in results stored before it. */
+  composition?: Composition | null;
+}
+
+/** A model the final model uses: a trial, or a stacked model (a level-2 model on some trials' predictions). */
+export interface CompositionModel {
+  trial: number; source: string; family: string; config: string;
+  /** Cross-validated score during the search, in the metric's own terms. */
+  score: number;
+  /** Its share of the final blend; 0 when only a stacked model reads it. */
+  weight: number;
+  stacked: boolean;
+  /** A stacked model: the trials it reads. */
+  reads: number[];
+  /** A stacked model: the family of its level-2 model (logreg, ridge or lightgbm). */
+  level2: string | null;
+  /** A stacked model that also reads the table's own columns. */
+  with_columns: boolean;
+}
+
+export interface Composition {
+  task: Task; metric: string;
+  /** "single": one trial, nothing to draw. */
+  kind: "single" | "ensemble";
+  score: number | null;
+  final: { trial: number; weight: number }[];
+  models: CompositionModel[];
 }
 
 /** One candidate of the search inside a Rashomon set (automl_v2.rashomon). Scores are in the metric's own terms. */
 export interface RashomonMember {
   trial: number; source: string; family: string; config: string; score: number; error: number; gap_pct: number;
   fit_seconds: number; ensemble_weight: number; is_best: boolean; is_simple: boolean; has_predictions: boolean;
+  /** A stacked model: the trials it reads. Missing in reports stored before it. */
+  reads?: { trial: number; family: string }[];
 }
 
 /** A training row where the members' predicted probabilities differ most. ``table_row``: its row in the uploaded table. */
