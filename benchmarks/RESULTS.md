@@ -89,7 +89,7 @@ Ranks 4 to 8 and 10 to 14 keep their order (FLAML 6.53 … auto_ml 12.35); every
 - **Sharing the GPU cost four runs.** Two runs at a time shared the GPU. Four TabICL runs failed that way: two with CUDA out of memory, and two killed for host memory when two Fashion-MNIST runs overlapped. They were rerun alone, where all four finished. Their first records are in the archive under `failed_while_sharing/`.
 - **Subsampling.** TabPFN v2 uses at most 10,000 training rows. TabICL's 100,000-row cap was never reached.
 - **Prediction is slow for one row** (0.8 s on the GPU; on CPU 18 s for TabICL and 86 s for TabPFN v2), because the model reads the training table at prediction time.
-- **Pretraining data.** TabICL v2 is pretrained on synthetic tables only. TabPFN v2's default checkpoint was trained further on real datasets, and six of the 55 tasks are among them ([details](#has-tabpfn-v2-seen-the-test-data-december-4)).
+- **Pretraining data.** TabICL v2 is pretrained on synthetic tables only. TabPFN v2's default checkpoint was trained further on real datasets, and six of the 55 tasks are among them. Its gain over the original synthetic-only checkpoint is no larger on those six than on other tasks; with the original, TabPFN v2 would be 10th (7.60) instead of 9th ([details](#has-tabpfn-v2-seen-the-test-data-december-4)).
 
 **Reproducing it**
 
@@ -177,7 +177,40 @@ A pretrained model can have seen a benchmark's datasets during its own training.
 | Click_prediction_small | 35,953 | the same data under another id (41434; the task uses 42733) |
 | okcupid-stem | 45,710 | another version of the same source (45067, 26,677 rows; the task uses 42734, 50,789 rows) |
 
-**The measurement.** The original synthetic-only checkpoint was run on the same GH200, tasks, folds and seeds (138 runs, `FM_TABPFN_CHECKPOINT`). Results: pending collection.
+**The measurement.** The original synthetic-only checkpoint (`tabpfn-v2-classifier.ckpt`) was run on the same GH200, the same 46 tasks TabPFN v2 supports, the same 3 folds and seeds, two runs at a time as before (138 runs, chosen with `FM_TABPFN_CHECKPOINT`). If the default checkpoint had memorised the six datasets, its gain over the original would be larger on them than on comparable tasks it has not seen.
+
+The error is 1 − ROC-AUC (binary tasks) or the log loss (multiclass), averaged over the 3 folds. The error reduction is how much smaller the default checkpoint's error is than the original's, so a positive value means the default is better.
+
+| Task | Original (synthetic only) | Default (real data) | Error reduction | Folds won by the default |
+|---|---|---|---|---|
+| PhishingWebsites (ROC-AUC) | 0.9958 | 0.9969 | +26.9% | 3 of 3 |
+| Amazon_employee_access (ROC-AUC) | 0.7950 | 0.8052 | +5.0% | 3 of 3 |
+| Click_prediction_small (ROC-AUC) | 0.6488 | 0.6472 | −0.5% | 2 of 3 |
+| bank-marketing (ROC-AUC) | 0.9365 | 0.9381 | +2.4% | 3 of 3 |
+| okcupid-stem (log loss) | 0.5901 | 0.5896 | +0.1% | 2 of 3 |
+| connect-4 (log loss) | 0.5601 | 0.5360 | +4.3% | 3 of 3 |
+| **The six in the training list** | | | median +3.3% (mean +6.4%) | 5 of 6 tasks, 16 of 18 folds |
+| The 11 other large tasks (31,018 to 91,589 rows) | | | median +1.7% (mean +5.9%) | 10 of 11 tasks, 28 of 33 folds |
+| The 29 small tasks (not in the list) | | | median +2.5% (mean +5.0%) | 25 of 29 tasks, 64 of 87 folds |
+
+- **The gain is not larger on the six.** One-sided Mann-Whitney test of whether the error reduction is larger on the six: p = 0.48 against the 11 other large tasks, p = 0.49 against all 40 tasks not in the list.
+- **The default checkpoint is better almost everywhere.** Its error is lower on 40 of the 46 tasks (Wilcoxon signed-rank test on the error reduction, p = 9×10⁻⁹). That holds on the 29 small tasks, which are not in its training list (25 of 29, p = 2×10⁻⁵), and on the 11 other large tasks (10 of 11, p = 0.002). On the six alone it is 5 of 6 (p = 0.09).
+- **What this comparison could detect.** With six tasks, an extra error reduction of about 8 percentage points on each of them would be found 80% of the time (against the other large tasks; about 6 points against all 40). That is several times the typical gain (median +1.7% to +3.3% per group). A smaller effect, or a large effect on one or two of the six, could go unnoticed.
+- **In the GPU table.** With the original checkpoint, TabPFN v2's mean rank is 7.60 (6.35–8.84) instead of 7.20, and it is 10th instead of 9th: it changes places with CatBoost (7.49). It is the best system on 5 tasks instead of 6, and the tasks won by it / by automl_v2 are 20 / 35 instead of 23 / 32 (Holm p = 0.009 instead of 0.02). No other system's mean rank moves by more than 0.05, and the other 13 keep their order.
+
+**What we conclude.** The data show no sign that the default checkpoint's scores on the six tasks are inflated by having trained on them: its advantage over the original is about the same on tasks it has not seen. Its training on real data seems to make it better in general, not on these datasets in particular. We keep the default checkpoint in the tables, with the note on the six tasks.
+
+**What stays open.**
+
+- **A small effect.** No larger gain on six tasks is not proof that nothing was memorised. An effect of a few points, or one confined to one or two datasets, would not show here.
+- **A difference would not have been proof either.** The default checkpoint was also trained on other large real tables, so it may simply be better on large tables. Large gains occur on tasks outside the list too: PhishingWebsites' +26.9% is matched by shuttle (+32.8%) and nomao (+15.1%). That is why the comparison is with the other large tasks.
+- **Which model the default checkpoint is.** That it is the Real-TabPFN model is still an inference (see above).
+
+**Cost and reproduction.**
+
+- Cost: 30 min 31 s of one GH200 (Slurm job 3715561, about 100 GPU BU).
+- `python benchmarks/fm_training_overlap.py` prints every number above, including the GPU table with each checkpoint, and writes [`results/summary_tabpfn_v2_checkpoints.csv`](results/summary_tabpfn_v2_checkpoints.csv).
+- [`results/amlb_roihu_tabpfn_v2_original_2026-12.tgz`](results/amlb_roihu_tabpfn_v2_original_2026-12.tgz) has the 138 result JSONs, logs, job list, job script, GPU usage log, Slurm accounting, the SHA-256 of both checkpoints and `SHA256SUMS`.
 
 **Other models.** TabDPT, which this benchmark has not run, lists its 123 training datasets: 17 of the 55 tasks are among them with the same OpenML dataset id, and 3 more under the same name with another id.
 

@@ -200,7 +200,7 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 - **On CPU** (8 cores, 16 GB, 5 minutes for the other systems), TabICLv2 had the **single best score on 18 of the 55 tasks**, more than any other system. But it failed 72 of its 165 runs, all by running out of memory, on most tasks above 10,000 rows. TabPFN v2 failed 48: 21 were too slow and 27 unsupported (more than 500 features or more than 10 classes).
 - **On a GPU**, TabICLv2 finished every run, in 8 s at the median, and ranked first of the 14 systems, ahead of AutoGluon.
 - They are natural candidates as ensemble members for small data.
-- **A caution about TabPFN v2:** the checkpoint the package loads by default was trained further on real datasets, and six of our 55 tasks are among them. The article [Tabular foundation models](foundation-models.md) has the check and the measured effect.
+- **A caution about TabPFN v2:** the checkpoint the package loads by default was trained further on real datasets, and six of our 55 tasks are among them. Its gain over the original synthetic-only checkpoint is no larger on those six than on other tasks, but six tasks can only show a large effect. The article [Tabular foundation models](foundation-models.md) has the check and the measured effect.
 
 ### Also in the search
 
