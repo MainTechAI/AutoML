@@ -486,3 +486,11 @@ table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
 }
 @media (prefers-reduced-motion: reduce) { .compo-node rect, .compo-edge path { transition: none; } }
 .rash-reads { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+/* wiki: the target of an in-page link (a reference or a heading), marked until the next jump or a click elsewhere */
+.wiki .wiki-target { background: var(--iris-soft); box-shadow: 0 0 0 2px var(--iris); border-radius: 8px; outline: none; }
+.wiki li.wiki-target { padding: 6px 10px; margin-left: -10px; margin-right: -10px; animation: wiki-mark 1.6s ease-out 1; }
+.wiki h1.wiki-target, .wiki h2.wiki-target, .wiki h3.wiki-target, .wiki h4.wiki-target { padding: 2px 8px; margin-left: -8px; }
+.wiki a.wiki-target { padding: 0 3px; }
+.wiki .wiki-back { min-height: 32px; padding: 4px 10px; border-color: var(--iris); background: var(--glass-strong); font-size: 13px; font-family: var(--text); font-weight: 600; vertical-align: middle; }
+@keyframes wiki-mark { from { box-shadow: 0 0 0 6px var(--iris); } to { box-shadow: 0 0 0 2px var(--iris); } }
+@media (prefers-reduced-motion: reduce) { .wiki li.wiki-target { animation: none; } }

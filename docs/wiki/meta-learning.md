@@ -17,7 +17,7 @@
   - **Portfolios** of complementary configurations, evaluated before any other search ([Pfisterer et al. 2018](#ref-pfisterer2018learning); [Feurer et al. 2020](#ref-feurer2020auto); [Salinas & Erickson 2023](#ref-salinas2023tabrepo)).
   - **Ensembling** what the search found ([Erickson et al. 2020](#ref-erickson2020autogluon); [Erickson et al. 2025](#ref-erickson2025tabarena)).
   - **Foundation models on small and medium data** ([Hollmann et al. 2025](#ref-hollmann2025accurate); [Grinsztajn et al. 2025](#ref-grinsztajn2025tabpfn); [Qu et al. 2025](#ref-qu2025tabicl)).
-- **Mixed evidence:** choosing configurations from "similar" datasets using dataset statistics (meta-features). It helped in early work ([Feurer et al. 2015](#ref-feurer2015initializing)), but recent studies find that better dataset representations don't reliably make the warm start better ([Płudowski et al. 2024](#ref-pudowski2024rethinking); [Zajko & Woźnica 2025](#ref-zajko2025encoders)).
+- **Mixed evidence:** choosing configurations from "similar" datasets using dataset statistics (meta-features). It helped in early work ([Feurer et al. 2015b](#ref-feurer2015initializing)), but recent studies find that better dataset representations don't reliably make the warm start better ([Płudowski et al. 2024](#ref-pudowski2024rethinking); [Zajko & Woźnica 2025](#ref-zajko2025encoders)).
 - **In this project:**
   - **A similarity-based warm start** gave no detectable benefit on 52 held-out datasets.
   - **A portfolio learned on 100 datasets** is significantly better at 30-minute budgets, so it ships (see [What AutoML Studio does](#what-automl-studio-does)).
@@ -35,8 +35,8 @@ The same idea has a broader meaning in deep learning (few-shot learning, learned
 **Idea:** describe each dataset by meta-features (number of rows and columns, class balance, statistical and information-theoretic measures, or the scores of quick "landmarker" models), find the most similar earlier datasets, and start the search with the configurations that were best there.
 
 - **Origin:** Feurer, Springenberg and Hutter start sequential model-based BO from configurations that did well on similar datasets.
-  - On 57 datasets this gave **mild improvements** for low-dimensional HPO, and **substantial improvements** for the combined algorithm selection and hyperparameter optimisation (CASH) problem ([Feurer et al. 2015](#ref-feurer2015initializing)).
-  - auto-sklearn 1.0 combined this warm start with ensembles built from the models evaluated during the search, and won the first phase of the ChaLearn AutoML challenge ([Feurer et al. 2015](#ref-feurer2015efficient)).
+  - On 57 datasets this gave **mild improvements** for low-dimensional HPO, and **substantial improvements** for the combined algorithm selection and hyperparameter optimisation (CASH) problem ([Feurer et al. 2015b](#ref-feurer2015initializing)).
+  - auto-sklearn 1.0 combined this warm start with ensembles built from the models evaluated during the search, and won the first phase of the ChaLearn AutoML challenge ([Feurer et al. 2015a](#ref-feurer2015efficient)).
 - **Which meta-features:** they have been described and computed inconsistently, which makes many studies hard to reproduce. Rivolli et al. systematised them and released the MFE extractor (pymfe) ([Rívolli et al. 2022](#ref-rivolli2022meta)).
 - **Learned meta-features** replace the hand-made ones with a neural network:
   - **Siamese networks:** distances between datasets match the distances between their best hyperparameters ([Kim et al. 2017](#ref-kim2017learning)).
@@ -105,8 +105,8 @@ The same idea has a broader meaning in deep learning (few-shot learning, learned
 LLMs bring prior knowledge about algorithms and datasets in natural language.
 
 - **As the optimiser:** prompted with descriptions of the dataset and model, LLMs suggested configurations that, within constrained budgets, matched or beat BO on standard benchmarks ([Zhang et al. 2023](#ref-zhang2023hyperparameter)).
-- **Inside BO:** LLAMBO frames BO in natural language ([Liu et al. 2024](#ref-liu2024enhance)).
-- **As agents** that run the tuning or a whole pipeline ([Liu et al. 2024](#ref-liu2024agent); [Trirat et al. 2024](#ref-trirat2024automl)).
+- **Inside BO:** LLAMBO frames BO in natural language ([Liu et al. 2024b](#ref-liu2024enhance)).
+- **As agents** that run the tuning or a whole pipeline ([Liu et al. 2024a](#ref-liu2024agent); [Trirat et al. 2024](#ref-trirat2024automl)).
 - **Engineering features from the dataset's description** (CAAFE) ([Hollmann et al. 2023](#ref-hollmann2023automated)).
 - **As in-context meta-learners:** recommending competitive models and hyperparameters from dataset metadata without search, better when the prompt includes results from earlier tasks ([Hili et al. 2025](#ref-hili2025llms)).
 - **Newer work:**
@@ -127,7 +127,7 @@ LLMs bring prior knowledge about algorithms and datasets in natural language.
     - Its distillation engine produces a small MLP or tree ensemble for fast deployment.
 - **Larger tables:**
   - **TabICL** builds row embeddings first, so in-context learning scales to 500,000 rows. It matches TabPFN v2 while being up to 10 times faster, and on 53 datasets with more than 10,000 rows it beat TabPFN v2 and CatBoost ([Qu et al. 2025](#ref-qu2025tabicl)). Its successor, TabICLv2, adds regression and was ahead of the tuned Real-TabPFN-2.5 on two benchmarks without tuning ([Qu et al. 2026](#ref-qu2026tabiclv2)).
-  - **Other models:** TabDPT scales on real data ([Ma et al. 2024](#ref-ma2024tabdpt)), plus Mitra ([Zhang et al. 2025](#ref-zhang2025mitra)), LimiX ([Zhang et al. 2025](#ref-zhang2025limix)), TabSwift ([Liu & Ye 2026](#ref-liu2026tabswift)) and TabFM ([Kong et al. 2026](#ref-kong2026tabfm)).
+  - **Other models:** TabDPT scales on real data ([Ma et al. 2024](#ref-ma2024tabdpt)), plus Mitra ([Zhang et al. 2025b](#ref-zhang2025mitra)), LimiX ([Zhang et al. 2025a](#ref-zhang2025limix)), TabSwift ([Liu & Ye 2026](#ref-liu2026tabswift)) and TabFM ([Kong et al. 2026](#ref-kong2026tabfm)).
   - **Continued pre-training on curated real tables** improves TabPFN further ([Garg et al. 2025](#ref-garg2025real)).
 - **The prior is the model:** what these models can do depends on the synthetic task distribution they are trained on, which is now studied directly ([Bouadi et al. 2026](#ref-bouadi2026shaping); [Türkmen et al. 2026](#ref-turkmen2026evaluating); [Bartz-Beielstein 2026](#ref-bartz-beielstein2026structured)).
 - **Their behaviour is being probed** ([McCarter 2025](#ref-mccarter2025exactly); [Ye et al. 2025](#ref-ye2025closer)).
@@ -204,7 +204,7 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 
 ### Also in the search
 
-- **Ensemble selection** over out-of-fold predictions and **stacking** follow the auto-sklearn and AutoGluon designs ([Feurer et al. 2015](#ref-feurer2015efficient); [Erickson et al. 2020](#ref-erickson2020autogluon)).
+- **Ensemble selection** over out-of-fold predictions and **stacking** follow the auto-sklearn and AutoGluon designs ([Feurer et al. 2015a](#ref-feurer2015efficient); [Erickson et al. 2020](#ref-erickson2020autogluon)).
 - The baselines on the Results page ("Better than guessing?") are the evaluation-side counterpart: every result is compared with what no learning at all would achieve.
 - **Many near-best models:** a search usually ends with several candidates, often of different families, that score almost as well as the winner. The article [Rashomon sets](rashomon-sets.md) covers what such sets are, how their models differ, and how large they were in this project's benchmark and searches.
 
@@ -237,8 +237,8 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 - <a id="ref-deshwal2024sample"></a>Aryan Deshwal, Sait Cakmak, Yuhou Xia, David Eriksson (2024). Sample-Efficient Bayesian Optimization with Transfer Learning for Heterogeneous Search Spaces. [arxiv.org/abs/2409.05325](https://arxiv.org/abs/2409.05325)
 - <a id="ref-erickson2020autogluon"></a>Nick Erickson, Jonas Mueller, Alexander Shirkov, Hang Zhang, Pedro Larroy, Mu Li et al. (2020). AutoGluon-Tabular: Robust and Accurate AutoML for Structured Data. [arxiv.org/abs/2003.06505](https://arxiv.org/abs/2003.06505)
 - <a id="ref-erickson2025tabarena"></a>Nick Erickson, Lennart Purucker, Andrej Tschalzev, David Holzmüller, Prateek Mutalik Desai, David Salinas et al. (2025). TabArena: A Living Benchmark for Machine Learning on Tabular Data. [arxiv.org/abs/2506.16791](https://arxiv.org/abs/2506.16791)
-- <a id="ref-feurer2015efficient"></a>Matthias Feurer, Aaron Klein, Katharina Eggensperger, Jost Tobias Springenberg, Manuel Blum, Frank Hutter (2015). Efficient and robust automated machine learning. *Neural Information Processing Systems*. [proceedings.neurips.cc/paper_files/paper/2015/file/11d0e6287202fced83f79975ec59a3a6-Paper.pdf](https://proceedings.neurips.cc/paper_files/paper/2015/file/11d0e6287202fced83f79975ec59a3a6-Paper.pdf)
-- <a id="ref-feurer2015initializing"></a>Matthias Feurer, Jost Tobias Springenberg, Frank Hutter (2015). Initializing Bayesian Hyperparameter Optimization via Meta-Learning. *Proceedings of the AAAI Conference on Artificial Intelligence*. [doi.org/10.1609/aaai.v29i1.9354](https://doi.org/10.1609/aaai.v29i1.9354)
+- <a id="ref-feurer2015efficient"></a>Matthias Feurer, Aaron Klein, Katharina Eggensperger, Jost Tobias Springenberg, Manuel Blum, Frank Hutter (2015a). Efficient and robust automated machine learning. *Neural Information Processing Systems*. [proceedings.neurips.cc/paper_files/paper/2015/file/11d0e6287202fced83f79975ec59a3a6-Paper.pdf](https://proceedings.neurips.cc/paper_files/paper/2015/file/11d0e6287202fced83f79975ec59a3a6-Paper.pdf)
+- <a id="ref-feurer2015initializing"></a>Matthias Feurer, Jost Tobias Springenberg, Frank Hutter (2015b). Initializing Bayesian Hyperparameter Optimization via Meta-Learning. *Proceedings of the AAAI Conference on Artificial Intelligence*. [doi.org/10.1609/aaai.v29i1.9354](https://doi.org/10.1609/aaai.v29i1.9354)
 - <a id="ref-feurer2020auto"></a>Matthias Feurer, Katharina Eggensperger, Stefan Falkner, Marius Lindauer, Frank Hutter (2020). Auto-Sklearn 2.0: Hands-free AutoML via Meta-Learning. [arxiv.org/abs/2007.04074](https://arxiv.org/abs/2007.04074)
 - <a id="ref-franceschi2025hyperparameter"></a>Luca Franceschi, Michele Donini, Valerio Perrone, Aaron Klein, Cédric Archambeau, Matthias Seeger et al. (2025). Hyperparameter Optimization in Machine Learning. *Foundations and Trends® in Machine Learning*. [arxiv.org/abs/2410.22854](https://arxiv.org/abs/2410.22854)
 - <a id="ref-fredsgaard2026icicle"></a>Laurits Fredsgaard, Michael Riis Andersen, Mikkel N. Schmidt (2026). ICICLE: In-Context Inference for Curve-Learning Extrapolation. [arxiv.org/abs/2611.24469](https://arxiv.org/abs/2611.24469)
@@ -267,8 +267,8 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 - <a id="ref-lee2025cost"></a>Dong Bok Lee, Aoxuan Silvia Zhang, Byungjoo Kim, Junhyeon Park, Steven Adriaensen, Juho Lee et al. (2025). Cost-Sensitive Freeze-thaw Bayesian Optimization for Efficient Hyperparameter Tuning. [arxiv.org/abs/2510.21379](https://arxiv.org/abs/2510.21379)
 - <a id="ref-lindauer2021smac3"></a>Marius Lindauer, Katharina Eggensperger, Matthias Feurer, André Biedenkapp, Difan Deng, Carolin Benjamins et al. (2021). SMAC3: A Versatile Bayesian Optimization Package for Hyperparameter Optimization. [arxiv.org/abs/2109.09831](https://arxiv.org/abs/2109.09831)
 - <a id="ref-liu2026tabswift"></a>Si-Yang Liu, Han-Jia Ye (2026). TabSwift: An Efficient Tabular Foundation Model with Row-Wise Attention. [arxiv.org/abs/2606.07345](https://arxiv.org/abs/2606.07345)
-- <a id="ref-liu2024agent"></a>Siyi Liu, Chen Gao, Yong Li (2024). Large Language Model Agent for Hyper-Parameter Optimization. [arxiv.org/abs/2402.01881](https://arxiv.org/abs/2402.01881)
-- <a id="ref-liu2024enhance"></a>Tennison Liu, Nicolás Astorga, Nabeel Seedat, Mihaela van der Schaar (2024). Large Language Models to Enhance Bayesian Optimization. [arxiv.org/abs/2402.03921](https://arxiv.org/abs/2402.03921)
+- <a id="ref-liu2024agent"></a>Siyi Liu, Chen Gao, Yong Li (2024a). Large Language Model Agent for Hyper-Parameter Optimization. [arxiv.org/abs/2402.01881](https://arxiv.org/abs/2402.01881)
+- <a id="ref-liu2024enhance"></a>Tennison Liu, Nicolás Astorga, Nabeel Seedat, Mihaela van der Schaar (2024b). Large Language Models to Enhance Bayesian Optimization. [arxiv.org/abs/2402.03921](https://arxiv.org/abs/2402.03921)
 - <a id="ref-ma2024tabdpt"></a>Junwei Ma, Valentin Thomas, Rasa Hosseinzadeh, Alex Labach, Hamidreza Kamkari, Jesse C. Cresswell et al. (2024). TabDPT: Scaling Tabular Foundation Models on Real Data. [arxiv.org/abs/2410.18164](https://arxiv.org/abs/2410.18164)
 - <a id="ref-mccarter2025exactly"></a>Calvin McCarter (2025). What exactly has TabPFN learned to do?. [arxiv.org/abs/2502.08978](https://arxiv.org/abs/2502.08978)
 - <a id="ref-mohr2022learning"></a>Felix Mohr, Jan N. van Rijn (2022). Learning Curves for Decision Making in Supervised Machine Learning: A Survey. [arxiv.org/abs/2201.12150](https://arxiv.org/abs/2201.12150)
@@ -306,8 +306,8 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 - <a id="ref-ye2025closer"></a>Han-Jia Ye, Si-Yang Liu, Wei-Lun Chao (2025). A Closer Look at TabPFN v2: Understanding Its Strengths and Extending Its Capabilities. [arxiv.org/abs/2502.17361](https://arxiv.org/abs/2502.17361)
 - <a id="ref-zajko2025encoders"></a>Antoni Zajko, Katarzyna Woźnica (2025). Are encoders able to learn landmarkers for warm-starting of Hyperparameter Optimization?. [arxiv.org/abs/2507.12604](https://arxiv.org/abs/2507.12604)
 - <a id="ref-zhang2023hyperparameter"></a>Michael R. Zhang, Nishkrit Desai, Juhan Bae, Jonathan Lorraine, Jimmy Ba (2023). Using Large Language Models for Hyperparameter Optimization. [arxiv.org/abs/2312.04528](https://arxiv.org/abs/2312.04528)
-- <a id="ref-zhang2025limix"></a>Xingxuan Zhang, Gang Ren, Han Yu, Hao Yuan, Hui Wang, Jiansheng Li et al. (2025). LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence. [arxiv.org/abs/2509.03505](https://arxiv.org/abs/2509.03505)
-- <a id="ref-zhang2025mitra"></a>Xiyuan Zhang, Danielle C. Maddix, Junming Yin, Nick Erickson, Abdul Fatir Ansari, Boran Han et al. (2025). Mitra: Mixed Synthetic Priors for Enhancing Tabular Foundation Models. [arxiv.org/abs/2510.21204](https://arxiv.org/abs/2510.21204)
+- <a id="ref-zhang2025limix"></a>Xingxuan Zhang, Gang Ren, Han Yu, Hao Yuan, Hui Wang, Jiansheng Li et al. (2025a). LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence. [arxiv.org/abs/2509.03505](https://arxiv.org/abs/2509.03505)
+- <a id="ref-zhang2025mitra"></a>Xiyuan Zhang, Danielle C. Maddix, Junming Yin, Nick Erickson, Abdul Fatir Ansari, Boran Han et al. (2025b). Mitra: Mixed Synthetic Priors for Enhancing Tabular Foundation Models. [arxiv.org/abs/2510.21204](https://arxiv.org/abs/2510.21204)
 - <a id="ref-zhang2026partition"></a>Jiachen Zhang, Yu Tang, Li Zhu (2026). Partition Scores Are Not System Scores: Deployment-Fidelity Gaps in Decomposed Algorithm Selection. [arxiv.org/abs/2609.13785](https://arxiv.org/abs/2609.13785)
 - <a id="ref-zhu2026llm"></a>Darren Zhu, Daren Ler (2026). LLM-Driven Performance-Space Augmentation for Meta-Learning-Based Algorithm Selection. [arxiv.org/abs/2605.09518](https://arxiv.org/abs/2605.09518)
 - <a id="ref-ozturk2022zero"></a>Ekrem Öztürk, Fabio Ferreira, Hadi S. Jomaa, Lars Schmidt-Thieme, Josif Grabocka, Frank Hutter (2022). Zero-Shot AutoML with Pretrained Models. [arxiv.org/abs/2206.08476](https://arxiv.org/abs/2206.08476)

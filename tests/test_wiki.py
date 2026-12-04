@@ -28,6 +28,26 @@ def test_articles_are_up_to_date_and_citations_resolve():
         assert cited and cited == listed  # every citation has its entry, and only cited works are listed
 
 
+def test_a_citation_label_names_one_reference():
+    """Two works with the same author and year (e.g. Black et al. 2022) are told apart as 2022a and 2022b, in the
+    citations and in the reference list, so a reader can see which entry a citation means."""
+    build = _build()
+    refs = json.loads((WIKI / "references.json").read_text(encoding="utf-8"))
+    fake = {"x": dict(authors=["A. Black", "B. C", "H. I"], year=2022, title="Beta"),
+            "y": dict(authors=["D. Black", "E. F", "J. K"], year=2022, title="Alpha"),
+            "z": dict(authors=["G. White"], year=2022, title="Gamma")}
+    assert build.labels(["x", "y", "z"], fake) == {"y": "2022a", "x": "2022b", "z": "2022"}  # by title
+    for src in sorted(WIKI.glob("*.src.md")):
+        out = build.build(src, refs)
+        cites = set(re.findall(r"\[([^\]]+)\]\(#ref-([^)]+)\)", out))
+        label_of = {}
+        for label, key in cites:
+            assert label_of.setdefault(label, key) == key, (src.name, label)  # one label, one reference
+        for label, key in cites:
+            year = label.rsplit(" ", 1)[1]
+            assert f'<a id="ref-{key}"></a>' in out and f"({year})." in out.split(f'<a id="ref-{key}"></a>')[1].split("\n")[0]
+
+
 def test_every_reference_has_a_title_year_authors_and_a_link():
     refs = json.loads((WIKI / "references.json").read_text(encoding="utf-8"))
     for key, r in refs.items():
