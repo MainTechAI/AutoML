@@ -299,6 +299,16 @@
   "url": "https://doi.org/10.1007/978-3-030-67024-5",
   "theme": "survey"
  },
+ "breiman2001statistical": {
+  "title": "Statistical Modeling: The Two Cultures",
+  "year": 2001,
+  "authors": [
+   "Leo Breiman"
+  ],
+  "venue": "Statistical Science",
+  "url": "https://doi.org/10.1214/ss/1009213726",
+  "theme": "rashomon"
+ },
  "caruana2004ensemble": {
   "title": "Ensemble Selection from Libraries of Models",
   "year": 2004,
@@ -800,6 +810,18 @@
   "url": "https://arxiv.org/abs/2509.17105",
   "theme": "learned-optimizer"
  },
+ "hastie2009elements": {
+  "title": "The Elements of Statistical Learning: Data Mining, Inference, and Prediction",
+  "year": 2009,
+  "authors": [
+   "Trevor Hastie",
+   "Robert Tibshirani",
+   "Jerome Friedman"
+  ],
+  "venue": "Springer Series in Statistics, 2nd edition",
+  "url": "https://doi.org/10.1007/b94608",
+  "theme": "rashomon"
+ },
  "hili2025llms": {
   "title": "LLMs as In-Context Meta-Learners for Model and Hyperparameter Selection",
   "year": 2025,
@@ -1271,6 +1293,19 @@
   "venue": null,
   "url": "https://arxiv.org/abs/2206.08476",
   "theme": "portfolio"
+ },
+ "paes2023inevitability": {
+  "title": "On the Inevitability of the Rashomon Effect",
+  "year": 2023,
+  "authors": [
+   "Lucas Monteiro Paes",
+   "Rodrigo Cruz",
+   "Flavio P. Calmon",
+   "Mario Diaz"
+  ],
+  "venue": "IEEE International Symposium on Information Theory (ISIT) 2023",
+  "url": "https://doi.org/10.1109/ISIT54713.2023.10206657",
+  "theme": "rashomon"
  },
  "parikh2026why": {
   "title": "Why are there many equally good models? An Anatomy of the Rashomon Effect",
