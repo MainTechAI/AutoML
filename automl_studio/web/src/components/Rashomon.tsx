@@ -256,6 +256,9 @@ export default function Rashomon({ report, target, openGuide }: { report: Rashom
           {d !== null && t.members_with_predictions < t.set_size && (
             <p className="muted small">The search keeps the validation predictions only of its best trials (25 at most) and its stacked models, so this covers {t.members_with_predictions} of these {t.set_size}; with all of them the models could only disagree more.</p>
           )}
+          {d !== null && metric === "roc_auc" && (report.classes ?? []).length === 2 && (
+            <p className="muted small">ROC AUC only measures how well a model ranks the rows, so two models can tie on it while one gives a higher probability to every row. Part of this disagreement can be such a shift, not a different ranking.</p>
+          )}
         </div>
       )}
       {others > 0 && <Advice t={t} />}
