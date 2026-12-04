@@ -425,3 +425,16 @@ table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; t
 .wiki h2:last-of-type + ul li { font-size: 14px; }
 .wiki .wiki-table td, .wiki .wiki-table th { white-space: normal; max-width: none; overflow: visible; }
 .guide-metrics td { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
+/* results: models about as good as the best (a Rashomon set) */
+.rash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.rash-headline { margin: 0; font-family: var(--display); font-size: clamp(20px, 2.4vw, 26px); font-weight: 600; line-height: 1.25; }
+.rash-model { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.badge.rash-mark { font-size: 12px; padding: 1px 8px; }
+.badge.rash-mark.strong { background: var(--iris-soft); color: var(--ink); }
+table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
+.rash-config { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { table.data.rash-members td.wrap { min-width: 128px; max-width: 140px; } table.data.rash-members th, table.data.rash-members td { padding: 8px; } }
+.rash-bar { display: inline-block; position: relative; width: 72px; height: 8px; border-radius: 99px; background: var(--glass-shade);
+  vertical-align: middle; margin-right: 6px; }
+.rash-bar-range { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--iris); opacity: 0.6; }
+.rash-bar-mark { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--ink); }

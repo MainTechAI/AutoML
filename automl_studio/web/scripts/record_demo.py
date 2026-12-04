@@ -2,6 +2,7 @@
 
     python -m automl_studio --no-browser --port 8765 &      # a studio with an empty AUTOML_STUDIO_HOME
     python automl_studio/web/scripts/record_demo.py data.csv TARGET
+    # the demo's table: python automl_studio/web/scripts/demo_data.py customer_churn.csv  (TARGET: churned)
 
 Uploads the table, profiles it, takes the presets, runs two plans (60 s each) and stores every response the
 UI needs plus the run's progress events, so the demo replays a real run. Use synthetic or public data only:

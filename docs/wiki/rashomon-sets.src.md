@@ -4,7 +4,7 @@
 
 ## In short
 
-- **What it is:** the **Rashomon set** is every model whose error is within a small tolerance of the best model's error. The name is Breiman's "Rashomon effect", after Kurosawa's film in which witnesses give different accounts of one event [@rudin2024amazing].
+- **What it is:** the **Rashomon set** is every model whose error is within a small tolerance of the best model's error. The name is Breiman's "Rashomon Effect", after Kurosawa's film in which witnesses of one incident tell very different stories [@breiman2001statistical; @rudin2024amazing].
 - **Why it matters:** models in the set score alike but are not alike.
   - **They predict differently for individual rows.** On a recidivism dataset, 44% of the people got a different prediction from at least one linear classifier whose training error was within one percentage point of the best [@marx2020predictive].
   - **They rely on different features** [@fisher2019all; @dong2020exploring], **differ in fairness** [@coston2021characterizing] and **behave differently when the data change** [@damour2022underspecification].
@@ -16,6 +16,11 @@
 
 ## What a Rashomon set is
 
+- **Where the name comes from.** Breiman introduced it in 2001: "What I call the Rashomon Effect is that there is often a multitude of different descriptions [equations f(x)] in a class of functions giving about the same minimum error rate" [@breiman2001statistical].
+  - **His main example is subset selection.** With 30 variables there are about 140,000 five-variable linear regressions, and generally many of them have a residual sum of squares within 1.0% of the lowest. He shows three such equations built on different variables: "each one tells a different story about which variables are important."
+  - **Trees and neural networks too.** Removing a random 2 to 3% of the data can give a quite different tree with almost the same test error. 100 runs of a small neural network from new random initial weights found 32 distinct minima with about equal test error.
+  - **He tied it to instability:** when many models have about the same error, a slight change in the data makes the procedure jump from one to another. His remedy was to aggregate over them. He cites bagged logistic regressions that were more accurate and more stable than one selected four-variable model.
+  - His tolerance, 1.0% of the lowest RSS, is relative, like the one this project uses.
 - **Definition.** Fix a class of models (all logistic regressions, all trees of depth 4, or everything an AutoML search can produce), a loss and a tolerance ε. The Rashomon set is every model in the class whose loss is at most the best model's loss plus ε [@fisher2019all; @semenova2022existence].
 - **The tolerance comes in two forms.**
   - **Additive:** loss at most the best loss plus ε, for example 0.01 for one percentage point of error rate [@marx2020predictive; @semenova2023path].
@@ -25,7 +30,10 @@
   - 5% relative, described as a common heuristic [@laberge2023partial] and used in AutoML settings [@cavus2025beyond; @ewald2026cashomon].
 - **Choosing ε from the data.** Several papers set ε from the uncertainty of the best model's score: a confidence interval from the bootstrap or cross-validation, or a generalisation bound [@marx2020predictive; @watsondaniels2023predictive; @hsu2022rashomon].
   - A *capture bound* is the smallest ε for which the set contains the truly best model of the class with high probability [@laberge2023partial].
-  - The **one-standard-error rule** is a close relative: take the simplest model whose error is within one standard error of the best [@bischl2021hyperparameter].
+  - The largest ε for which every member is statistically indistinguishable from the others depends on the number of rows the models are scored on [@paes2023inevitability]; see [Why many good models exist](#why-many-good-models-exist).
+  - The **one-standard-error rule** is a close relative. With cross-validation, "we choose the most parsimonious model whose error is no more than one standard error above the error of the best model". The standard error comes from the error estimates of the individual folds [@hastie2009elements].
+    - The book applies it along one complexity parameter: the number of predictors, a penalty, the size of a tree. It calls the rule conservative, because the error curve "is estimated with error". In its simulated example the rule picks 9 predictors where the true model has 10 [@hastie2009elements].
+    - Bischl et al. suggest it for comparing learners of increasing complexity, from a single-feature linear model to a full AutoML search space [@bischl2021hyperparameter].
 - **On which data.** The papers measure the loss on the training data [@marx2020predictive; @semenova2022existence], by repeated cross-validation [@ewald2026cashomon] or on a test set [@woznica2026equally]. Training loss describes the fitted models; held-out loss describes models that are equally good on new data.
 
 **How a set is described.** The size of the set is only the start. These are the measures used in the papers:
@@ -50,6 +58,14 @@
 A synthesis sorts the causes into three groups [@parikh2026why]:
 
 - **Statistical: finite and noisy data.** With few rows, many models can't be told apart; this shrinks as data grow. Label noise has a further effect: it widens the gap between training and test error, which leads analysts to simpler or more regularised classes, and those have larger Rashomon sets [@semenova2023path].
+  - **How few is few: Paes et al. make this precise for classification error** [@paes2023inevitability]. Two models count as indistinguishable when no test on the available rows can reliably tell which has the lower error, or, in a practical version, when the confidence intervals of their errors overlap. For any tolerance there is a number of rows below which every model in the set is indistinguishable from every other. With so few rows, the Rashomon effect is unavoidable.
+  - **Their example:** on 5,000 test rows, every model within 7.4% of the lowest error (Hoeffding intervals) or 2.8% (exact Clopper–Pearson intervals) is indistinguishable from the best, even at 50% confidence. They conclude that the common 1% tolerance "is likely severely underestimating the size of the Rashomon set".
+    - These percentages hold for a best error of about 0.32. The paper does not state it; it follows from their formula and figure.
+    - With a smaller best error, the same interval width is a larger relative tolerance.
+  - **Assumptions and limits:**
+    - the testing result covers the 0–1 loss only, and needs every model's error to stay above some known positive value;
+    - the authors note that overlapping intervals are not a rigorous test of equality;
+    - the models are fixed in advance and scored on an independent test set. Our reading: candidates chosen on the same cross-validation, as in an AutoML search, fall outside these results.
 - **Structural: the problem itself.** Non-convex losses have many optima, and missing variables make some parameters impossible to pin down. More data of the same kind does not remove this [@parikh2026why].
 - **Procedural: choices made while modelling.** Random seeds, batch order, early stopping, the model class and its regularisation.
   - **Seeds alone are enough.** Fifty ResNet-50 networks that differ only in their random seed have the same ImageNet accuracy (0.759, standard deviation 0.001) but any two of them disagree on 16% of the images on average, and their accuracy on pixelated images ranges much more widely (standard deviation 0.024) [@damour2022underspecification].
@@ -147,6 +163,14 @@ automl_v2 ran with the benchmark's settings (300 s, `n_jobs=8`, seed 0) on fold 
 - **Relative tolerance.** It is strict when the best error is near zero, and log loss and 1 − AUC are not on the same scale, so the same ε is not equally strict on binary and multiclass tasks.
 
 ## Using it in practice
+
+**In AutoML Studio,** the Results page has a card *Models about as good as the best*. It is computed once when a search finishes, from what the search stored: the cross-validation scores on the training rows and the kept predictions. It changes nothing.
+- **The switch** chooses within 1%, 2%, 5% (the default) or 10% of the best, by the relative rule above.
+- **The table** lists these models with their gap to the best, their fit time and whether they are in the final model, and marks the fastest one and a simpler one.
+- ***Where they disagree*** gives the share of rows on which at least one of them predicts another class than the best one (ambiguity), the same for the most different one (discrepancy) and the rows where their predictions differ most. For a numeric target it gives the range of the predicted values.
+- ***What to do with this*** names the simpler or faster alternative; the model you download stays the same.
+
+In Python, `rashomon_set()` and `rashomon_report()` give the same numbers.
 
 - **Report how many models are about as good,** not only the winner. Marx et al. ask for multiplicity to be measured and reported like test error [@marx2020predictive].
 - **Choose the tolerance from the uncertainty of the score,** for example its standard error over folds, and check that conclusions hold for nearby values [@laberge2023partial; @watsondaniels2023predictive].

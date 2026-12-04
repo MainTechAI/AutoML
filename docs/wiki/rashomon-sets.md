@@ -6,7 +6,7 @@
 
 ## In short
 
-- **What it is:** the **Rashomon set** is every model whose error is within a small tolerance of the best model's error. The name is Breiman's "Rashomon effect", after Kurosawa's film in which witnesses give different accounts of one event ([Rudin et al. 2024](#ref-rudin2024amazing)).
+- **What it is:** the **Rashomon set** is every model whose error is within a small tolerance of the best model's error. The name is Breiman's "Rashomon Effect", after Kurosawa's film in which witnesses of one incident tell very different stories ([Breiman 2001](#ref-breiman2001statistical); [Rudin et al. 2024](#ref-rudin2024amazing)).
 - **Why it matters:** models in the set score alike but are not alike.
   - **They predict differently for individual rows.** On a recidivism dataset, 44% of the people got a different prediction from at least one linear classifier whose training error was within one percentage point of the best ([Marx et al. 2020](#ref-marx2020predictive)).
   - **They rely on different features** ([Fisher et al. 2019](#ref-fisher2019all); [Dong & Rudin 2020](#ref-dong2020exploring)), **differ in fairness** ([Coston et al. 2021](#ref-coston2021characterizing)) and **behave differently when the data change** ([D'Amour et al. 2022](#ref-damour2022underspecification)).
@@ -18,6 +18,11 @@
 
 ## What a Rashomon set is
 
+- **Where the name comes from.** Breiman introduced it in 2001: "What I call the Rashomon Effect is that there is often a multitude of different descriptions [equations f(x)] in a class of functions giving about the same minimum error rate" ([Breiman 2001](#ref-breiman2001statistical)).
+  - **His main example is subset selection.** With 30 variables there are about 140,000 five-variable linear regressions, and generally many of them have a residual sum of squares within 1.0% of the lowest. He shows three such equations built on different variables: "each one tells a different story about which variables are important."
+  - **Trees and neural networks too.** Removing a random 2 to 3% of the data can give a quite different tree with almost the same test error. 100 runs of a small neural network from new random initial weights found 32 distinct minima with about equal test error.
+  - **He tied it to instability:** when many models have about the same error, a slight change in the data makes the procedure jump from one to another. His remedy was to aggregate over them. He cites bagged logistic regressions that were more accurate and more stable than one selected four-variable model.
+  - His tolerance, 1.0% of the lowest RSS, is relative, like the one this project uses.
 - **Definition.** Fix a class of models (all logistic regressions, all trees of depth 4, or everything an AutoML search can produce), a loss and a tolerance ε. The Rashomon set is every model in the class whose loss is at most the best model's loss plus ε ([Fisher et al. 2019](#ref-fisher2019all); [Semenova et al. 2022](#ref-semenova2022existence)).
 - **The tolerance comes in two forms.**
   - **Additive:** loss at most the best loss plus ε, for example 0.01 for one percentage point of error rate ([Marx et al. 2020](#ref-marx2020predictive); [Semenova et al. 2023](#ref-semenova2023path)).
@@ -27,7 +32,10 @@
   - 5% relative, described as a common heuristic ([Laberge et al. 2023](#ref-laberge2023partial)) and used in AutoML settings ([Cavus et al. 2025](#ref-cavus2025beyond); [Ewald et al. 2026](#ref-ewald2026cashomon)).
 - **Choosing ε from the data.** Several papers set ε from the uncertainty of the best model's score: a confidence interval from the bootstrap or cross-validation, or a generalisation bound ([Marx et al. 2020](#ref-marx2020predictive); [Watson-Daniels et al. 2023](#ref-watsondaniels2023predictive); [Hsu & Calmon 2022](#ref-hsu2022rashomon)).
   - A *capture bound* is the smallest ε for which the set contains the truly best model of the class with high probability ([Laberge et al. 2023](#ref-laberge2023partial)).
-  - The **one-standard-error rule** is a close relative: take the simplest model whose error is within one standard error of the best ([Bischl et al. 2021](#ref-bischl2021hyperparameter)).
+  - The largest ε for which every member is statistically indistinguishable from the others depends on the number of rows the models are scored on ([Paes et al. 2023](#ref-paes2023inevitability)); see [Why many good models exist](#why-many-good-models-exist).
+  - The **one-standard-error rule** is a close relative. With cross-validation, "we choose the most parsimonious model whose error is no more than one standard error above the error of the best model". The standard error comes from the error estimates of the individual folds ([Hastie et al. 2009](#ref-hastie2009elements)).
+    - The book applies it along one complexity parameter: the number of predictors, a penalty, the size of a tree. It calls the rule conservative, because the error curve "is estimated with error". In its simulated example the rule picks 9 predictors where the true model has 10 ([Hastie et al. 2009](#ref-hastie2009elements)).
+    - Bischl et al. suggest it for comparing learners of increasing complexity, from a single-feature linear model to a full AutoML search space ([Bischl et al. 2021](#ref-bischl2021hyperparameter)).
 - **On which data.** The papers measure the loss on the training data ([Marx et al. 2020](#ref-marx2020predictive); [Semenova et al. 2022](#ref-semenova2022existence)), by repeated cross-validation ([Ewald et al. 2026](#ref-ewald2026cashomon)) or on a test set ([Woźnica et al. 2026](#ref-woznica2026equally)). Training loss describes the fitted models; held-out loss describes models that are equally good on new data.
 
 **How a set is described.** The size of the set is only the start. These are the measures used in the papers:
@@ -52,6 +60,14 @@
 A synthesis sorts the causes into three groups ([Parikh 2026](#ref-parikh2026why)):
 
 - **Statistical: finite and noisy data.** With few rows, many models can't be told apart; this shrinks as data grow. Label noise has a further effect: it widens the gap between training and test error, which leads analysts to simpler or more regularised classes, and those have larger Rashomon sets ([Semenova et al. 2023](#ref-semenova2023path)).
+  - **How few is few: Paes et al. make this precise for classification error** ([Paes et al. 2023](#ref-paes2023inevitability)). Two models count as indistinguishable when no test on the available rows can reliably tell which has the lower error, or, in a practical version, when the confidence intervals of their errors overlap. For any tolerance there is a number of rows below which every model in the set is indistinguishable from every other. With so few rows, the Rashomon effect is unavoidable.
+  - **Their example:** on 5,000 test rows, every model within 7.4% of the lowest error (Hoeffding intervals) or 2.8% (exact Clopper–Pearson intervals) is indistinguishable from the best, even at 50% confidence. They conclude that the common 1% tolerance "is likely severely underestimating the size of the Rashomon set".
+    - These percentages hold for a best error of about 0.32. The paper does not state it; it follows from their formula and figure.
+    - With a smaller best error, the same interval width is a larger relative tolerance.
+  - **Assumptions and limits:**
+    - the testing result covers the 0–1 loss only, and needs every model's error to stay above some known positive value;
+    - the authors note that overlapping intervals are not a rigorous test of equality;
+    - the models are fixed in advance and scored on an independent test set. Our reading: candidates chosen on the same cross-validation, as in an AutoML search, fall outside these results.
 - **Structural: the problem itself.** Non-convex losses have many optima, and missing variables make some parameters impossible to pin down. More data of the same kind does not remove this ([Parikh 2026](#ref-parikh2026why)).
 - **Procedural: choices made while modelling.** Random seeds, batch order, early stopping, the model class and its regularisation.
   - **Seeds alone are enough.** Fifty ResNet-50 networks that differ only in their random seed have the same ImageNet accuracy (0.759, standard deviation 0.001) but any two of them disagree on 16% of the images on average, and their accuracy on pixelated images ranges much more widely (standard deviation 0.024) ([D'Amour et al. 2022](#ref-damour2022underspecification)).
@@ -150,6 +166,14 @@ automl_v2 ran with the benchmark's settings (300 s, `n_jobs=8`, seed 0) on fold 
 
 ## Using it in practice
 
+**In AutoML Studio,** the Results page has a card *Models about as good as the best*. It is computed once when a search finishes, from what the search stored: the cross-validation scores on the training rows and the kept predictions. It changes nothing.
+- **The switch** chooses within 1%, 2%, 5% (the default) or 10% of the best, by the relative rule above.
+- **The table** lists these models with their gap to the best, their fit time and whether they are in the final model, and marks the fastest one and a simpler one.
+- ***Where they disagree*** gives the share of rows on which at least one of them predicts another class than the best one (ambiguity), the same for the most different one (discrepancy) and the rows where their predictions differ most. For a numeric target it gives the range of the predicted values.
+- ***What to do with this*** names the simpler or faster alternative; the model you download stays the same.
+
+In Python, `rashomon_set()` and `rashomon_report()` give the same numbers.
+
 - **Report how many models are about as good,** not only the winner. Marx et al. ask for multiplicity to be measured and reported like test error ([Marx et al. 2020](#ref-marx2020predictive)).
 - **Choose the tolerance from the uncertainty of the score,** for example its standard error over folds, and check that conclusions hold for nearby values ([Laberge et al. 2023](#ref-laberge2023partial); [Watson-Daniels et al. 2023](#ref-watsondaniels2023predictive)).
 - **When the set is large, look for a simpler or cheaper member.** It is likely to exist ([Semenova et al. 2022](#ref-semenova2022existence)). In our benchmark, an untuned CatBoost was within 5% of the best system on 14 of 55 tasks. Inside an automl_v2 search, a simple family was within 5% on only 1 of 13 tasks, so finding one may need a search of its own.
@@ -171,6 +195,7 @@ automl_v2 ran with the benchmark's settings (300 s, `n_jobs=8`, seed 0) on fold 
 - <a id="ref-bischl2021hyperparameter"></a>Bernd Bischl, Martin Binder, Michel Lang, Tobias Pielok, Jakob Richter, Stefan Coors et al. (2021). Hyperparameter Optimization: Foundations, Algorithms, Best Practices and Open Challenges. [arxiv.org/abs/2107.05847](https://arxiv.org/abs/2107.05847)
 - <a id="ref-black2022model"></a>Emily Black, Manish Raghavan, Solon Barocas (2022). Model Multiplicity: Opportunities, Concerns, and Solutions. *ACM Conference on Fairness, Accountability, and Transparency*. [doi.org/10.1145/3531146.3533149](https://doi.org/10.1145/3531146.3533149)
 - <a id="ref-black2022selective"></a>Emily Black, Klas Leino, Matt Fredrikson (2022). Selective Ensembles for Consistent Predictions. *ICLR 2022*. [arxiv.org/abs/2111.08230](https://arxiv.org/abs/2111.08230)
+- <a id="ref-breiman2001statistical"></a>Leo Breiman (2001). Statistical Modeling: The Two Cultures. *Statistical Science*. [doi.org/10.1214/ss/1009213726](https://doi.org/10.1214/ss/1009213726)
 - <a id="ref-caruana2004ensemble"></a>Rich Caruana, Alexandru Niculescu-Mizil, Geoff Crew, Alex Ksikes (2004). Ensemble Selection from Libraries of Models. *ICML 2004*. [www.cs.cornell.edu/~alexn/papers/shotgun.icml04.revised.rev2.pdf](https://www.cs.cornell.edu/~alexn/papers/shotgun.icml04.revised.rev2.pdf)
 - <a id="ref-cavus2024experimental"></a>Mustafa Cavus, Przemysław Biecek (2024). An Experimental Study on the Rashomon Effect of Balancing Methods in Imbalanced Classification. *ECML PKDD 2024 workshops*. [arxiv.org/abs/2405.01557](https://arxiv.org/abs/2405.01557)
 - <a id="ref-cavus2025investigating"></a>Mustafa Cavus, Przemyslaw Biecek (2025). Investigating the Impact of Balancing, Filtering, and Complexity on Predictive Multiplicity: A Data-Centric Perspective. *Information Fusion*. [arxiv.org/abs/2412.09712](https://arxiv.org/abs/2412.09712)
@@ -183,12 +208,14 @@ automl_v2 ran with the benchmark's settings (300 s, `n_jobs=8`, seed 0) on fold 
 - <a id="ref-fisher2019all"></a>Aaron Fisher, Cynthia Rudin, Francesca Dominici (2019). All Models are Wrong, but Many are Useful: Learning a Variable's Importance by Studying an Entire Class of Prediction Models Simultaneously. *Journal of Machine Learning Research*. [arxiv.org/abs/1801.01489](https://arxiv.org/abs/1801.01489)
 - <a id="ref-ganesh2025systemizing"></a>Prakhar Ganesh, Afaf Taik, Golnoosh Farnadi (2025). Systemizing Multiplicity: The Curious Case of Arbitrariness in Machine Learning. *AAAI/ACM Conference on AI, Ethics, and Society*. [arxiv.org/abs/2501.14959](https://arxiv.org/abs/2501.14959)
 - <a id="ref-gijsbers2022amlb"></a>Pieter Gijsbers, Marcos L. P. Bueno, Stefan Coors, Erin LeDell, Sébastien Poirier, Janek Thomas et al. (2022). AMLB: an AutoML Benchmark. [arxiv.org/abs/2207.12560](https://arxiv.org/abs/2207.12560)
+- <a id="ref-hastie2009elements"></a>Trevor Hastie, Robert Tibshirani, Jerome Friedman (2009). The Elements of Statistical Learning: Data Mining, Inference, and Prediction. *Springer Series in Statistics, 2nd edition*. [doi.org/10.1007/b94608](https://doi.org/10.1007/b94608)
 - <a id="ref-hsu2022rashomon"></a>Hsiang Hsu, Flavio du Pin Calmon (2022). Rashomon Capacity: A Metric for Predictive Multiplicity in Classification. *NeurIPS 2022*. [arxiv.org/abs/2206.01295](https://arxiv.org/abs/2206.01295)
 - <a id="ref-hsu2024dropout"></a>Hsiang Hsu, Guihong Li, Shaohan Hu, Chun-Fu Chen (2024). Dropout-Based Rashomon Set Exploration for Efficient Predictive Multiplicity Estimation. *ICLR 2024*. [arxiv.org/abs/2402.00728](https://arxiv.org/abs/2402.00728)
 - <a id="ref-kobylinska2024exploration"></a>Katarzyna Kobylińska, Mateusz Krzyziński, Rafał Machowicz, Mariusz Adamek, Przemysław Biecek (2024). Exploration of the Rashomon Set Assists Trustworthy Explanations for Medical Data. *IEEE Journal of Biomedical and Health Informatics*. [arxiv.org/abs/2308.11446](https://arxiv.org/abs/2308.11446)
 - <a id="ref-laberge2023partial"></a>Gabriel Laberge, Yann Pequignot, Alexandre Mathieu, Foutse Khomh, Mario Marchand (2023). Partial Order in Chaos: Consensus on Feature Attributions in the Rashomon Set. *Journal of Machine Learning Research*. [arxiv.org/abs/2110.13369](https://arxiv.org/abs/2110.13369)
 - <a id="ref-marx2020predictive"></a>Charles T. Marx, Flavio du Pin Calmon, Berk Ustun (2020). Predictive Multiplicity in Classification. *ICML 2020*. [arxiv.org/abs/1909.06677](https://arxiv.org/abs/1909.06677)
 - <a id="ref-muller2023empirical"></a>Sebastian Müller, Vanessa Toborek, Katharina Beckh, Matthias Jakobs, Christian Bauckhage, Pascal Welke (2023). An Empirical Evaluation of the Rashomon Effect in Explainable Machine Learning. *ECML PKDD 2023*. [arxiv.org/abs/2306.15786](https://arxiv.org/abs/2306.15786)
+- <a id="ref-paes2023inevitability"></a>Lucas Monteiro Paes, Rodrigo Cruz, Flavio P. Calmon, Mario Diaz (2023). On the Inevitability of the Rashomon Effect. *IEEE International Symposium on Information Theory (ISIT) 2023*. [doi.org/10.1109/ISIT54713.2023.10206657](https://doi.org/10.1109/ISIT54713.2023.10206657)
 - <a id="ref-parikh2026why"></a>Harsh Parikh (2026). Why are there many equally good models? An Anatomy of the Rashomon Effect. [arxiv.org/abs/2601.06730](https://arxiv.org/abs/2601.06730)
 - <a id="ref-rudin2024amazing"></a>Cynthia Rudin, Chudi Zhong, Lesia Semenova, Margo Seltzer, Ronald Parr, Jiachang Liu et al. (2024). Amazing Things Come From Having Many Good Models. *ICML 2024*. [arxiv.org/abs/2407.04846](https://arxiv.org/abs/2407.04846)
 - <a id="ref-semenova2022existence"></a>Lesia Semenova, Cynthia Rudin, Ronald Parr (2022). On the Existence of Simpler Machine Learning Models. *ACM Conference on Fairness, Accountability, and Transparency*. [arxiv.org/abs/1908.01755](https://arxiv.org/abs/1908.01755)

@@ -99,6 +99,7 @@ function Studio({ leave }: { leave: () => void }) {
   const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], task: null, profile: null, fixes: [], goal: "", arms: [], draft: null, runId: null, protocol: null });
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [guideArticle, setGuideArticle] = useState<string | null>(null);  // a Guide article another view opened
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
 
   useEffect(() => {
@@ -187,7 +188,7 @@ function Studio({ leave }: { leave: () => void }) {
           <div className="sep" />
           <ul className="navlist">
             <li>
-              <button className="nav" aria-current={view === "guide" ? "page" : undefined} onClick={() => setView("guide")}>
+              <button className="nav" aria-current={view === "guide" ? "page" : undefined} onClick={() => { setGuideArticle(null); setView("guide"); }}>
                 <span className="ico" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3.5 4.5c2-.8 4.2-.8 6.5.6 2.3-1.4 4.5-1.4 6.5-.6v11c-2-.8-4.2-.8-6.5.6-2.3-1.4-4.5-1.4-6.5-.6z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M10 5.1v11" stroke="currentColor" strokeWidth="1.6" /></svg>
                 </span>
@@ -243,10 +244,11 @@ function Studio({ leave }: { leave: () => void }) {
             restarted={(runId) => { update({ runId }); setTrials([]); }} again={() => setView("plan")} />}
           {view === "results" && flow.runId && <ResultsView key={flow.runId} runId={flow.runId} again={() => setView("plan")}
             openRun={(runId) => update({ runId })}
+            openGuide={(article) => { setGuideArticle(article); setView("guide"); document.getElementById("main")?.scrollTo(0, 0); window.scrollTo(0, 0); }}
             trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
           {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
             setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
-          {view === "guide" && <GuideView task={flow.profile?.target ? (flow.profile.target.task === "regression" ? "regression" : "classification") : null} />}
+          {view === "guide" && <GuideView article={guideArticle} task={flow.profile?.target ? (flow.profile.target.task === "regression" ? "regression" : "classification") : null} />}
           {view === "feedback" && <FeedbackView settings={settings} goSettings={() => setView("settings")} />}
           {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
         </main>

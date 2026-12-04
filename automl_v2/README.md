@@ -48,6 +48,47 @@ What differs from classification:
 - **The learned portfolio** was selected on classification data, so the search starts from each family's
   defaults. There is no threshold tuning or imbalance handling.
 
+## Models about as good as the best (Rashomon sets)
+
+A search usually finds several models whose cross-validated scores are nearly the same. Two read-only methods of a
+fitted `AutoMLClassifier` or `AutoMLRegressor` show them; neither refits anything:
+
+```python
+clf.rashomon_set(eps=0.05)          # DataFrame, one row per member, best first: family, config, score, error,
+                                    # gap_pct, fit_seconds, ensemble_weight, is_best, is_simple, has_predictions
+report = clf.rashomon_report()      # plain dict (JSON-serialisable) for eps = 1%, 2%, 5% and 10%
+five = report["tolerances"][2]
+print(f"{five['set_size']} of {five['candidates']} models have ROC AUC {five['threshold']['direction']} "
+      f"{five['threshold']['score']:.3f} (best {five['threshold']['best_score']:.3f})")
+five["disagreement"]                # classification: ambiguity, discrepancy, probability spread and the rows where
+                                    # the members disagree most; regression: the range of their predictions
+```
+
+**The tolerance.** A candidate is a member when its error is at most (1 + `eps`) × the best candidate's error. The
+error is lower-is-better and comes from the search's metric:
+- for ROC AUC, accuracy, balanced accuracy, F1, F1 macro, Matthews correlation and R² (best value 1):
+  error = 1 − score. At 5% and a best ROC AUC of 0.900, members have a ROC AUC of at least 0.895;
+- for log loss, RMSE and MAE: error = the loss. At 5% and a best log loss of 0.40, members have at most 0.42.
+
+A best error of exactly 0 admits only equally perfect candidates. The candidates are the trials and stackers that
+meet the limits (`max_model_bytes`, `max_predict_ms`, `min_score`), scored on the search's out-of-fold predictions.
+
+**What the report covers.** Per tolerance: the number of candidates and members, the families, the threshold in the
+metric's own terms, the members, the fastest member that fits faster than the best one (stackers are not compared:
+their fit time leaves out their bases) and the best member from a simple family (linear models, nearest neighbours,
+naive Bayes, a single tree) when the best one is not from such a family. Then where the members disagree:
+- classification: the share of rows where at least one member predicts another class than the best one
+  (ambiguity), the largest such share for a single member (discrepancy), the per-row range of predicted
+  probabilities (median and 90th percentile) and the `top_rows` rows where that range is widest;
+- regression: the per-row range of predicted values, in the target's units and in standard deviations of the
+  target (median and 90th percentile), and the `top_rows` rows where it is widest.
+
+Rows are positions in the training data given to `fit`. The search keeps the out-of-fold predictions only of its best
+`top_k` trials (25 by default, fewer if they exceed the memory budget) and of its stackers, so these measures cover
+`members_with_predictions` of `set_size` members.
+Adding members can only add disagreement, so when part of the set is covered, the numbers are lower bounds.
+[docs/wiki/rashomon-sets.md](../docs/wiki/rashomon-sets.md) explains the idea and its literature.
+
 ## How it works
 
 1. **Leak-free pipelines.** Encoding, imputation, scaling and resampling are steps of an imblearn

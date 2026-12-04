@@ -1,4 +1,4 @@
-"""benchmarks/rashomon.py: Rashomon-set membership and multiplicity measures on small cases checked by hand."""
+"""benchmarks/rashomon.py: the study's tables on small cases checked by hand (the measures: test_automl_v2_rashomon)."""
 import importlib.util
 from pathlib import Path
 
@@ -19,45 +19,12 @@ def _rashomon():
 R = _rashomon()
 
 
-def test_rashomon_set_is_relative_to_the_best_error():
-    errors = [0.10, 0.104, 0.106, 0.20, np.nan]
-    # 5%: threshold 1.05 * 0.10 = 0.105
-    assert R.rashomon_set(errors, 0.05).tolist() == [True, True, False, False, False]
-    assert R.rashomon_set(errors, 0.10).tolist() == [True, True, True, False, False]
-    assert R.rashomon_set([0.3, 0.3, 0.31], 0.0).tolist() == [True, True, False]  # ties with the best are members
-    assert R.rashomon_set([np.nan, np.nan], 0.05).tolist() == [False, False]
-    # an error of zero leaves room for nothing else, however large the tolerance
-    assert R.rashomon_set([0.0, 1e-6], 0.10).tolist() == [True, False]
-
-
-def test_one_se_set_uses_paired_fold_differences():
-    folds = np.array([[0.10, 0.12, 0.11],   # best: lowest mean
-                      [0.11, 0.12, 0.13],   # differences 0.01, 0, 0.02: mean 0.01 > se 0.01/sqrt(3) = 0.0058
-                      [0.12, 0.10, 0.11],   # differences 0.02, -0.02, 0: mean 0 <= se 0.02/sqrt(3)
-                      [0.10, np.nan, 0.10]])  # a missing fold: never a member
-    assert R.one_se_set(folds).tolist() == [True, False, True, False]
-    assert R.one_se_set(folds, best=2).tolist()[2] is True
-    # one fold: no standard error, only models at least as good as the best
-    assert R.one_se_set([[0.2], [0.2], [0.3]]).tolist() == [True, True, False]
-
-
-def test_ambiguity_and_discrepancy_follow_marx_et_al():
-    reference = np.array([0, 1, 1, 0])
-    members = np.array([[0, 1, 1, 0],    # the reference itself
-                        [1, 1, 1, 0],    # differs on row 0
-                        [0, 0, 1, 1]])   # differs on rows 1 and 3
-    assert R.ambiguity(members, reference) == pytest.approx(3 / 4)
-    assert R.discrepancy(members, reference) == pytest.approx(2 / 4)
-    assert R.ambiguity(members[:1], reference) == 0.0
-    assert R.ambiguity(np.empty((0, 4), dtype=int), reference) == 0.0
-
-
-def test_probability_spread_is_the_widest_class_range_per_row():
-    probas = np.array([[[0.9, 0.1], [0.5, 0.5], [0.2, 0.8]],
-                       [[0.7, 0.3], [0.5, 0.5], [0.6, 0.4]]])
-    assert R.probability_spread(probas) == pytest.approx([0.2, 0.0, 0.4])
-    three = np.array([[[0.6, 0.3, 0.1]], [[0.5, 0.2, 0.3]]])
-    assert R.probability_spread(three) == pytest.approx([0.2])
+def test_the_benchmark_uses_the_engines_functions():
+    # membership and the disagreement measures moved to automl_v2/rashomon.py (tested in test_automl_v2_rashomon.py)
+    import automl_v2.rashomon as engine
+    for name in ("rashomon_set", "one_se_set", "ambiguity", "discrepancy", "probability_spread"):
+        assert getattr(R, name) is getattr(engine, name)
+    assert R.SIMPLE == {"logreg", "knn", "naive_bayes", "decision_tree", "lda", "nearest_centroid"}
 
 
 def test_error_of_turns_scores_into_lower_is_better_errors():

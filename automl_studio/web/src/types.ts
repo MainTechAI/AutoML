@@ -185,6 +185,49 @@ export interface ArmResult {
   threshold_note?: string | null;
   n_trials: number;
   fit_seconds: number;
+  /** The models about as good as the best one (automl_v2 rashomon_report). Missing in results stored before it. */
+  rashomon?: RashomonReport | null;
+}
+
+/** One candidate of the search inside a Rashomon set (automl_v2.rashomon). Scores are in the metric's own terms. */
+export interface RashomonMember {
+  trial: number; source: string; family: string; config: string; score: number; error: number; gap_pct: number;
+  fit_seconds: number; ensemble_weight: number; is_best: boolean; is_simple: boolean; has_predictions: boolean;
+}
+
+/** A training row where the members' predicted probabilities differ most. ``table_row``: its row in the uploaded table. */
+export interface RashomonClassRow {
+  row: number; table_row?: number; actual?: string; class: string; low: number; high: number;
+  best_probability: number; best_class: string; other_probability: number; other_class: string;
+  other_trial: number; other_family: string;
+}
+
+export interface RashomonRegressionRow {
+  row: number; table_row?: number; actual?: number; low: number; high: number; range_sd: number | null;
+  best_prediction: number; other_prediction: number; other_trial: number; other_family: string;
+}
+
+export interface RashomonClassDisagreement {
+  ambiguity: number; discrepancy: number; most_different: { trial: number; family: string; share: number };
+  spread_median: number; spread_p90: number; rows: RashomonClassRow[];
+}
+
+export interface RashomonRegressionDisagreement {
+  range_median: number; range_p90: number; target_std: number | null; range_median_sd: number | null;
+  range_p90_sd: number | null; rows: RashomonRegressionRow[];
+}
+
+export interface RashomonTolerance {
+  eps: number;
+  threshold: { best_score: number; score: number; error: number; direction: "at least" | "at most" };
+  candidates: number; set_size: number; members_with_predictions: number; families: number; family_list: string[];
+  members: RashomonMember[]; fastest: RashomonMember | null; simplest: RashomonMember | null;
+  disagreement: RashomonClassDisagreement | RashomonRegressionDisagreement | null;
+}
+
+export interface RashomonReport {
+  task: Task; metric: string; higher_is_better: boolean; error: string; candidates: number; infeasible: number;
+  classes?: string[]; tolerances: RashomonTolerance[];
 }
 
 export interface Baseline {

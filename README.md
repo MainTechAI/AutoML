@@ -79,6 +79,7 @@ clf = AutoMLClassifier(time_budget=300, metric="roc_auc",            # or accura
 clf.fit(X_train, y_train)          # pandas DataFrame or numpy array; categoricals and missing values are handled
 clf.predict_proba(X_test)
 clf.leaderboard_                   # every trial with its score, size, latency and ensemble weight
+clf.rashomon_report()              # the models about as good as the best one, and where they disagree
 clf.save("model.joblib")           # the fitted predictor only; joblib.load() it anywhere
 
 reg = AutoMLRegressor(time_budget=300, metric="rmse")                # or mae, r2: a number instead of a class
@@ -195,6 +196,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 - **The model you get:** which models it combines, the saved file size, and the time for one prediction, each against your limits.
 - **Labels that make sense on imbalanced data:** for two-outcome problems the decision threshold is chosen to maximise F1 on the search's validation predictions (like H2O), so a rare outcome such as churn is actually predicted. It is saved with the model.
 - **What the model relies on:** permutation importance, a confusion matrix, and a leaderboard of the best trials.
+- **Models about as good as the best:** how many models the search found within 1, 2, 5 or 10% of the best one (a Rashomon set), which ones, the fastest and the simplest of them, and the rows where they predict differently (`rashomon_report()` in Python; [the idea](docs/wiki/rashomon-sets.md)).
 - **Use it:** download the model and a Python script that applies the same column fixes and predicts new rows.
 
 ### Feedback

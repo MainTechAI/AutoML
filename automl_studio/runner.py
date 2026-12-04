@@ -10,7 +10,9 @@ Protocol for every run:
 * test scores carry 95% bootstrap confidence intervals; when a run compares arms, each arm is compared with the
   first one by a paired bootstrap on the same test rows, with Holm correction for multiple comparisons;
 * every arm is also compared with simple baselines on the same test rows (random guessing, always the same answer,
-  a simple linear model and a small tree; automl_v2.baselines), so its score has a reference point.
+  a simple linear model and a small tree; automl_v2.baselines), so its score has a reference point;
+* every arm reports the models its search found about as good as its best one, and where they disagree
+  (``rashomon``: the engine's rashomon_report, read from the finished search; experiments have none).
 
 Experiments (``protocol: {"scheme": "repeated_cv", "repeats": R, "folds": K}``) replace the single test split by
 R x K stratified cross-validation: every arm is searched and scored on each split, and arms are compared with the
@@ -400,6 +402,26 @@ def _evaluate_regression(clf, Xte, yte, metric, rng):
                errors=dict(median=float(np.median(err)), p90=float(np.percentile(err, 90)), max=float(err.max()),
                            bias=float(np.mean(pred - yte))))
     return pred.reshape(-1, 1), metrics, (lo, hi), fit
+
+
+def rashomon(clf, table_rows, y_train) -> dict | None:
+    """The models about as good as the best one (``rashomon_report`` of the finished search), for the results page.
+
+    The report gives rows as positions in the training rows the search saw. ``table_rows[i]`` is the position in
+    the uploaded table of training row ``i``: each listed row gets its number in the table (``table_row``, 1 = the
+    first data row) and its actual value (``actual``). None when the report cannot be made; the results stand
+    without it."""
+    try:
+        rep = clf.rashomon_report()
+        y = np.asarray(y_train)
+        for t in rep["tolerances"]:
+            for r in (t["disagreement"] or {}).get("rows", []):
+                r["table_row"] = int(table_rows[r["row"]]) + 1
+                v = y[r["row"]]
+                r["actual"] = float(v) if clf.task == "regression" else str(v)
+        return rep
+    except Exception:  # noqa: BLE001 - a report is extra information, never a reason to fail the run
+        return None
 
 
 def _model_classes(clf, classes):
@@ -823,6 +845,7 @@ def execute(folder: str, home: str) -> None:
                        text_columns=[str(c) for c in clf.text_columns_],
                        high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
                        category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
+                       rashomon=rashomon(clf, X.index.to_numpy()[order[~test]], ytr),
                        model_file=model_path.name, _proba=ranked_proba, _thr=ranked_thr)
             try:
                 from automl_v2.baselines import compare as compare_baselines
