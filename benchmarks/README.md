@@ -15,6 +15,7 @@ meta-learned warm start helps.
 | `slurm/fm_gpu.sbatch` | The foundation models on one GPU (`FM_DEVICE=cuda`), one run at a time. |
 | `current_results.py` | Rebuilds the published tables from the archives in `results/`. |
 | `fm_checks.py` | The December 2026 checks of the foundation-model runs: tables and the numbers quoted in `RESULTS.md`. |
+| `rashomon.py` | Rashomon sets: `systems` finds the systems within a tolerance of the best on each task of the published tables; `search` runs automl_v2 on 13 small tasks and measures the near-best candidates of each search. |
 
 ## Protocol
 

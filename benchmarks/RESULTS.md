@@ -1,6 +1,6 @@
 # Benchmark results (CSC Roihu, November 2026)
 
-The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks) (all 55 tasks, and the earlier [five-task pilot](#gh200-foundation-model-pilot)), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
+The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks) (all 55 tasks, and the earlier [five-task pilot](#gh200-foundation-model-pilot)), the [Rashomon sets](#rashomon-sets) (how many systems, and how many models inside one automl_v2 search, are about as good as the best), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
 
 Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv` (it predates the [December correction](#checks-of-the-foundation-model-runs-december-4) of the two foundation-model rows, whose corrected CPU runs are in `results/amlb_roihu_fm_checks_2026-12.tgz`). Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
 
@@ -180,6 +180,108 @@ A pretrained model can have seen a benchmark's datasets during its own training.
 **The measurement.** The original synthetic-only checkpoint was run on the same GH200, tasks, folds and seeds (138 runs, `FM_TABPFN_CHECKPOINT`). Results: pending collection.
 
 **Other models.** TabDPT, which this benchmark has not run, lists its 123 training datasets: 17 of the 55 tasks are among them with the same OpenML dataset id, and 3 more under the same name with another id.
+
+## Rashomon sets
+
+A **Rashomon set** is every model whose error is close to the best model's error. Here "close" is relative: at tolerance ε a member's error is at most (1 + ε) times the best error, with ε = 5% as the headline and 1%, 2% and 10% beside it. Error is 1 − ROC-AUC on the 31 binary tasks and log loss on the 24 multiclass tasks. Two questions, both answered by [`rashomon.py`](rashomon.py): how many of the 14 systems are about as good as the best one on each task, and how many near-best models one automl_v2 search finds. The wiki article [Rashomon sets](../docs/wiki/rashomon-sets.md) puts the numbers next to the literature.
+
+### Among the 14 systems (no new runs)
+
+**Method.**
+- **Data:** the 300 s table (all 14 systems on CPU) and the GPU table (the same with TabICL and TabPFN v2 on a GH200), as rebuilt by `current_results.py`.
+- **Error per system and task:** the mean over the three test folds. A failed run is scored as the class-prior predictor, as in the tables above.
+- **"1se":** the systems whose paired fold-by-fold difference to the best system is, on average, at most one standard error of that difference. With 3 folds the standard error rests on two degrees of freedom, so this set is rough.
+- **Simple members:** an *untuned default* is CatBoost, LightGBM or random forest with library defaults; a *one-model system* is one of those three, or FLAML (its best estimator), TPOT (its best pipeline, which can chain several steps) or the original auto_ml (its best model). The ensembles are automl_v2, AutoGluon, LightAutoML, auto-sklearn, mljar and H2O; the foundation models are TabICL and TabPFN v2.
+- **Cheap member:** a member whose recorded fit and predict time is at most 10% of the best system's.
+
+| ε | Table | Set size: median, mean, max | Only the best system | Untuned default in the set | One-model system in the set | Foundation model in the set | Cheap member in the set |
+|---|---|---|---|---|---|---|---|
+| 1% | CPU | 1, 1.49, 7 | 43 | 5 | 7 | 26 | 2 |
+| 2% | CPU | 1, 2.00, 10 | 39 | 9 | 12 | 27 | 7 |
+| **5%** | **CPU** | **2, 3.38, 13** | **24** | **18** | **23** | **28** | **14** |
+| 10% | CPU | 4, 4.69, 14 | 17 | 24 | 29 | 30 | 18 |
+| 1se | CPU | 1, 2.15, 8 | 31 | 10 | 12 | 27 | 7 |
+| 1% | GPU | 1, 1.49, 7 | 44 | 5 | 7 | 38 | 2 |
+| 2% | GPU | 1, 2.02, 10 | 36 | 7 | 11 | 39 | 5 |
+| **5%** | **GPU** | **2, 3.20, 13** | **23** | **15** | **20** | **43** | **11** |
+| 10% | GPU | 3, 4.65, 14 | 17 | 22 | 26 | 45 | 16 |
+| 1se | GPU | 1, 2.25, 8 | 31 | 10 | 12 | 41 | 7 |
+
+The counts are tasks out of 55; every row per task is in [`results/summary_rashomon_systems.csv`](results/summary_rashomon_systems.csv).
+
+**What this shows (5%, CPU unless stated)**
+- **The best system usually has company.** On 31 of 55 tasks at least one other system is within 5%. The set sizes are 1 on 24 tasks, 2 on 6, 3 on 5, and 4 to 13 on the other 20.
+- **Systems in the set:** AutoGluon on 34 tasks, TabICL 24, LightAutoML 16, TabPFN v2 16, automl_v2 16, mljar 15, CatBoost defaults 14, FLAML 13, H2O 13, auto-sklearn 11, LightGBM defaults 8, random forest defaults 3, TPOT 2, auto_ml 1. On the GPU, TabICL is in the set on 42 tasks and AutoGluon on 29.
+- **Cheap members** (14 tasks) are mostly the untuned defaults: CatBoost on 9 tasks, LightGBM on 7, random forest on 2, TabICL and TabPFN v2 on 1 each.
+- **Single-system sets have small errors.** The median best error is 0.039 on the 24 tasks with one system and 0.20 on the other 31; 9 of the 12 tasks with a best error below 0.02 have one system. A relative tolerance of a small error is small, so these sets are strict by construction.
+- **Two single-system sets hold an untuned default:** LightGBM on kr-vs-kp and random forest on Internet-Advertisements are better than every other system by more than 5%.
+- **The 1se sets are smaller than the 5% sets** (median 1, mean 2.15): on 31 tasks every other system's mean paired difference from the best is larger than one standard error. With three folds this is a rough check.
+
+### Inside one automl_v2 search
+
+**Method.**
+- **Tasks:** fold 0 of every third task with at most 10,000 training rows, smallest first: 13 of the 37 such tasks (513 to 9,949 training rows; 8 binary, 5 multiclass). They are loaded and called as in `run_benchmark.py`: `AutoMLClassifier(time_budget=300, metric=..., n_jobs=8, random_state=0)`, all other settings at their defaults.
+- **Machine:** a local Windows PC with 12 logical cores, one search at a time; 70.8 minutes for all 13. The times are not comparable with the Roihu runs above.
+- **Candidates:** every model the search scored: portfolio configurations, tuned trials and the two stackers. A candidate's error is the engine's own 5-fold cross-validated score on its pooled out-of-fold predictions.
+- **What the engine keeps:** out-of-fold predictions only for its best 25 candidates. Set sizes count every candidate. The measures that need predictions (ambiguity, discrepancy, probability spread, and the paired "1se" rule on the 5 folds) use only the members whose predictions were kept.
+- **Measures:**
+  - *Ambiguity:* the share of training rows on which at least one member predicts another class than the best candidate.
+  - *Discrepancy:* the largest share of rows on which one member does.
+  - *Probability spread of a row:* the largest difference, over the classes, between the highest and the lowest predicted probability of that class among the members. The table gives its median over rows and its 90th percentile.
+- **Families:** a stacker counts as the family "stack". A *simple family* is logistic regression, k-nearest neighbours, naive Bayes, a decision tree, LDA or nearest centroid; of these, the default search uses only logistic regression and k-nearest neighbours.
+- **Fit time:** a member's fit time is compared with the best base candidate's (the best candidate that is not a stacker), because a stacker's recorded time covers only its level-2 model.
+- **Ensemble weight:** the weight that automl_v2's final ensemble gives to members of the set.
+
+| ε | Set size, median (range) | Share of candidates | Families, median (range) | Simple family in the set | Fastest member's fit time / best's | Ambiguity, median (max) | Discrepancy, median (max) | Probability spread: median row, 90th pct (medians over tasks) | Ensemble weight on the set, median |
+|---|---|---|---|---|---|---|---|---|---|
+| 1% | 3 (1–20) | 0.11 | 1 (1–3) | 0 of 13 | 1 | 0 (0.30) | 0 (0.13) | 0, 0 | 0.63 |
+| 2% | 4 (1–27) | 0.12 | 1 (1–3) | 0 | 1 | 0.006 (0.37) | 0.006 (0.18) | 0.003, 0.04 | 0.67 |
+| **5%** | **5 (1–91)** | **0.29** | **3 (1–6)** | **1** | **0.92** | **0.040 (0.37)** | **0.025 (0.20)** | **0.044, 0.18** | **0.68** |
+| 10% | 7 (1–192) | 0.42 | 3 (1–9) | 2 | 0.48 | 0.058 (0.39) | 0.025 (0.23) | 0.053, 0.18 | 0.88 |
+| 1se | 3 (1–22) | 0.11 | 2 (1–5) | 0 | 1 | 0.009 (0.23) | 0.006 (0.13) | 0.002, 0.06 | 0.63 |
+
+The searches scored 31 candidates at the median (2 to 314) and kept predictions for 25 (2 to 27). Per task, at 5%:
+
+| Task | Training rows | Metric | Candidates | Best candidate | Best error | Set size | Families | Ambiguity | Discrepancy | Spread, median row | Spread, 90th pct | Ensemble weight on the set |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| micro-mass | 513 | log loss | 2 | lightgbm | 0.443 | 1 | 1 | 0 | 0 | 0 | 0 | 0.68 |
+| blood-transfusion | 673 | 1 − AUC | 314 | stack | 0.236 | 91 | 3 | 0.144 | 0.058 | 0.131 | 0.230 | 1 |
+| qsar-biodeg | 949 | 1 − AUC | 85 | extra_trees | 0.0691 | 28 | 3 | 0.069 | 0.039 | 0.091 | 0.181 | 1 |
+| cmc | 1,325 | log loss | 62 | stack | 0.902 | 37 | 6 | 0.368 | 0.182 | 0.173 | 0.265 | 1 |
+| steel-plates-fault | 1,746 | log loss | 31 | xgboost | 0.528 | 5 | 3 | 0.206 | 0.127 | 0.202 | 0.465 | 0.45 |
+| segment | 2,079 | log loss | 31 | extra_trees | 0.158 | 4 | 1 | 0.006 | 0.006 | 0.003 | 0.040 | 0.63 |
+| madeline | 2,826 | 1 − AUC | 27 | extra_trees | 0.0547 | 2 | 1 | 0.025 | 0.025 | 0.022 | 0.056 | 0.92 |
+| kr-vs-kp | 2,876 | 1 − AUC | 58 | hist_gb | 0.00018 | 2 | 1 | 0.003 | 0.003 | 0.0001 | 0.009 | 0.02 |
+| ada | 3,732 | 1 − AUC | 59 | xgboost | 0.0825 | 20 | 3 | 0.110 | 0.052 | 0.082 | 0.255 | 0.98 |
+| churn | 4,500 | 1 − AUC | 52 | lightgbm | 0.0697 | 17 | 5 | 0.040 | 0.020 | 0.044 | 0.253 | 0.23 |
+| phoneme | 4,863 | 1 − AUC | 28 | extra_trees | 0.0331 | 4 | 1 | 0.013 | 0.013 | 0.010 | 0.057 | 0.86 |
+| first-order-theorem-proving | 5,506 | log loss | 24 | xgboost | 1.10 | 7 | 3 | 0.340 | 0.199 | 0.271 | 0.471 | 0.61 |
+| PhishingWebsites | 9,949 | 1 − AUC | 28 | lightgbm | 0.00258 | 1 | 1 | 0 | 0 | 0 | 0 | 0.49 |
+
+Every row, for every tolerance, is in [`results/summary_rashomon_search.csv`](results/summary_rashomon_search.csv); every candidate is in [`results/rashomon_search_candidates.csv.gz`](results/rashomon_search_candidates.csv.gz).
+
+**What this shows (5%)**
+- **Most searches end with several near-best candidates.** The set has a median of 5 members, from 1 (micro-mass, PhishingWebsites) to 91 of 314 candidates (blood-transfusion).
+- **Often of more than one family, but rarely a simple one.** The set has one family on 6 of the 13 tasks and up to 6 on cmc. A simple family is a member only on blood-transfusion, where logistic regression is 4.55% worse than the best (a stacker). At 10% a simple family is in the set on 2 tasks.
+- **Near-best does not mean the same predictions.** On cmc, first-order-theorem-proving and steel-plates-fault, the members of the 5% set predict another class than the best candidate for 21% to 37% of the training rows (ambiguity). For one row in ten, the predicted probability of some class differs by 0.47 or more between members on first-order-theorem-proving. On the tasks with tiny errors (kr-vs-kp, PhishingWebsites, segment) the members barely differ.
+- **A cheaper member is uncommon.** The fastest member took at least 92% of the best base candidate's fit time at the median; on 4 tasks one took at most 25% (blood-transfusion, cmc, steel-plates-fault, ada).
+- **Stackers are in the set on 4 tasks** and are the best candidate on 2 (blood-transfusion, cmc).
+- **The ensemble does not stay inside the set.** All its weight is on set members on 3 tasks and less than half on 4 (steel-plates-fault, kr-vs-kp, churn, PhishingWebsites). On kr-vs-kp the best error is 0.00018, 5% of it is 0.00001, and 98% of the weight goes to models outside the set. The ensemble's out-of-fold error is below the best candidate's on all 13 tasks, measured on the predictions it was selected on.
+- **Budget:** the search took 308 s at the median (257 to 525 s). micro-mass (513 rows, 20 classes) ran 525 s on a 300 s budget, one trial at a time, and of its 11 trials only 2 became scored candidates: two portfolio LightGBM configurations that took 65 s and 155 s to fit. A CatBoost trial was stopped at the budget. Three more searches (steel-plates-fault 402 s, phoneme 344 s, first-order-theorem-proving 330 s) overran by more than 10%, as already noted for the benchmark runs above.
+
+### Limits
+
+- **Systems, not candidate models.** The systems table compares the final models of 14 systems on their test scores. It says how many systems are about as good, not which one a user could have picked in advance, and test scores from three folds are noisy.
+- **The search sets are lower bounds** of the set of good models: they hold only what one search with one seed evaluated, on one fold per task, and a search spends its time near the best region it has found.
+- **Predictions of the best 25 only.** On 3 tasks at 5% (blood-transfusion 91 members with 26 kept, qsar-biodeg 28 with 25, cmc 37 with 26) the measures that need predictions cover only part of the set, so they are lower bounds there.
+- **Training-data errors.** The search errors are cross-validated on the training part of fold 0 and were used to select the candidates; the best candidate's error is therefore optimistic, and so is the ensemble's, which was fitted on the same predictions.
+- **Stackers' fit times** cover only the level-2 model; the base models they read are counted separately.
+- **Relative tolerance:** strict where the best error is near zero, and 1 − AUC and log loss are on different scales, so one ε is not equally strict on binary and multiclass tasks.
+
+### Reproducing it
+
+- `python benchmarks/rashomon.py systems WORK_DIR` rebuilds the systems tables into `WORK_DIR` with `current_results.py` (reused when present), writes `results/summary_rashomon_systems.csv` and prints every number quoted above.
+- `python benchmarks/rashomon.py search --run RUN_DIR --cache CACHE` runs the 13 searches (70.8 minutes on 12 logical cores) and saves each to `RUN_DIR/<task>.pkl`; `python benchmarks/rashomon.py search RUN_DIR` summarises saved runs into `results/summary_rashomon_search.csv` and `results/rashomon_search_candidates.csv.gz` (every candidate: family, parameters, cross-validated and per-fold error, fit time, ensemble weight, set membership; no predictions).
 
 ## GH200 foundation-model pilot
 
