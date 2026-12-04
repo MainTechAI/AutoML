@@ -951,8 +951,8 @@ class AutoMLClassifier:
 
     def rashomon_report(self, eps=(0.01, 0.02, 0.05, 0.10), top_rows: int = 20) -> dict:
         """A JSON-serialisable summary of the Rashomon set at each tolerance in ``eps``: its size and members (as in
-        ``rashomon_set``), the threshold in the metric's own terms, the fastest and the simplest member other than
-        the best, and where the members whose predictions were kept disagree (classification: ambiguity,
+        ``rashomon_set``), the threshold in the metric's own terms, the fastest member other than the best, the
+        best member from a simple family when the best is not from one, and where the members whose predictions were kept disagree (classification: ambiguity,
         discrepancy and the spread of predicted probabilities; regression: the range of predictions), with the
         ``top_rows`` rows where they disagree most. Read-only; see automl_v2.rashomon.rashomon_report.
         """

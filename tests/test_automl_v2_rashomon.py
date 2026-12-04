@@ -263,6 +263,10 @@ def test_fastest_skips_stackers_and_must_be_faster_than_the_best():
         dict(model="logreg", score=0.90, oof=oof, fit=0.2),
         dict(model="lightgbm", score=0.899, oof=oof, fit=5.0)]), eps=0.05)["tolerances"][0]
     assert rows["fastest"] is None and rows["simplest"] is None  # the best is the fastest and the simple one
+    both = R.rashomon_report(search("classification", "roc_auc", [
+        dict(model="logreg", score=0.90, oof=oof, fit=2.0), dict(model="knn", score=0.899, oof=oof, fit=0.1)]),
+        eps=0.05)["tolerances"][0]
+    assert both["simplest"] is None and both["fastest"]["family"] == "knn"  # no simpler one than a simple best
     st = R.rashomon_report(search("classification", "roc_auc", [
         dict(model="stack_logreg", score=0.90, oof=oof, fit=0.1, source="stack", params={"bases": [1, 2]}),
         dict(model="lightgbm", score=0.899, oof=oof, fit=5.0),

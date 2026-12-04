@@ -76,7 +76,7 @@ meet the limits (`max_model_bytes`, `max_predict_ms`, `min_score`), scored on th
 **What the report covers.** Per tolerance: the number of candidates and members, the families, the threshold in the
 metric's own terms, the members, the fastest member that fits faster than the best one (stackers are not compared:
 their fit time leaves out their bases) and the best member from a simple family (linear models, nearest neighbours,
-naive Bayes, a single tree), each other than the best. Then where the members disagree:
+naive Bayes, a single tree) when the best one is not from such a family. Then where the members disagree:
 - classification: the share of rows where at least one member predicts another class than the best one
   (ambiguity), the largest such share for a single member (discrepancy), the per-row range of predicted
   probabilities (median and 90th percentile) and the `top_rows` rows where that range is widest;

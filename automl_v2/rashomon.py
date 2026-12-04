@@ -211,8 +211,8 @@ def _fastest(rows: list[dict]) -> dict | None:
 
 
 def _simplest(rows: list[dict]) -> dict | None:
-    """The best member from a simple family (SIMPLE_FAMILIES), other than the best model."""
-    return next((r for r in rows[1:] if r["is_simple"]), None)
+    """The best member from a simple family (SIMPLE_FAMILIES) when the best model is not from one itself."""
+    return None if rows[0]["is_simple"] else next((r for r in rows[1:] if r["is_simple"]), None)
 
 
 def _classification_disagreement(clf, cands, idx: list[int], best: int, top_rows: int) -> dict:
