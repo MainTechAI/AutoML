@@ -24,7 +24,7 @@ The hosted page is only the interface: models train on the visitor's own compute
    - it still requires the token.
 
    Requests from any other website are refused. Chrome, Edge and Firefox allow an HTTPS page to call `http://127.0.0.1`; Safari may block it.
-4. **Without a local studio,** *Try the demo* replays a recorded real session (`src/demo/fixtures.json`, about 60 KB): checks, two plans compared, live trials, results. Nothing is sent anywhere. Uploads and AI features say that they need the installed app.
+4. **Without a local studio,** *Try the demo* replays a recorded real session (`src/demo/fixtures.json`, about 210 KB): checks, groups of similar rows, two plans compared, live trials, results, and the models about as good as the best. Nothing is sent anywhere. Uploads and AI features say that they need the installed app.
 
 The demo code and fixtures are only in the hosted build: `__HOSTED__` is a build-time literal, so the local bundle drops them. CI checks this.
 
@@ -57,4 +57,4 @@ The site sends no custom events (Vercel shows them only on paid plans, so they w
 2. The official deployment is `https://automl-lab.vercel.app` (Vercel project `auto-ml`; the auto-assigned `auto-ml-six.vercel.app` redirects there). **If the production URL changes,** put the new one in `DEFAULT_HOSTED_ORIGIN` in `automl_studio/server.py`. (`automl-studio.vercel.app` belongs to an unrelated site, so it must never be an allowed origin.) Users can also allow it locally with `AUTOML_STUDIO_ORIGINS=https://your-url python -m automl_studio --hosted https://your-url`.
 3. Every push to `master` redeploys; pull requests get preview URLs. Previews aren't allowed origins unless listed in `AUTOML_STUDIO_ORIGINS`.
 
-**Updating the demo:** start a studio with an empty `AUTOML_STUDIO_HOME`, then run `python automl_studio/web/scripts/record_demo.py data.csv TARGET` (synthetic or public data only: the fixtures are published).
+**Updating the demo:** start a studio with an empty `AUTOML_STUDIO_HOME`, then run `python automl_studio/web/scripts/record_demo.py data.csv TARGET` (synthetic or public data only: the fixtures are published). The demo's own table comes from `python automl_studio/web/scripts/demo_data.py customer_churn.csv` (3,000 made-up customers, seed 0; target `churned`).

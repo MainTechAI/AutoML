@@ -5,8 +5,9 @@
     python tests/screenshots/capture.py --hosted http://127.0.0.1:4173/ --out screenshots   # the Vercel build
 
 The local walk: upload a table, pick the target, the data checks, groups of similar rows, the plan, a live search,
-pause, resume and the results, then the results on a phone and in the light theme; then a regression (a numeric
-target): its checks, plan and results. The hosted walk: the connect page and the demo.
+pause, resume and the results with the models about as good as the best (and its link to the Guide), then the results
+on a phone and in the light theme; then a regression (a numeric target): its checks, plan and results. The hosted
+walk: the connect page and the demo, replayed through to its results and the same card, on a desktop and a phone.
 Any error in the browser console, a failed request or a step that does not appear fails the script, so this is
 also an end-to-end test. Screenshots are named NN-step.png in the order taken.
 """
@@ -49,16 +50,46 @@ class Shots:
         page.on("requestfailed", lambda r: r.failure != "net::ERR_ABORTED"  # navigation and closed streams
                 and self.errors.append(f"{where}: request failed: {r.url} {r.failure}"))
 
-    def take(self, page: Page, name: str, full_page: bool = True) -> None:
+    def take(self, page: Page, name: str, full_page: bool = True, element=None) -> None:
+        """A screenshot of the page, or of one element of it (``element``, a locator)."""
         self.n += 1
         page.wait_for_timeout(400)  # let transitions settle
         path = self.out / f"{self.n:02d}-{name}.png"
-        page.screenshot(path=str(path), full_page=full_page)
+        if element is not None:  # cut from the whole page, so a sticky bar of a phone layout does not cover it
+            page.evaluate("window.scrollTo(0, 0)")
+            page.wait_for_timeout(200)
+            box = element.bounding_box()  # relative to the top of the page now
+            page.screenshot(path=str(path), full_page=True,
+                            clip=dict(x=box["x"], y=box["y"], width=box["width"], height=box["height"]))
+        else:
+            page.screenshot(path=str(path), full_page=full_page)
         print(f"  {path.name}", flush=True)
 
 
 def heading(page: Page, text: str, timeout: int = TIMEOUT) -> None:
     expect(page.locator("main h1")).to_contain_text(text, timeout=timeout)
+
+
+RASHOMON = "Models about as good as the best"
+
+
+def rashomon_card(page: Page, shots: Shots, name: str, guide: bool = False) -> None:
+    """The results card on the models about as good as the best: its tolerance switch works, a screenshot of it, and
+    with ``guide`` its link opens the Guide article (the page then shows the Guide)."""
+    card = page.get_by_role("region", name=RASHOMON)
+    expect(card).to_be_visible()
+    switch = card.get_by_role("group", name="Within how much of the best")
+    expect(switch.get_by_role("button", name="5%")).to_have_attribute("aria-pressed", "true")  # the default
+    switch.get_by_role("button", name="10%").click()
+    expect(card.locator(".rash-headline")).to_contain_text("10%")
+    switch.get_by_role("button", name="5%").click()
+    expect(card.locator(".rash-headline")).to_contain_text("5%")
+    card.scroll_into_view_if_needed()
+    shots.take(page, name, element=card)
+    if guide:
+        card.get_by_role("button", name="read about Rashomon sets in the Guide").click()
+        expect(page.get_by_role("heading", name="Rashomon sets", exact=True)).to_be_visible()
+        expect(page.get_by_role("tab", name="Rashomon sets")).to_have_attribute("aria-selected", "true")
 
 
 def local_walk(p, url: str, shots: Shots) -> None:
@@ -110,6 +141,7 @@ def local_walk(p, url: str, shots: Shots) -> None:
     expect(page.get_by_role("heading", name="Better than guessing?")).to_be_visible()
     shots.take(page, "results")
     results_url = page.url
+    rashomon_card(page, shots, "results-rashomon", guide=True)
 
     for name, opts in [("results-light", dict(viewport={"width": 1366, "height": 900}, color_scheme="light")),
                        ("results-phone", dict(viewport={"width": 390, "height": 844}, color_scheme="dark",
@@ -120,6 +152,7 @@ def local_walk(p, url: str, shots: Shots) -> None:
         pg.goto(results_url)
         heading(pg, "Test ")
         shots.take(pg, name)
+        rashomon_card(pg, shots, f"{name}-rashomon")
         c.close()
     browser.close()
 
@@ -209,6 +242,18 @@ def hosted_walk(p, url: str, shots: Shots) -> None:
     page.get_by_role("button", name="Try the demo").click()
     heading(page, "What do you want to predict?")
     shots.take(page, "hosted-demo-data")
+    # the recorded run, replayed through to its results (three times faster than it ran)
+    page.get_by_role("button", name="Check the data").click()
+    heading(page, "Predicting")
+    page.get_by_role("button", name="Choose a plan").click()
+    heading(page, "How should the search run?")
+    page.get_by_role("button", name="Start the search").click()
+    heading(page, "Searching")
+    heading(page, "Test ", timeout=240_000)
+    shots.take(page, "hosted-demo-results")
+    rashomon_card(page, shots, "hosted-demo-rashomon")
+    page.set_viewport_size({"width": 390, "height": 844})
+    rashomon_card(page, shots, "hosted-demo-rashomon-phone", guide=True)
     for name in ("/_vercel/insights/script.js", "/_vercel/speed-insights/script.js"):
         if not any(u.endswith(name) for u in asked):
             shots.errors.append(f"hosted: the page did not ask for {name}")
