@@ -103,7 +103,8 @@ Adding members can only add disagreement, so when part of the set is covered, th
 
    `warm_start=` adds your own configurations.
 4. **Parallel trials** (`n_parallel="auto"`). Up to 4 trials run at once when single trials are cheap, splitting
-   cores and memory between them. On big or many-class data one trial gets all the cores.
+   cores and memory between them. On big or many-class data with at least 2,000 rows one trial gets all the
+   cores.
 5. **Stacking** (`stacking=True`). After the search, level-2 models are cross-fitted on the same folds over the
    best trials' OOF predictions: logistic regression on their logits, and LightGBM on the columns plus logits.
    Inputs are diverse, best of each family first. A stacker is just another candidate, so ensemble selection
@@ -113,10 +114,25 @@ Adding members can only add disagreement, so when part of the set is covered, th
 8. **Limits apply to what you deploy.** Ensemble selection only adds members while their summed size and latency
    fit the limits. Then the saved predictor itself is serialized and timed end to end on one raw row, falling
    back to the best single model that fits (`final_size_bytes_`, `final_latency_ms_`).
-9. **Time and memory safety.**
-   - A configuration whose family's history says it can't finish in time is skipped.
-   - A running trial stops between folds at the deadline, but only once a model exists, so a fit always returns
-     one.
+9. **Time and memory safety.** `time_budget` covers the whole `fit`, the final model included
+   ([`budget.py`](budget.py)).
+   - New trials start until 80% of the budget (90% without stacking); stacking and the end game share the rest.
+     The end game (ensemble selection and measuring the final model) is estimated from the trials' own scoring
+     and measuring times. When that estimate grows large, as with many candidates on a short budget, trials stop
+     earlier, so that the end game and 10% of the budget for stacking (5% without stacking) still fit. Stacking
+     stops early enough to leave the end game its time. If time is still short, ensemble selection takes only the
+     best candidates it can process in time.
+   - Each trial has a time limit: the time left for trials shared among the trials still wanted (8 in all), at
+     least 5% of the budget. LightGBM, XGBoost and CatBoost are stopped inside a fold, after a boosting round, when
+     they pass their limit or are projected to; other models are stopped between folds, so they can overrun by at
+     most one fold. A trial cut short is never scored: it is recorded with the reason, and the sampler counts it
+     among the poor configurations.
+   - When the first configurations could take more than a quarter of the time for trials, they run cheapest
+     first, by a cost prior fitted on the portfolio's own timings (rows, columns, classes and trees per family).
+   - A configuration whose family's fastest fold so far says it can't finish within its limit is skipped.
+   - The first model is always finished, even past the budget, so a fit returns one when any model can be
+     trained. A fit that ends more than a second late says why: `stop_reason_ == "over_budget"` and
+     `over_budget_`. `phase_seconds_` gives the time of each phase.
    - Kept models are pruned to a memory budget (`memory_limit_bytes`, default a quarter of the memory the
      process may use, read from cgroups or Slurm), and freed memory is returned to the OS.
    - BLAS/OpenMP pools are capped at `n_jobs`.
@@ -150,7 +166,7 @@ the search uses.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `time_budget` | 300 | seconds for search, stacking and ensembling |
+| `time_budget` | 300 | seconds for the whole fit: search, stacking, ensembling and the final model |
 | `metric` | `"roc_auc"` | optimised metric (greater is better internally; `log_loss` is negated) |
 | `models` | the 10 benchmarked families | restrict to model families, e.g. `["lightgbm", "logreg"]`; the 12 extra families (`lda`, `qda`, `naive_bayes`, `decision_tree`, `adaboost`, `bagging`, `gaussian_process`, `sgd`, `linear_svc`, `ridge`, `nearest_centroid`, `dummy`) are searched only when named here |
 | `max_model_bytes`, `max_predict_ms` | none | limits on the saved predictor |

@@ -302,6 +302,32 @@ Every row, for every tolerance, is in [`results/summary_rashomon_search.csv`](re
 - **The ensemble does not stay inside the set.** All its weight is on set members on 3 tasks and less than half on 4 (steel-plates-fault, kr-vs-kp, churn, PhishingWebsites). On kr-vs-kp the best error is 0.00018, 5% of it is 0.00001, and 98% of the weight goes to models outside the set. The ensemble's out-of-fold error is below the best candidate's on all 13 tasks, measured on the predictions it was selected on.
 - **Budget:** the search took 308 s at the median (257 to 525 s). micro-mass (513 rows, 20 classes) ran 525 s on a 300 s budget, one trial at a time, and of its 11 trials only 2 became scored candidates: two portfolio LightGBM configurations that took 65 s and 155 s to fit. A CatBoost trial was stopped at the budget. Three more searches (steel-plates-fault 402 s, phoneme 344 s, first-order-theorem-proving 330 s) overran by more than 10%, as already noted for the benchmark runs above.
 
+> **Note, 2026-12-04: the time budget now covers the whole fit (#165).** Every benchmark table in this file was
+> produced with the engine before this fix, and its numbers are unchanged. The fix gives each trial a time limit
+> (enforced inside a fold for LightGBM, XGBoost and CatBoost, between folds otherwise), runs cheap configurations first
+> when the expensive ones would take a good part of the budget, counts ensemble selection and the final model before
+> stacking, and lets data with fewer than 2,000 rows run trials in parallel (see `automl_v2/README.md`). It was
+> checked by running the 13 searches above again on the same machine with the same settings: every search ended within
+> its budget (252 to 296 s; before, 4 overran by more than 10%). The searches before the fix also had more time (a
+> median of 308 s against 276 s, and 525 s on micro-mass), and the test error rose slightly on 9 tasks, fell on 3 and
+> stayed the same on 1. It rose by more than the fold-to-fold spread of the best candidate's error on one task,
+> madeline (0.066 to 0.091). A run of a search is not repeatable, and on madeline the difference lies within the
+> spread between runs: the engine before the fix scored 0.066 and, run again, 0.079; the engine after it scored 0.066,
+> 0.075 and 0.091 in three runs. Its best family there, extra trees with many features per split, is expensive
+> (30 to 50 s a trial). When the sampler proposes it late in the search, the trial is now stopped instead of running
+> past the budget. Likewise steel-plates-fault scored 0.443 and 0.457 in two runs of the engine before the fix, and
+> micro-mass 0.19 to 0.35 in four runs with the fix (two of them with earlier versions of it). Per task: [`results/budget_fix_before_after.csv`](results/budget_fix_before_after.csv)
+> (`benchmarks/budget_fix_compare.py`).
+>
+> | Task | Seconds before → after | Scored candidates | Test error (log loss / 1 − ROC AUC) | Noise |
+> |---|---|---|---|---|
+> | micro-mass | 525 → 276 | 2 → 17 | 0.244 → 0.352 | 0.120 |
+> | steel-plates-fault | 402 → 296 | 31 → 40 | 0.443 → 0.463 | 0.034 |
+> | phoneme | 344 → 264 | 28 → 23 | 0.0284 → 0.0291 | 0.0050 |
+> | first-order-theorem-proving | 330 → 282 | 24 → 13 | 1.035 → 1.043 | 0.010 |
+> | madeline | 314 → 283 | 27 → 30 | 0.066 → 0.091 | 0.012 |
+> | all 13 tasks | median 308 → 276 | median 31 → 37 | 9 worse, 3 better, 1 equal; 1 beyond its noise | |
+
 ### Limits
 
 - **Systems, not candidate models.** The systems table compares the final models of 14 systems on their test scores. It says how many systems are about as good, not which one a user could have picked in advance, and test scores from three folds are noisy.
