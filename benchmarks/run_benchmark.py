@@ -6,7 +6,9 @@ Protocol (AMLB-style):
 * outer split = the OpenML task's own 10-fold CV split ``fold``; the test rows are never shown to the system;
 * metric = ROC-AUC for binary tasks, log loss for multiclass tasks; every system optimises that metric;
 * recorded: test metrics, actual fit wall time, size of the saved model, median single-row predict_proba latency,
-  and the constant (class-prior) predictor's score, used to impute failures when aggregating.
+  and the constant (class-prior) predictor's score, used to impute failures when aggregating;
+* also recorded, so a result can be traced and a failure explained: package versions, the machine, peak memory of
+  the process (after the fit and at the end) and, for models on a GPU, the GPU and its peak memory.
 
 Systems: automl_v2, autogluon (best_quality), flaml, auto_ml (legacy GUI backend, its default algorithm set),
 catboost / lightgbm / random_forest (library defaults, no tuning).
@@ -56,6 +58,52 @@ def joblib_size(obj) -> int:
     buf = io.BytesIO()
     joblib.dump(obj, buf)
     return buf.getbuffer().nbytes
+
+
+# ----------------------------------------------------------------------------- what ran, and what it used
+PACKAGES = ("autogluon.tabular", "flaml", "h2o", "lightautoml", "mljar-supervised", "tpot", "auto-sklearn", "tabpfn",
+            "tabicl", "torch", "catboost", "lightgbm", "xgboost", "optuna", "hyperopt", "scikit-learn", "numpy",
+            "pandas", "openml")
+
+
+def versions() -> dict:
+    """Versions of the packages a system may use (those installed here), Python and the CPU architecture."""
+    from importlib import metadata
+    out = {"python": platform.python_version(), "machine": platform.machine()}
+    for name in PACKAGES:
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            pass
+    return out
+
+
+def peak_memory_mb() -> dict:
+    """Peak resident memory so far: of this process, and of its largest finished child process.
+
+    A run killed for memory leaves no record of its own, so this explains the runs that got close. For a system
+    that works in several processes at once the two numbers are a lower bound of the total, not the total.
+    """
+    try:
+        import resource
+    except ImportError:  # Windows
+        return {}
+    unit = 1 / 1024 if sys.platform != "darwin" else 1 / 1024 ** 2  # Linux reports KiB, macOS bytes
+    return {"peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit, 1),
+            "peak_child_rss_mb": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * unit, 1)}
+
+
+def gpu_memory_mb() -> dict:
+    """The GPU and its peak memory, when the system used PyTorch on one (torch is not imported for this)."""
+    torch = sys.modules.get("torch")
+    try:
+        if torch is None or not torch.cuda.is_available() or not torch.cuda.max_memory_allocated():
+            return {}
+        return {"gpu": torch.cuda.get_device_name(0),
+                "gpu_peak_allocated_mb": round(torch.cuda.max_memory_allocated() / 2 ** 20, 1),
+                "gpu_peak_reserved_mb": round(torch.cuda.max_memory_reserved() / 2 ** 20, 1)}
+    except Exception:  # noqa: BLE001 - a measurement must not fail the run
+        return {}
 
 
 # ----------------------------------------------------------------------------- systems
@@ -359,14 +407,25 @@ def scores(y_true: pd.Series, proba: np.ndarray, classes: list, all_classes: lis
     return {k: float(v) for k, v in out.items()}
 
 
-def latency_ms(proba_fn, row: pd.DataFrame, repeats: int = 10) -> float:
+def latency_ms(proba_fn, row: pd.DataFrame, repeats: int = 10, max_seconds: float = 60) -> tuple[float, int]:
+    """Median time to predict one row, and how many timed calls it is the median of.
+
+    One warm-up call first, then up to ``repeats`` timed ones, for at most ``max_seconds`` in total. An in-context
+    model reads the whole training table for every prediction, so one row can cost as much as the whole test set:
+    when the first call takes more than ``max_seconds / 6``, it is the measurement and there is no second call.
+    (Eleven calls of such a model once took most of a run's hard limit and turned finished runs into timeouts.)
+    """
+    start = time.perf_counter()
     proba_fn(row)
+    first = time.perf_counter() - start
+    if first > max_seconds / 6:
+        return first * 1000, 1
     times = []
-    for _ in range(repeats):
+    while len(times) < repeats and (not times or time.perf_counter() - start < max_seconds):
         t0 = time.perf_counter()
         proba_fn(row)
         times.append((time.perf_counter() - t0) * 1000)
-    return float(np.median(times))
+    return float(np.median(times)), len(times)
 
 
 def result_path(out, system, task, fold, budget) -> Path:
@@ -383,6 +442,7 @@ def main():
     ap.add_argument("--out", default="results")
     ap.add_argument("--work", default=os.environ.get("TMPDIR", "/tmp"))
     ap.add_argument("--mark-failed", metavar="STATUS", help="only write a failure record (e.g. after a timeout)")
+    ap.add_argument("--seconds", type=float, help="with --mark-failed: how long the run lasted before it stopped")
     args = ap.parse_args()
     path = result_path(args.out, args.system, args.task, args.fold, args.budget).resolve()
     if path.exists():
@@ -390,9 +450,11 @@ def main():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     rec = dict(system=args.system, task=args.task, fold=args.fold, budget=args.budget, n_jobs=args.n_jobs,
-               host=platform.node(), repo=str(REPO))
+               host=platform.node(), repo=str(REPO), versions=versions())
     if args.mark_failed:
         rec["status"] = args.mark_failed
+        if args.seconds is not None:
+            rec["seconds_until_stopped"] = args.seconds
         path.write_text(json.dumps(rec, indent=1))
         return
     task, Xtr, ytr, Xte, yte = load_task(args.task, args.fold)
@@ -411,15 +473,21 @@ def main():
         proba_fn, classes, size, info = SYSTEMS[args.system](Xtr, ytr, args.budget, metric, args.n_jobs,
                                                              args.fold, work)
         rec["fit_seconds"] = time.perf_counter() - t0
+        rec["memory_after_fit"] = peak_memory_mb()
         t1 = time.perf_counter()
         proba = np.asarray(proba_fn(Xte), dtype=float)
         rec["predict_seconds"] = time.perf_counter() - t1
-        rec.update(status="ok", test=scores(yte, proba, classes, all_classes), size_bytes=int(size),
-                   latency_ms=latency_ms(proba_fn, Xte.iloc[[0]]), info=info)
+        rec.update(status="ok", test=scores(yte, proba, classes, all_classes), size_bytes=int(size), info=info,
+                   memory={**peak_memory_mb(), **gpu_memory_mb()})
+        # the result is on disk before the single-row timing: if that is cut off by the hard limit, the run still
+        # counts as what it is, a finished one (one_run.sh leaves an existing record alone)
+        path.write_text(json.dumps(rec, indent=1, default=str))
+        rec["latency_ms"], rec["latency_repeats"] = latency_ms(proba_fn, Xte.iloc[[0]])
     except Exception as e:  # noqa: BLE001 - every failure is a result
         rec.update(status="unsupported" if isinstance(e, Unsupported) else "error", fit_seconds=time.perf_counter() - t0, error=f"{type(e).__name__}: {e}"[:2000],
                    traceback=traceback.format_exc()[-4000:])
     finally:
+        rec["memory"] = {**peak_memory_mb(), **gpu_memory_mb()}
         os.chdir(cwd)
         shutil.rmtree(work, ignore_errors=True)
     path.write_text(json.dumps(rec, indent=1, default=str))

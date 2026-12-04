@@ -7,6 +7,8 @@
 #            benchmarks/slurm/run_pool.sbatch
 #   done
 # Resubmitting is safe: finished runs are skipped.
+# STEP_MEM (default 16G) is the memory of one run. For more, raise the job's memory to match, e.g. for 32 GB runs:
+#   sbatch --mem-per-cpu=4G --export=ALL,STEP_MEM=32G,JOBS=...,POOL=0,POOLS=1,ENV_BIN=... run_pool.sbatch
 #SBATCH --job-name=automl_pool
 #SBATCH --partition=small
 #SBATCH --ntasks=8
@@ -16,8 +18,8 @@
 set -u
 : "${ENV_BIN:?}" "${JOBS:?}" "${POOL:?}" "${POOLS:?}"
 export PATH="$ENV_BIN:$PATH"
-echo "$(date -Is) pool $POOL/$POOLS of $JOBS on $(hostname)"
+echo "$(date -Is) pool $POOL/$POOLS of $JOBS on $(hostname), ${STEP_MEM:-16G} per run"
 awk -v k="$POOL" -v n="$POOLS" '(NR - 1) % n == k' "$JOBS" |
-    xargs -P "$SLURM_NTASKS" -L 1 srun --exact -n 1 -c "$SLURM_CPUS_PER_TASK" --mem=16G \
+    xargs -P "$SLURM_NTASKS" -L 1 srun --exact -n 1 -c "$SLURM_CPUS_PER_TASK" --mem="${STEP_MEM:-16G}" \
         bash benchmarks/slurm/one_run.sh
 echo "$(date -Is) pool done"

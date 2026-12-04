@@ -12,7 +12,9 @@ meta-learned warm start helps.
 | `aggregate.py` | Ranks, normalised scores, Wilcoxon tests and cost summary. |
 | `metalearning_eval.py` | Meta-learned warm start against defaults and a random-neighbour control, on one dataset. |
 | `slurm/run_pool.sbatch`, `slurm/one_run.sh`, `slurm/meta_pool.sbatch` | Run job lists on a Slurm cluster (written for CSC Roihu). |
-| `slurm/fm_gpu.sbatch` | The foundation models on one GPU (`FM_DEVICE=cuda`), two runs at a time. |
+| `slurm/fm_gpu.sbatch` | The foundation models on one GPU (`FM_DEVICE=cuda`), one run at a time. |
+| `current_results.py` | Rebuilds the published tables from the archives in `results/`. |
+| `fm_checks.py` | The December 2026 checks of the foundation-model runs: tables and the numbers quoted in `RESULTS.md`. |
 
 ## Protocol
 
@@ -24,10 +26,14 @@ meta-learned warm start helps.
 - **Resources:** 8 CPU cores and 16 GB per run (AMLB uses 8 cores and 32 GB). Each run's seed
   equals the fold number.
 - **Failures:** a run that errors, runs out of memory, or takes longer than `2 × budget + 600 s`
-  is a failure. It is scored as the constant class-prior predictor (AMLB convention), and
+  to fit and predict the test fold is a failure, recorded as `error`, `killed_out_of_memory` or
+  `timeout`. It is scored as the constant class-prior predictor (AMLB convention), and
   failures are counted separately.
-- **Also recorded:** actual fit wall time, saved model size (bytes on disk), and median
-  single-row `predict_proba` latency.
+- **Also recorded:** actual fit wall time, saved model size (bytes on disk), median
+  single-row `predict_proba` latency, package versions, and peak memory (host, and GPU when one is used).
+- **The single-row timing can't fail a run.** The result is saved before it, and a model that needs
+  more than 10 s for one row is timed once. (Until December 2026 it ran inside the hard limit and
+  cut off finished runs of the foundation models: see `RESULTS.md`.)
 - **Systems and settings:**
   - `automl_v2`: `AutoMLClassifier(time_budget, metric, n_jobs=8, random_state=fold)`
   - `autogluon`: `best_quality` preset, `time_limit=budget`, Ray limited to the job's memory
@@ -39,7 +45,7 @@ meta-learned warm start helps.
   - `mljar`: mljar-supervised 1.3, `mode="Compete"`, `total_time_limit=budget`
   - `tpot`: TPOT 1.1, `max_time_mins=budget/60`, 5-fold CV, on ordinal-encoded features
   - `autosklearn`: auto-sklearn 0.15. Unmaintained since 2023, it needs scikit-learn 0.24, hence Python 3.9.
-  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`. `FM_DEVICE=cpu` (default), `cuda` or `auto` chooses the device, and the result records it.
+  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL v2) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`. `FM_DEVICE=cpu` (default), `cuda` or `auto` chooses the device, and the result records it.
 
 The frameworks have conflicting dependency pins, so each gets its own container. `benchmarks/envs/` holds the conda + pip specs used:
 

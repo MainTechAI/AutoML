@@ -2,7 +2,7 @@
 
 The CPU benchmark compares 14 systems at 300 s and the top three at 1800 s on 55 OpenML classification tasks (suite 271, up to 110k rows, 2000 features and 100 classes). The report also covers the [foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks) (all 55 tasks, and the earlier [five-task pilot](#gh200-foundation-model-pilot)), the changes from the earlier six-dataset pilot, and the meta-learning warm-start evaluation on 52 held-out datasets.
 
-Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv`. Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
+Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu_v2_variants.tgz` (automl_v2 variants), one JSON per run. The tables below use the current automl_v2 (`results/summary_current.csv`, rebuilt by `python benchmarks/current_results.py`); the first run's summary is `results/summary.csv` (it predates the [December correction](#checks-of-the-foundation-model-runs-december-4) of the two foundation-model rows, whose corrected CPU runs are in `results/amlb_roihu_fm_checks_2026-12.tgz`). Re-aggregate any results folder with `python benchmarks/aggregate.py <results dir>`.
 
 **Protocol** (details in `README.md`):
 - OpenML task folds as the outer split; 300 s budget × 3 folds; 1800 s × 2 folds.
@@ -12,25 +12,26 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 - Ranks are computed per task after averaging folds.
 - Each system is compared with automl_v2 by a Wilcoxon signed-rank test on per-task normalised scores, Holm-corrected within each budget.
 - The 2 640 runs plus the meta-learning study used about 2 500 CPU BU.
+- The foundation models are **TabICL v2** (package `tabicl` 2.2.0, checkpoint `tabicl-classifier-v2-20260212.ckpt`) and **TabPFN v2** (package `tabpfn` 10.3.0, checkpoint `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`), the same on CPU and GPU. "TabICL" below always means TabICL v2.
 
 ## 300 s, 55 tasks
 
 | Rank | System | Mean rank (95% CI) | Best of all systems on (tasks) | Failures / 165 | Tasks won by it / by automl_v2 | Holm p | Head-to-head winner | Saved model, median | One row, median |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | AutoGluon 1.6.3 best_quality | **2.65** (2.27–3.04) | 14 | 0 | 40 / 15 | **2×10⁻⁴** | AutoGluon | 364 MB | 522 ms |
-| 2 | **automl_v2** | **4.08** (3.49–4.71) | 5 | 0 | *reference* |  | *reference* | 173 MB | 350 ms |
-| 3 | FLAML 2.8 | 6.00 (5.36–6.69) | 0 | 0 | 14 / 41 | **0.004** | automl_v2 | 3.1 MB | 17 ms |
-| 4 | LightAutoML 0.4 | 6.16 (5.40–6.93) | 3 | 0 | 16 / 39 | **0.01** | automl_v2 | 27 MB | 46 ms |
-| 5 | H2O AutoML 3.46 | 6.47 (5.73–7.22) | 2 | 7 | 9 / 46 | **2×10⁻⁶** | automl_v2 | 5.1 MB | 436 ms |
-| 6 | auto-sklearn 0.15 | 6.48 (5.68–7.34) | 4 | 0 | 16 / 39 | **0.01** | automl_v2 | 45 MB | 82 ms |
-| 7 | mljar-supervised 1.3 (Compete) | 6.65 (5.76–7.61) | 0 | 7 | 14 / 41 | **0.009** | automl_v2 | 99 MB | 159 ms |
-| 8 | CatBoost defaults (no tuning) | 6.98 (6.22–7.78) | 2 | 0 | 11 / 44 | **3×10⁻⁴** | automl_v2 | 2.2 MB | 0.9 ms |
-| 9 | TabICL (CPU) | 7.52 (5.99–9.05) | 18 | 81 | 25 / 30 | **0.006** | automl_v2 | 1.2 MB | 17.6 s |
-| 10 | LightGBM defaults | 9.55 (8.82–10.25) | 1 | 0 | 3 / 52 | **4×10⁻⁹** | automl_v2 | 0.5 MB | 4.0 ms |
-| 11 | TabPFN v2 (CPU) | 10.06 (8.69–11.38) | 5 | 107 | 15 / 40 | **2×10⁻⁶** | automl_v2 | 33 MB | 17.9 s |
-| 12 | Random forest defaults | 10.22 (9.51–10.80) | 1 | 0 | 2 / 53 | **5×10⁻⁹** | automl_v2 | 7.0 MB | 17 ms |
-| 13 | TPOT 1.1 | 10.77 (10.19–11.31) | 0 | 5 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 2.0 MB | 9.9 ms |
-| 14 | original auto_ml (GUI backend) | 11.40 (10.80–11.93) | 0 | 42 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 1.5 MB | 3.8 ms |
+| 1 | AutoGluon 1.6.3 best_quality | **2.75** (2.35–3.15) | 14 | 0 | 40 / 15 | **3×10⁻⁴** | AutoGluon | 364 MB | 522 ms |
+| 2 | **automl_v2** | **4.21** (3.61–4.84) | 5 | 0 | *reference* |  | *reference* | 173 MB | 350 ms |
+| 3 | FLAML 2.8 | 6.20 (5.55–6.89) | 0 | 0 | 14 / 41 | **0.005** | automl_v2 | 3.1 MB | 17 ms |
+| 4 | LightAutoML 0.4 | 6.35 (5.56–7.15) | 3 | 0 | 16 / 39 | **0.01** | automl_v2 | 27 MB | 46 ms |
+| 5 | H2O AutoML 3.46 | 6.64 (5.91–7.36) | 2 | 7 | 9 / 46 | **2×10⁻⁶** | automl_v2 | 5.1 MB | 436 ms |
+| 6 | auto-sklearn 0.15 | 6.68 (5.87–7.53) | 3 | 0 | 16 / 39 | **0.01** | automl_v2 | 45 MB | 82 ms |
+| 7 | mljar-supervised 1.3 (Compete) | 6.79 (5.88–7.77) | 0 | 7 | 14 / 41 | **0.01** | automl_v2 | 99 MB | 159 ms |
+| 8 | CatBoost defaults (no tuning) | 7.18 (6.39–7.98) | 2 | 0 | 11 / 44 | **3×10⁻⁴** | automl_v2 | 2.2 MB | 0.9 ms |
+| 9 | TabICL v2 (CPU) | 7.25 (5.69–8.75) | 18 | 72 | 26 / 29 | **0.01** | automl_v2 | 1.2 MB | 18.3 s |
+| 10 | TabPFN v2 (CPU) | 7.53 (6.25–8.79) | 6 | 48 | 21 / 34 | **0.007** | automl_v2 | 42 MB | 86.3 s |
+| 11 | LightGBM defaults | 9.87 (9.11–10.60) | 1 | 0 | 3 / 52 | **4×10⁻⁹** | automl_v2 | 0.5 MB | 4.0 ms |
+| 12 | Random forest defaults | 10.56 (9.85–11.20) | 1 | 0 | 2 / 53 | **5×10⁻⁹** | automl_v2 | 7.0 MB | 17 ms |
+| 13 | TPOT 1.1 | 11.17 (10.58–11.74) | 0 | 5 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 2.0 MB | 9.9 ms |
+| 14 | original auto_ml (GUI backend) | 11.82 (11.20–12.36) | 0 | 42 | 2 / 53 | **3×10⁻⁹** | automl_v2 | 1.5 MB | 3.8 ms |
 
 **Columns**
 - **Best of all systems on:** the number of tasks where this system had the single best score. A tie for first splits the task.
@@ -38,8 +39,13 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 
 **How to read it**
 - **AutoGluon** is clearly best at 5 minutes: it beats automl_v2 on 40 of 55 tasks.
-- **automl_v2** is a clear second, and **significantly better than every other system**: FLAML, LightAutoML, H2O, auto-sklearn, mljar, CatBoost, the foundation models, the plain library defaults, TPOT and the original `auto_ml`. Stacking moved it from 4.52 (the first run, before stacking) to 4.08 and made the FLAML, LightAutoML, auto-sklearn and mljar differences significant.
-- **Foundation models:** TabPFN and TabICL failed mostly by timing out. They are in-context models, and CPU inference on test folds of up to 11k rows didn't finish within 20 minutes. TabPFN also can't run on 27 runs (>500 features or >10 classes). Where they finish, they are very strong: **TabICL has the single best score on 18 of the 55 tasks**, more than any other system, despite failing 81 of its 165 runs. On a GPU they finish every run they support, and TabICL then ranks first: see [Foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks).
+- **automl_v2** is a clear second, and **significantly better than every other system**: FLAML, LightAutoML, H2O, auto-sklearn, mljar, CatBoost, the foundation models, the plain library defaults, TPOT and the original `auto_ml`. Stacking moved it from 4.65 (the first run, before stacking) to 4.21 and made the FLAML, LightAutoML, auto-sklearn and mljar differences significant.
+- **Foundation models:** the two fail on CPU for different reasons. Their rows were corrected on December 4: 89 finished runs had been recorded as timeouts ([what was wrong](#checks-of-the-foundation-model-runs-december-4)).
+  - **TabPFN v2 runs out of time or is unsupported.** 21 runs don't finish within 20 minutes, and 27 are unsupported (>500 features or >10 classes).
+  - **TabICL runs out of memory.** All 72 of its failures were killed for exceeding the 16 GB limit, after 15 s at the median. Those are the tasks with more than about 40,000 training rows or 250 features. With 32 GB, 19 of the 72 finish.
+  - **Where they finish, they are very strong:** TabICL has the single best score on 18 of the 55 tasks, more than any other system, despite failing 72 of its 165 runs.
+  - **One row is slow:** 18 s for TabICL and 86 s for TabPFN v2 at the median, because the model reads the training table for every prediction.
+  - On a GPU they finish every run they support, and TabICL then ranks first: see [Foundation models on a GPU](#foundation-models-on-a-gpu-gh200-55-tasks).
 - **The original `auto_ml`:** it overran the time limit on 42 of 165 runs. Its `duration` is only checked between trials, so the median fit took 1.9 × the budget. Even where it finished, it ranks last.
 - **automl_v2 cost:** stacking doubles the single-row latency (350 ms median), and 14.5% of runs exceed the budget by more than 10%, mostly from measuring the final ensemble on large data. Its 5-fold bags make models large next to FLAML's single refitted model. Refit and distillation are tracked in #79.
 
@@ -61,7 +67,7 @@ On December 3, 2026, TabICL and TabPFN v2 were run on all 55 tasks and 3 folds o
 
 | Rank | System | Mean rank (95% CI) | Best of all systems on (tasks) | Failures / 165 | Tasks won by it / by automl_v2 | Holm p | Fit + predict, median | One row, median |
 |---|---|---|---|---|---|---|---|---|
-| 1 | **TabICL (GH200)** | **2.87** (2.15–3.65) | **30** | 0 | 44 / 11 | **4×10⁻⁴** | 8 s | 0.8 s |
+| 1 | **TabICL v2 (GH200)** | **2.87** (2.15–3.65) | **30** | 0 | 44 / 11 | **4×10⁻⁴** | 8 s | 0.8 s |
 | 2 | AutoGluon 1.6.3 best_quality | 3.03 (2.61–3.44) | 8 | 0 | 40 / 15 | **3×10⁻⁴** | 300 s budget | 0.5 s |
 | 3 | automl_v2 | 4.57 (4.00–5.17) | 2 | 0 | *reference* |  | 300 s budget | 0.35 s |
 | 9 | TabPFN v2 (GH200) | 7.20 (5.93–8.43) | 6 | 27 | 23 / 32 | **0.02** | 9 s | 0.9 s |
@@ -70,19 +76,19 @@ Ranks 4 to 8 and 10 to 14 keep their order (FLAML 6.53 … auto_ml 12.35); every
 
 **What this shows**
 
-- **On a GPU, TabICL is the best single system here.** It finished all 165 runs (81 failed on CPU) and has the best score of all 14 systems on 30 of 55 tasks. Against AutoGluon it is better on 37 tasks and worse on 18 (Wilcoxon p = 0.02); against automl_v2, 44 to 11.
+- **On a GPU, TabICL is the best single system here.** It finished all 165 runs (72 failed on CPU) and has the best score of all 14 systems on 30 of 55 tasks. Against AutoGluon it is better on 37 tasks and worse on 18 (Wilcoxon p = 0.02); against automl_v2, 44 to 11.
 - **It does this in seconds.** Fit and prediction together took 8 s at the median, 35 s at the 90th percentile and 125 s at most, against a 300 s search for the AutoML systems.
 - **The lead is largest on small tables.** Up to 10,000 training rows (37 tasks) TabICL beats automl_v2 on 32 and AutoGluon on 28. Above that (18 tasks, up to 91,589 rows) it is 12 to 6 and 10 to 8.
 - **TabPFN v2 is limited by its design, not by speed.** It cannot run the 9 tasks with more than 500 features or 10 classes (27 runs, scored as the class-prior predictor). On the tasks it supports it is close to TabICL, and it is the best system on 6.
 - **A foundation model beats every other system on 36 of 55 tasks.** That is the case for adding one to automl_v2's ensemble (item 5 under *Where automl_v2 should improve*).
-- **The GPU changes the speed, not the answers.** On the 142 runs that finished on both devices, CPU and GPU scores differ by 0.0003 at the median and 0.006 at most.
+- **The GPU changes the speed, not the answers.** On the 210 runs that finished on both devices, CPU and GPU scores differ by 0.0003 at the median. The largest differences are two TabPFN v2 runs on `kick` (0.03 and 0.04 ROC-AUC, one in each direction); every other run is within 0.007.
 
 **Limits of this comparison**
 
-- **Different hardware.** The two models used a GH200 GPU and 8 CPU cores, with far more memory than the 16 GB of the CPU runs. The other systems had no GPU. This shows what the models can do, not what they do on the same machine.
-- **Sharing the GPU cost four runs.** Two runs at a time shared the GPU. Four TabICL runs failed that way (two with CUDA out of memory, two killed for host memory while Fashion-MNIST used 58 GB) and were rerun alone, where all four finished. Their first records are in the archive under `failed_while_sharing/`.
+- **Different hardware.** The two models used a GH200 GPU (96 GB) and 8 CPU cores, with 217 GB of host memory against the 16 GB of the CPU runs. The other systems had no GPU. This shows what the models can do, not what they do on the same machine. TabICL uses what it is given: up to 90 GiB of GPU memory, and 137 GiB of host memory on Fashion-MNIST ([measured below](#checks-of-the-foundation-model-runs-december-4)).
+- **Sharing the GPU cost four runs.** Two runs at a time shared the GPU. Four TabICL runs failed that way: two with CUDA out of memory, and two killed for host memory when two Fashion-MNIST runs overlapped. They were rerun alone, where all four finished. Their first records are in the archive under `failed_while_sharing/`.
 - **Subsampling.** TabPFN v2 uses at most 10,000 training rows. TabICL's 100,000-row cap was never reached.
-- **Prediction is slow for one row** (0.8 s on the GPU, 17.6 s on CPU), because the model reads the training table at prediction time.
+- **Prediction is slow for one row** (0.8 s on the GPU; on CPU 18 s for TabICL and 86 s for TabPFN v2), because the model reads the training table at prediction time.
 - **Pretraining data.** TabICL is pretrained on synthetic tables. TabPFN v2's checkpoint is the one pinned in the pilot archive.
 
 **Reproducing it**
@@ -90,6 +96,65 @@ Ranks 4 to 8 and 10 to 14 keep their order (FLAML 6.53 … auto_ml 12.35); every
 - `python benchmarks/current_results.py OUT_DIR --gh200` rebuilds the table from the archives.
 - [`results/amlb_roihu_gh200_full.tgz`](results/amlb_roihu_gh200_full.tgz) has the 320 result JSONs, logs, job lists, the job script (`slurm/fm_gpu.sbatch`), GPU memory traces, Slurm accounting and `SHA256SUMS`. The other 10 runs (fold 0 of five tasks) are the pilot below, and its archive documents the environment and the pretrained checkpoints.
 - Cost: 2 h 38 min of one GH200 (about 530 GPU BU).
+
+### Checks of the foundation-model runs (December 4)
+
+A review of the foundation-model runs found one error in the benchmark and three open questions. Each was settled with a small run. `python benchmarks/fm_checks.py` rebuilds the numbers below from [`results/amlb_roihu_fm_checks_2026-12.tgz`](results/amlb_roihu_fm_checks_2026-12.tgz).
+
+**1. An error: finished runs were recorded as timeouts.** The hard limit of a run (20 minutes at this budget) also covered the single-row timing, which predicted one row eleven times. An in-context model reads the whole training table for every prediction, so one row cost about as much as the whole test set, and that timing took 87% of a run at the median. A run that needed more than about two minutes for fit and test prediction was cut off in the timing and scored as a failure, with its predictions already made. This affected only the two foundation models on CPU.
+
+The 89 runs recorded as timeouts were run again on the same 8 cores and 16 GB, with the result saved before the timing:
+
+| CPU, 8 cores, 16 GB | Recorded first | Corrected |
+|---|---|---|
+| TabPFN v2 timed out | 80 | 21 (the other 59 finish in 1.7 to 16 minutes) |
+| TabICL v2 timed out | 9 | 0 (all finish in 7.6 to 13.3 minutes) |
+| TabPFN v2 failures of 165, with the 27 unsupported runs | 107 | 48 |
+| TabICL v2 failures of 165 | 81 | 72 |
+| TabPFN v2 mean rank of 14 | 10.06 (11th) | 7.53 (10th) |
+| TabICL v2 mean rank of 14 | 7.52 (9th) | 7.25 (9th) |
+
+The [300 s table](#300-s-55-tasks) above uses the corrected records. Every other system's rank moved by 0.1 to 0.4 because the two models now beat them on more tasks; their order, every head-to-head count against automl_v2 and every significance result are unchanged (automl_v2 was 4.08, AutoGluon 2.65). The GPU table and the 1800 s table are not affected.
+
+**2. Why TabICL fails on CPU: memory.** The first records said `timeout_or_oom`; the run logs tell the two apart by exit code and duration. 72 runs were killed for exceeding 16 GB, after 15 s at the median and 112 s at most. They are the tasks with more than about 40,000 training rows or 250 features, and nomao (31,018 × 118).
+
+A probe on `adult` (43,957 × 14) shows the mechanism: fitting takes 3.6 s and 0.5 GB, then memory jumps to 19 GB when prediction starts, and the run is killed there. TabICL saw the limit correctly (its own check reported about 15 GB of headroom), so this is not a container artefact.
+
+**3. Would the AutoML Benchmark's 32 GB have saved it? Partly.** The 72 killed runs were repeated with 32 GB:
+
+| With 32 GB | Runs | Tasks |
+|---|---|---|
+| Finished in 1.4 to 2.3 minutes, 16.6–20.0 GiB | 9 | micro-mass, cnae-9, madeline |
+| Finished in 15 to 19 minutes, 16.5–25.2 GiB | 10 | bank-marketing, adult, okcupid-stem, one fold of shuttle |
+| Timed out at 20 minutes | 2 | two folds of shuttle |
+| Still killed for memory, within 40 s | 51 | the other 17, from gina (2,837 × 970) to Diabetes130US (91,589 × 49) |
+
+TabICL would fail 53 of 165 runs with 32 GB instead of 72 with 16 GB. Every run: [`results/summary_fm_checks_tabicl_cpu_32gb.csv`](results/summary_fm_checks_tabicl_cpu_32gb.csv).
+
+**4. Did sharing the GPU change the scores or the timings? No for the scores, slightly for TabPFN's slowest runs.** Fold 0 of all 55 tasks was run again, one run at a time (110 runs, 1 h 2 min of one GH200, about 210 GPU BU).
+
+| | TabICL v2 | TabPFN v2 |
+|---|---|---|
+| Runs finished | 55 of 55 | 46 of 55 (9 unsupported) |
+| Score identical to the shared run | 50 of 55, largest difference 6×10⁻⁵ | 46 of 46 |
+| Fit + predict alone: median / 90th percentile / max | 8.3 / 31.8 / 124 s | 9.0 / 16.5 / 29 s |
+| Fit + predict while sharing | 8.2 / 32.3 / 125 s | 9.1 / 21.4 / 44 s |
+| Host memory: median / max | 1.9 / 137.5 GiB | 2.2 / 2.6 GiB |
+| GPU memory: median / 90th percentile / max | 8.2 / 82 / 90.5 GiB | 1.5 / 11 / 27.9 GiB |
+| One row: median / max | 0.53 / 42 s | 0.64 / 10 s |
+
+- TabICL needs little host memory (3.1 GiB at most) on every task but one: Fashion-MNIST (63,000 × 784) takes 137.5 GiB.
+- TabICL fills the GPU when the table is large: 11 of 55 tasks used more than 60 GiB. A smaller GPU will be slower or fail on those; this was not tested.
+- Every run: [`results/summary_fm_checks_gpu.csv`](results/summary_fm_checks_gpu.csv).
+
+**What this means for automl_v2.** On a CPU with 16 GB, TabICL v2 ran every task up to 10,000 rows and 216 features, in 4 s to 2 minutes. Above that it ran only narrow tables, in 8 to 13 minutes: 40,337 × 6 finished, 40,690 × 16 and 31,018 × 118 were killed. A foundation model in the ensemble (item 5 below) needs a gate on rows, features and memory, and a hard time limit.
+
+**What changed in the benchmark code**
+- The result is saved before the single-row timing, and a model that needs more than 10 s for one row is timed once, not eleven times.
+- Every record stores package versions, the machine, peak host memory and, on a GPU, the GPU and its peak memory.
+- A failed run is recorded as `timeout` or `killed_out_of_memory`, with how long it lasted, no longer as `timeout_or_oom`.
+- GPU runs go one at a time by default.
+- Cost of the checks: about 210 GPU BU and 320 CPU BU.
 
 ## GH200 foundation-model pilot
 
@@ -117,7 +182,7 @@ The 6-dataset pilot in the review (and in #70) reported automl_v2 slightly ahead
 2. **A portfolio learned across datasets** instead of library defaults (AutoGluon's "zeroshot" configs, TabRepo).
 3. **Hard per-trial deadlines and out-of-bag forests** (#79).
 4. **Refit-on-full-data or distillation** for deployment size and latency.
-5. **Foundation models as ensemble members** for small data. The [GPU run](#foundation-models-on-a-gpu-gh200-55-tasks) shows the headroom: one of them beats every other system on 36 of 55 tasks.
+5. **Foundation models as ensemble members** for small data. The [GPU run](#foundation-models-on-a-gpu-gh200-55-tasks) shows the headroom: one of them beats every other system on 36 of 55 tasks. On CPU the limits are memory and time: see the [December checks](#checks-of-the-foundation-model-runs-december-4).
 
 ## automl_v2 improvements: stacking, parallel trials, learned portfolio
 

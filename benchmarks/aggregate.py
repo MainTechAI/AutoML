@@ -50,9 +50,11 @@ def summarise(df: pd.DataFrame, reference: str, n_boot: int = 2000, seed: int = 
     from scipy.stats import wilcoxon
     df = fill_task_meta(df)
     systems = sorted(df.system.unique())
-    n_folds = df.groupby("task").fold.nunique()
+    # complete = every system has every fold of the campaign (not only the folds this task happens to have)
+    df = df.drop_duplicates(["system", "task", "fold"])
+    n_folds = df.fold.nunique()
     complete = [t for t, g in df.groupby("task")
-                if g.dropna(subset=["metric"]).shape[0] and len(g) == len(systems) * n_folds[t]]
+                if g.dropna(subset=["metric"]).shape[0] and len(g) == len(systems) * n_folds]
     df = df[df.task.isin(complete)].copy()
     if df.empty:
         return None, None, df
