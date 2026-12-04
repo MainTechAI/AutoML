@@ -6,6 +6,7 @@ Articles about the machine learning behind AutoML Studio. They are also in the a
 |---|---|
 | [Model families](../models.md) | Every model the search can use: how it works, strengths and weaknesses, when to use it, what the search tunes, and how to choose a metric. Generated from the live search spaces (`python -m automl_studio.model_guide`). |
 | [Meta-learning for AutoML](meta-learning.md) | Learning from earlier datasets to choose and tune models faster: warm starts, portfolios, transfer for Bayesian optimisation, learned optimisers, LLMs and tabular foundation models, and what this project measured. |
+| [Tabular foundation models](foundation-models.md) | TabPFN, TabICL and related models, paper by paper: how they work, what they were trained on, whether that data overlaps the data they are tested on, and what this project measured, including a check of TabPFN v2 against its own training list. |
 
 ## Editing
 

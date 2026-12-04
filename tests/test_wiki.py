@@ -36,8 +36,18 @@ def test_every_reference_has_a_title_year_authors_and_a_link():
 
 
 def test_internal_links_point_to_headings():
-    text = (WIKI / "meta-learning.md").read_text(encoding="utf-8")
     slug = lambda h: re.sub(r"\s+", "-", re.sub(r"[^\w\s-]", "", h.lower())).strip("-")  # noqa: E731
-    headings = {slug(h) for h in re.findall(r"^#{1,4} (.+)$", text, re.M)}
-    for target in re.findall(r"\]\(#(?!ref-)([^)]+)\)", text):
-        assert target in headings, target
+    for src in sorted(WIKI.glob("*.src.md")):
+        text = (WIKI / src.name.replace(".src.md", ".md")).read_text(encoding="utf-8")
+        headings = {slug(h) for h in re.findall(r"^#{1,4} (.+)$", text, re.M)}
+        for target in re.findall(r"\]\(#(?!ref-)([^)]+)\)", text):
+            assert target in headings, (src.name, target)
+
+
+def test_every_article_is_listed_in_the_index_and_in_the_app():
+    index = (WIKI / "README.md").read_text(encoding="utf-8")
+    app = (WIKI.parents[1] / "automl_studio" / "web" / "src" / "views" / "GuideView.tsx").read_text(encoding="utf-8")
+    for src in sorted(WIKI.glob("*.src.md")):
+        name = src.name.replace(".src.md", ".md")
+        assert f"]({name})" in index, name
+        assert f"docs/wiki/{name}?raw" in app, name

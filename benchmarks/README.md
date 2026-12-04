@@ -45,7 +45,7 @@ meta-learned warm start helps.
   - `mljar`: mljar-supervised 1.3, `mode="Compete"`, `total_time_limit=budget`
   - `tpot`: TPOT 1.1, `max_time_mins=budget/60`, 5-fold CV, on ordinal-encoded features
   - `autosklearn`: auto-sklearn 0.15. Unmaintained since 2023, it needs scikit-learn 0.24, hence Python 3.9.
-  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL v2) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`. `FM_DEVICE=cpu` (default), `cuda` or `auto` chooses the device, and the result records it.
+  - `tabpfn`, `tabicl`: tabular foundation models (TabPFN v2, TabICL v2) with no search. The budget doesn't apply. TabPFN gets at most 10k training rows, 500 features and 10 classes; larger tasks are recorded as `unsupported`. `FM_DEVICE=cpu` (default), `cuda` or `auto` chooses the device, and the result records it. `FM_TABPFN_CHECKPOINT=<file>` runs another TabPFN v2 checkpoint than the package default, which was trained further on real datasets (six of this benchmark's tasks among them: see `RESULTS.md`). The checkpoint file is recorded in `info.checkpoint`.
 
 The frameworks have conflicting dependency pins, so each gets its own container. `benchmarks/envs/` holds the conda + pip specs used:
 

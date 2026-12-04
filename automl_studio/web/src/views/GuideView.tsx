@@ -93,6 +93,7 @@ function Card({ f, open, toggle, task }: { f: Family; open: boolean; toggle: () 
 const ARTICLES = [
   { id: "models", title: "Model families" },
   { id: "meta-learning", title: "Meta-learning", load: () => import("../../../../docs/wiki/meta-learning.md?raw") },
+  { id: "foundation-models", title: "Foundation models", load: () => import("../../../../docs/wiki/foundation-models.md?raw") },
 ] as const;
 
 function Article({ id }: { id: string }) {

@@ -118,7 +118,7 @@ LLMs bring prior knowledge about algorithms and datasets in natural language.
 
 ### 6. Tabular foundation models: meta-learning taken to the limit
 
-**Idea:** instead of tuning a model per dataset, pre-train one model across millions of (mostly synthetic) datasets, so that predicting for a new table is in-context learning: the training rows are the "prompt", and there's no training or tuning.
+**Idea:** instead of tuning a model per dataset, pre-train one model across millions of (mostly synthetic) datasets, so that predicting for a new table is in-context learning: the training rows are the "prompt", and there's no training or tuning. The article [Tabular foundation models](foundation-models.md) covers these models paper by paper, including what each was trained on.
 
 - **TabPFN** solved small classification problems in under a second without tuning ([Hollmann et al. 2022](#ref-hollmann2022tabpfn)).
   - Its successor outperformed all previous methods on datasets with up to 10,000 samples, beating in 2.8 seconds an ensemble of strong baselines tuned for 4 hours. It is "a learning algorithm that is itself learned across millions of synthetic datasets" ([Hollmann et al. 2025](#ref-hollmann2025accurate)).
@@ -126,7 +126,7 @@ LLMs bring prior knowledge about algorithms and datasets in natural language.
     - It leads the TabArena benchmark and matches AutoGluon 1.4's four-hour tuned ensemble.
     - Its distillation engine produces a small MLP or tree ensemble for fast deployment.
 - **Larger tables:**
-  - **TabICL** builds row embeddings first, so in-context learning scales to 500,000 rows. It matches TabPFN v2 while being up to 10 times faster, and on 53 datasets with more than 10,000 rows it beat TabPFN v2 and CatBoost ([Qu et al. 2025](#ref-qu2025tabicl)).
+  - **TabICL** builds row embeddings first, so in-context learning scales to 500,000 rows. It matches TabPFN v2 while being up to 10 times faster, and on 53 datasets with more than 10,000 rows it beat TabPFN v2 and CatBoost ([Qu et al. 2025](#ref-qu2025tabicl)). Its successor, TabICLv2, adds regression and was ahead of the tuned Real-TabPFN-2.5 on two benchmarks without tuning ([Qu et al. 2026](#ref-qu2026tabiclv2)).
   - **Other models:** TabDPT scales on real data ([Ma et al. 2024](#ref-ma2024tabdpt)), plus Mitra ([Zhang et al. 2025](#ref-zhang2025mitra)), LimiX ([Zhang et al. 2025](#ref-zhang2025limix)), TabSwift ([Liu & Ye 2026](#ref-liu2026tabswift)) and TabFM ([Kong et al. 2026](#ref-kong2026tabfm)).
   - **Continued pre-training on curated real tables** improves TabPFN further ([Garg et al. 2025](#ref-garg2025real)).
 - **The prior is the model:** what these models can do depends on the synthetic task distribution they are trained on, which is now studied directly ([Bouadi et al. 2026](#ref-bouadi2026shaping); [Türkmen et al. 2026](#ref-turkmen2026evaluating); [Bartz-Beielstein 2026](#ref-bartz-beielstein2026structured)).
@@ -197,7 +197,10 @@ Following the portfolio line of work ([Pfisterer et al. 2018](#ref-pfisterer2018
 
 ### Foundation models: strong where they run
 
-In the 14-system benchmark on CPU (8 cores, 5 minutes), TabICL had the **single best score on 18 of the 55 tasks**, more than any other system. But it failed 81 of its 165 runs, mostly by timing out on test sets of up to 11,000 rows. TabPFN v2 couldn't run on 27 runs (more than 500 features or more than 10 classes). They need GPU runs to be ranked fairly (issue [#80](https://github.com/MainTechAI/AutoML/issues/80)). They are natural candidates as ensemble members for small data.
+- **On CPU** (8 cores, 16 GB, 5 minutes for the other systems), TabICLv2 had the **single best score on 18 of the 55 tasks**, more than any other system. But it failed 72 of its 165 runs, all by running out of memory, on most tasks above 10,000 rows. TabPFN v2 failed 48: 21 were too slow and 27 unsupported (more than 500 features or more than 10 classes).
+- **On a GPU**, TabICLv2 finished every run, in 8 s at the median, and ranked first of the 14 systems, ahead of AutoGluon.
+- They are natural candidates as ensemble members for small data.
+- **A caution about TabPFN v2:** the checkpoint the package loads by default was trained further on real datasets, and six of our 55 tasks are among them. The article [Tabular foundation models](foundation-models.md) has the check and the measured effect.
 
 ### Also in the search
 
@@ -279,6 +282,7 @@ In the 14-system benchmark on CPU (8 cores, 5 minutes), TabICL had the **single 
 - <a id="ref-purucker2026beyond"></a>Lennart Purucker, Andrej Tschalzev, Nick Erickson, Gioia Blayer, David Holzmüller, Alan Arazi et al. (2026). Beyond IID: How General Are Tabular Foundation Models, Really?. [arxiv.org/abs/2606.30410](https://arxiv.org/abs/2606.30410)
 - <a id="ref-pudowski2024rethinking"></a>Dawid Płudowski, Antoni Zajko, Anna Kozak, Katarzyna Woźnica (2024). Rethinking of Encoder-based Warm-start Methods in Hyperparameter Optimization. [arxiv.org/abs/2403.04720](https://arxiv.org/abs/2403.04720)
 - <a id="ref-qu2025tabicl"></a>Jingang Qu, David Holzmüller, Gaël Varoquaux, Marine Le Morvan (2025). TabICL: A Tabular Foundation Model for In-Context Learning on Large Data. [arxiv.org/abs/2502.05564](https://arxiv.org/abs/2502.05564)
+- <a id="ref-qu2026tabiclv2"></a>Jingang Qu, David Holzmüller, Gaël Varoquaux, Marine Le Morvan (2026). TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model. *ICML 2026*. [arxiv.org/abs/2602.11139](https://arxiv.org/abs/2602.11139)
 - <a id="ref-rakotoarison2022learning"></a>Herilalaina Rakotoarison, Louisot Milijaona, Andry Rasoanaivo, Michèle Sébag, Marc Schoenauer (2022). Learning Meta-features for AutoML. *HAL*. [hal.inria.fr/hal-03583789v2/file/Metabu_camera_ready.pdf](https://hal.inria.fr/hal-03583789v2/file/Metabu_camera_ready.pdf)
 - <a id="ref-rakotoarison2024context"></a>Herilalaina Rakotoarison, Steven Adriaensen, Neeratyoy Mallik, Samir Garibov, Edward Bergman, Frank Hutter (2024). In-Context Freeze-Thaw Bayesian Optimization for Hyperparameter Optimization. [arxiv.org/abs/2404.16795](https://arxiv.org/abs/2404.16795)
 - <a id="ref-rivolli2022meta"></a>Adriano Rívolli, Luís P. F. Garcia, Carlos Soares, Joaquin Vanschoren, André C. P. L. F. de Carvalho (2022). Meta-features for meta-learning. *Knowledge-Based Systems*. [arxiv.org/abs/1808.10406](https://arxiv.org/abs/1808.10406)

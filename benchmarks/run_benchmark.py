@@ -354,14 +354,17 @@ def _foundation(kind):
             if Xtr.shape[1] > 500 or len(le.classes_) > 10:
                 raise Unsupported(f"TabPFN v2 supports <= 500 features and <= 10 classes "
                                   f"(task: {Xtr.shape[1]}, {len(le.classes_)})")
+            # FM_TABPFN_CHECKPOINT=<file> runs another v2 checkpoint than the package default, which since tabpfn 2.1
+            # is a version trained further on real datasets (see RESULTS.md, "Has TabPFN v2 seen the test data?")
+            other = {"model_path": os.environ["FM_TABPFN_CHECKPOINT"]} if os.environ.get("FM_TABPFN_CHECKPOINT") else {}
             try:
                 from tabpfn.constants import ModelVersion
                 clf = TabPFNClassifier.create_default_for_version(ModelVersion.V2, device=device, n_jobs=n_jobs,
                                                                   random_state=seed,
-                                                                  categorical_features_indices=cat_idx)
+                                                                  categorical_features_indices=cat_idx, **other)
             except (ImportError, AttributeError):
                 clf = TabPFNClassifier(device=device, n_jobs=n_jobs, random_state=seed,
-                                       categorical_features_indices=cat_idx)
+                                       categorical_features_indices=cat_idx, **other)
             limit = 10_000  # TabPFN v2 is trained for up to 10k samples: subsample larger training sets
         else:
             from tabicl import TabICLClassifier
@@ -374,6 +377,9 @@ def _foundation(kind):
             X, _, y, _ = train_test_split(X, y, train_size=limit, stratify=y, random_state=seed)
             info["subsampled_to"] = limit
         clf.fit(X, y)
+        path = getattr(clf, "model_path", None)  # TabICL downloads its default checkpoint; its name is fixed per version
+        if isinstance(path, (str, os.PathLike)):
+            info["checkpoint"] = os.path.basename(path)
         return (lambda Z: clf.predict_proba(enc(Z))), [str(c) for c in le.classes_], joblib_size(clf), info
     return run
 

@@ -12,7 +12,7 @@ Raw results: `results/amlb_roihu_2026-11.tgz` (main run) and `results/amlb_roihu
 - Ranks are computed per task after averaging folds.
 - Each system is compared with automl_v2 by a Wilcoxon signed-rank test on per-task normalised scores, Holm-corrected within each budget.
 - The 2 640 runs plus the meta-learning study used about 2 500 CPU BU.
-- The foundation models are **TabICL v2** (package `tabicl` 2.2.0, checkpoint `tabicl-classifier-v2-20260212.ckpt`) and **TabPFN v2** (package `tabpfn` 10.3.0, checkpoint `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`), the same on CPU and GPU. "TabICL" below always means TabICL v2.
+- The foundation models are **TabICL v2** (package `tabicl` 2.2.0, checkpoint `tabicl-classifier-v2-20260212.ckpt`) and **TabPFN v2** (package `tabpfn` 10.3.0, checkpoint `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`), the same on CPU and GPU. "TabICL" below always means TabICL v2. That TabPFN checkpoint is the package's default, and it was trained further on real datasets, six of which are tasks of this benchmark: see [Has TabPFN v2 seen the test data?](#has-tabpfn-v2-seen-the-test-data-december-4).
 
 ## 300 s, 55 tasks
 
@@ -89,7 +89,7 @@ Ranks 4 to 8 and 10 to 14 keep their order (FLAML 6.53 … auto_ml 12.35); every
 - **Sharing the GPU cost four runs.** Two runs at a time shared the GPU. Four TabICL runs failed that way: two with CUDA out of memory, and two killed for host memory when two Fashion-MNIST runs overlapped. They were rerun alone, where all four finished. Their first records are in the archive under `failed_while_sharing/`.
 - **Subsampling.** TabPFN v2 uses at most 10,000 training rows. TabICL's 100,000-row cap was never reached.
 - **Prediction is slow for one row** (0.8 s on the GPU; on CPU 18 s for TabICL and 86 s for TabPFN v2), because the model reads the training table at prediction time.
-- **Pretraining data.** TabICL is pretrained on synthetic tables. TabPFN v2's checkpoint is the one pinned in the pilot archive.
+- **Pretraining data.** TabICL v2 is pretrained on synthetic tables only. TabPFN v2's default checkpoint was trained further on real datasets, and six of the 55 tasks are among them ([details](#has-tabpfn-v2-seen-the-test-data-december-4)).
 
 **Reproducing it**
 
@@ -155,6 +155,31 @@ TabICL would fail 53 of 165 runs with 32 GB instead of 72 with 16 GB. Every run:
 - A failed run is recorded as `timeout` or `killed_out_of_memory`, with how long it lasted, no longer as `timeout_or_oom`.
 - GPU runs go one at a time by default.
 - Cost of the checks: about 210 GPU BU and 320 CPU BU.
+
+### Has TabPFN v2 seen the test data? (December 4)
+
+A pretrained model can have seen a benchmark's datasets during its own training. We checked both models. The background and the papers are in the wiki article [Tabular foundation models](../docs/wiki/foundation-models.md).
+
+**TabICL v2: no.** Its paper states that the pre-training data is entirely synthetic. Its design choices were compared on the 60 real development datasets of TabPFN v2; we have not compared that list with our tasks.
+
+**TabPFN v2: six tasks are in the training list of the checkpoint we ran.**
+
+- **The checkpoint.** `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt` has been the package's default TabPFN v2 classifier since `tabpfn` 2.1.0 (July 4, 2025), whose release notes call it "a new finetuned version". It is not the model of the Nature paper, which was trained on synthetic data only and is still published as `tabpfn-v2-classifier.ckpt`.
+- **What it was trained on.** Neither the release notes nor the model page say. The Real-TabPFN paper ([arXiv 2507.03971](https://arxiv.org/abs/2507.03971)), posted the next day by an overlapping group of authors, describes TabPFN v2 trained further on 71 real datasets as "a stronger default model" with public weights. We treat the default checkpoint as that model. This is an inference.
+- **Its leakage check does not cover this benchmark.** The paper's authors compared the 71 datasets with the 29 small AutoML Benchmark tasks they evaluate on (up to 10,000 rows). All 71 have more than 10,000 rows, and this benchmark also has 26 larger tasks.
+
+| Task | Training rows | In the Real-TabPFN training list (Appendix A, with the OpenML id it links to) |
+|---|---|---|
+| PhishingWebsites | 9,949 | the same dataset, OpenML 4534 |
+| Amazon_employee_access | 29,492 | the same dataset, OpenML 4135 |
+| bank-marketing | 40,689 | the same dataset, OpenML 1461; also a second OpenML copy and two Kaggle copies |
+| connect-4 | 60,801 | the same dataset, OpenML 40668 |
+| Click_prediction_small | 35,953 | the same data under another id (41434; the task uses 42733) |
+| okcupid-stem | 45,710 | another version of the same source (45067, 26,677 rows; the task uses 42734, 50,789 rows) |
+
+**The measurement.** The original synthetic-only checkpoint was run on the same GH200, tasks, folds and seeds (138 runs, `FM_TABPFN_CHECKPOINT`). Results: pending collection.
+
+**Other models.** TabDPT, which this benchmark has not run, lists its 123 training datasets: 17 of the 55 tasks are among them with the same OpenML dataset id, and 3 more under the same name with another id.
 
 ## GH200 foundation-model pilot
 
