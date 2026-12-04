@@ -16,7 +16,7 @@
 - **What we found in our own benchmark:**
   - The TabPFN v2 that the `tabpfn` package loads by default is not the synthetic-only model of the paper. Since July 2025 it is a version trained further on real datasets.
   - **Six of our 55 benchmark tasks are in the published list of those datasets.**
-  - The original synthetic-only checkpoint was run on the same tasks to measure the effect: see [Has TabPFN seen our test data?](#has-tabpfn-seen-our-test-data).
+  - We ran the original synthetic-only checkpoint on the same tasks. The default one is better on 40 of 46 tasks, and its gain on the six is no larger than elsewhere: no sign that they were memorised, though six tasks can only show a large effect ([Has TabPFN seen our test data?](#has-tabpfn-seen-our-test-data)).
   - TabICLv2, the model that ranks first in our GPU benchmark, was trained on synthetic tables only.
 
 ## How they work
@@ -193,7 +193,10 @@ The benchmark has 55 classification tasks of the AutoML Benchmark [@gijsbers2022
 
 **The measurement.** The original synthetic-only checkpoint was run on the same GPU, tasks, folds and seeds as the default one (46 tasks, 3 folds). If the default checkpoint had memorised the six datasets, its gain over the original would be larger on them than on comparable tasks it has not seen.
 
-- **Result:** pending. The runs are finished; their results are still to be collected from the cluster and analysed.
+- **What the data show:** the default checkpoint has a lower error than the original on 40 of the 46 tasks. Its median error reduction is 3.3% on the six tasks in its training list, 1.7% on the 11 other large tasks (31,018 to 91,589 rows) and 2.5% on the 29 small tasks. The gain on the six is not larger than on the other large tasks (one-sided Mann-Whitney p = 0.48).
+- **What we conclude:** there is no sign that its scores on the six are inflated by having trained on them. Training on real data seems to make it better in general, not on these datasets in particular.
+- **What stays open:** six tasks can only show a large effect: an extra error reduction of about 8 percentage points on each of them would be found 80% of the time. A smaller effect, or one on only one or two of the six, could be missed, so this does not prove that nothing was memorised. A larger gain would not have proved memorisation either, since the default checkpoint was trained on other large real tables too and may simply be better on large tables. That this checkpoint is Real-TabPFN remains an inference.
+- **In the rankings:** with the original checkpoint, TabPFN v2 would rank 10th of 14 systems (mean rank 7.60) instead of 9th (7.20). The full table, the tests and the cost are in [benchmarks/RESULTS.md](https://github.com/MainTechAI/AutoML/blob/master/benchmarks/RESULTS.md#has-tabpfn-v2-seen-the-test-data-december-4).
 
 ## Using one in practice
 
