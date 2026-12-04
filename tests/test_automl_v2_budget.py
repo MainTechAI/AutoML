@@ -92,19 +92,55 @@ def test_guard_never_stops_the_first_model():
         assert guard.progress(0.5) is None
 
 
+def _guard_at_first_round(clock, setup):
+    """A guard (limit 100 s plus 25 s of slack, 5 folds) whose first fold reached its first boosting round after
+    ``setup`` seconds of preprocessing."""
+    guard = TrialGuard(clock, end=100.0, n_folds=5, start=0.0)
+    guard.begin_fold()
+    clock.t = setup
+    assert guard.progress(0.01) is None  # the first round: the pace is measured from here
+    return guard
+
+
 def test_progress_stops_a_boosting_fit_projected_to_overrun_and_one_past_its_end():
     clock = Clock()
-    guard = TrialGuard(clock, end=100.0, n_folds=5, start=0.0)
-    clock.t = 1.0
-    assert guard.progress(0.05) is None            # too early to project from
-    clock.t = 4.0                                   # 10% of the first fold in 4 s: 40 s a fold, 200 s in all
-    assert "would not finish" in guard.progress(0.1)
-    assert guard.fold_estimate == pytest.approx(40.0)  # remembered for the family's next trials
-    guard = TrialGuard(clock, end=100.0, n_folds=5, start=0.0)
-    clock.t = 2.0                                   # 20 s a fold, 100 s in all: on time
-    assert guard.progress(0.1) is None
+    guard = _guard_at_first_round(clock, setup=2.0)
+    clock.t = 4.0
+    assert guard.progress(0.06) is None            # too few rounds to project from
+    clock.t = 6.0                                   # 10% of the rounds in 4 s: 40 s a fold, about 210 s in all
+    assert "would not finish" in guard.progress(0.11)
+    assert guard.fold_estimate == pytest.approx(6.0 + 40 * 0.89)  # remembered for the family's next trials
+    guard = _guard_at_first_round(clock, setup=2.0)
+    clock.t = 4.0                                   # 20 s a fold, about 110 s in all: on time
+    assert guard.progress(0.11) is None
     clock.t = 126.0                                 # past the end and its slack (125 s)
     assert guard.progress(0.99) == "stopped at its time limit"
+
+
+def test_setup_time_is_not_taken_for_slow_rounds():
+    # 10 s of preprocessing and binning, then 10% of the rounds in 1 s: 20 s a fold, about 100 s in all.
+    clock = Clock()
+    guard = _guard_at_first_round(clock, setup=10.0)
+    clock.t = 11.0
+    assert guard.progress(0.11) is None
+
+
+@pytest.mark.parametrize("pace, stopped", [(60.0, False), (100.0, True)])
+def test_one_slow_fold_does_not_condemn_the_folds_after_it(pace, stopped):
+    # Two folds of 9 s; the third runs at `pace` seconds a fold (other trials beside it slow it down). At 30% of its
+    # rounds, its rest takes 0.7 x pace, and the two folds after it are expected to take 9 s each again:
+    # pace 60: 36 + 42 + 18 = 96 s, within 125 (from this fold's pace alone it would look like 36 + 42 + 120 = 198 s);
+    # pace 100: 48 + 70 + 18 = 136 s, past it.
+    clock = Clock()
+    guard = TrialGuard(clock, end=100.0, n_folds=5, start=0.0)
+    for _ in range(2):
+        guard.begin_fold()
+        clock.t += 9.0
+        guard.end_fold()
+    guard.begin_fold()
+    assert guard.progress(0.0) is None
+    clock.t += 0.3 * pace
+    assert (guard.progress(0.3) is not None) == stopped
 
 
 @pytest.mark.parametrize("family", ["lightgbm", "xgboost", "catboost"])

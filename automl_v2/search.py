@@ -720,6 +720,11 @@ class AutoMLClassifier:
                 raise optuna.TrialPruned(f"{name} would not finish within its time limit")
             try:
                 rec = self._evaluate(name, params, X, y, folds, trial.number, source, guard)
+            except TrialTooSlow as e:
+                # Recorded like a failure, but told to the sampler as pruned: TPE ignores failed trials and would
+                # keep proposing configurations that cannot finish in time; pruned ones count among the poor.
+                trial.set_user_attr("error", f"{type(e).__name__}: {e}"[:300])
+                raise optuna.TrialPruned(str(e)) from None
             except Exception as e:  # recorded, never silently scored as 999
                 trial.set_user_attr("error", f"{type(e).__name__}: {e}"[:300])
                 raise

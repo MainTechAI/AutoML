@@ -24,7 +24,7 @@ import time
 TARGET_CANDIDATES = 8      # scored trials a search should end with; the per-trial limit shares the time among them
 MIN_TRIAL_SHARE = 0.05     # a trial's limit is never below this share of the budget (15 s of 300 s)
 SLACK = 0.25               # a trial is stopped early only when projected to pass its limit by this share of it
-MIN_PROGRESS = 0.1         # ... and only once a tenth of a fold's boosting rounds have run (the first are slower)
+MIN_PROGRESS = 0.1         # ... and only once a tenth of a fold's boosting rounds have run since its first round
 ORDER_SHARE = 0.25         # cheapest first when the first configurations would take more than this share of the
                            # time for trials (the prior is rough, and the order costs nothing when all of them fit)
 
@@ -102,6 +102,7 @@ class TrialGuard:
         self.fold_start = self.start
         self.stopped: str | None = None
         self.fold_estimate: float | None = None  # projected seconds of the fold a boosting callback stopped
+        self._mark: tuple[float, float] | None = None  # (time, share of rounds) at the fold's first callback
 
     def begin_fold(self) -> None:
         """Before a fold: stop if the remaining folds, at the mean time of those done, cannot finish in time."""
@@ -111,24 +112,34 @@ class TrialGuard:
             if now + left * sum(self.fold_seconds) / len(self.fold_seconds) > self.stop_at:
                 raise TrialTooSlow(f"stopped after {len(self.fold_seconds)} of {self.n_folds} folds: the rest "
                                    "would not finish within its time limit")
-        self.fold_start = now
+        self.fold_start, self._mark = now, None
 
     def end_fold(self) -> None:
         self.fold_seconds.append(self.clock() - self.fold_start)
 
     def progress(self, fraction: float) -> str | None:
-        """Called by a boosting callback with the share of this fold's rounds done; a reason to stop, or None."""
+        """Called by a boosting callback with the share of this fold's rounds done; a reason to stop, or None.
+
+        The pace of the rounds is measured from the first callback of the fold, so the time spent before it
+        (preprocessing, binning the columns) is not taken for slow rounds. The folds after this one are expected to
+        take the mean time of the folds already done, when there are any: a fold slowed down by the trials
+        running beside it does not condemn the others."""
         if self.stopped is None and not self.exempt():
             now = self.clock()
-            fold = (now - self.fold_start) / max(fraction, 1e-9)
+            if self._mark is None:
+                self._mark = (now, fraction)
+            t0, f0 = self._mark
+            fold = None
             if now > self.stop_at:
                 self.stopped = "stopped at its time limit"
-            elif fraction >= MIN_PROGRESS:
-                done = len(self.fold_seconds)
-                if now + fold * (1 - fraction) + fold * (self.n_folds - done - 1) > self.stop_at:
+            elif fraction - f0 >= MIN_PROGRESS:
+                left = (now - t0) / (fraction - f0) * (1 - fraction)
+                fold = now - self.fold_start + left
+                later = sum(self.fold_seconds) / len(self.fold_seconds) if self.fold_seconds else fold
+                if now + left + later * (self.n_folds - len(self.fold_seconds) - 1) > self.stop_at:
                     self.stopped = "stopped early: it would not finish within its time limit"
-            if self.stopped and not self.fold_seconds:  # early rounds are slow: before MIN_PROGRESS, what it took
-                self.fold_estimate = fold if fraction >= MIN_PROGRESS else now - self.fold_start
+            if self.stopped and not self.fold_seconds:  # with no pace yet, at least what the fold took so far
+                self.fold_estimate = fold if fold is not None else now - self.fold_start
         return self.stopped
 
     # ------------------------------------------------------------------ boosting callbacks
