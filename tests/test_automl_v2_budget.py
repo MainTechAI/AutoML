@@ -13,8 +13,8 @@ from sklearn.linear_model import LogisticRegression
 
 import automl_v2.search as search_mod
 from automl_v2 import AutoMLClassifier
-from automl_v2.budget import (MIN_TRIAL_SHARE, ORDER_SHARE, SLACK, TARGET_CANDIDATES, TrialGuard, TrialTooSlow, order_by_cost,
-                              prior_seconds, trial_limit)
+from automl_v2.budget import (AFTER_TRIALS_SHARE, MIN_TRIAL_SHARE, ORDER_SHARE, SLACK, TARGET_CANDIDATES, TrialGuard,
+                              TrialTooSlow, order_by_cost, prior_seconds, trial_limit)
 from automl_v2.spaces import ModelSpec, default_registry
 
 warnings.filterwarnings("ignore")
@@ -288,4 +288,17 @@ def test_stacking_leaves_the_time_to_measure_the_final_model(monkeypatch):
                               time_budget=60).fit(X, y)
     assert all(r.measure_seconds == 4.0 for r in automl.records_)
     assert automl.hard_deadline_ <= 60 - (0.5 + 4.0)  # the largest measurement, kept for the end
+    assert automl.fit_seconds_ <= 60
+
+
+def test_trials_end_early_enough_for_an_expensive_end_game(monkeypatch):
+    # Ensemble selection scores every kept candidate in every round. When that is estimated to take a good part of
+    # the budget (here 50 ms a score: 18 s for three candidates and two stackers), the trials stop early enough to
+    # leave it, and a tenth of the budget for stacking, instead of running to their usual deadline at 80%.
+    monkeypatch.setattr(search_mod.AutoMLClassifier, "_score_seconds", lambda self: 0.05)
+    automl = _ticking_search(monkeypatch, {"fast": 1.0}, "defaults", time_budget=60)
+    kept = sum(r.oof is not None for r in automl.records_)
+    trials_end = 60 - automl._final_seconds(kept + 2) - AFTER_TRIALS_SHARE[True] * 60
+    started_by = automl.phase_seconds_["prepare"] + automl.phase_seconds_["trials"] - 3.0  # a trial takes 3 s
+    assert trials_end < 0.8 * 60 and started_by <= trials_end
     assert automl.fit_seconds_ <= 60

@@ -25,6 +25,8 @@ TARGET_CANDIDATES = 8      # scored trials a search should end with; the per-tri
 MIN_TRIAL_SHARE = 0.05     # a trial's limit is never below this share of the budget (15 s of 300 s)
 SLACK = 0.25               # a trial is stopped early only when projected to pass its limit by this share of it
 MIN_PROGRESS = 0.1         # ... and only once a tenth of a fold's boosting rounds have run since its first round
+AFTER_TRIALS_SHARE = {True: 0.1, False: 0.05}  # no trial starts later than this share of the budget (with
+                           # stacking, without) plus the end game's estimate before the budget's end
 ORDER_SHARE = 0.25         # cheapest first when the first configurations would take more than this share of the
                            # time for trials (the prior is rough, and the order costs nothing when all of them fit)
 

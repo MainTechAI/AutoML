@@ -42,8 +42,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
 
-from .budget import (ORDER_SHARE, TrialGuard, TrialTooSlow, order_by_cost, prior_seconds,  # noqa: F401
-                     trial_limit)
+from .budget import (AFTER_TRIALS_SHARE, ORDER_SHARE, TrialGuard, TrialTooSlow,  # noqa: F401
+                     order_by_cost, prior_seconds, trial_limit)
 from .ensemble import caruana_selection
 from .preprocessing import (high_cardinality_columns, make_preprocessor, make_sampler, native_categorical_mask,
                             split_columns)
@@ -658,6 +658,9 @@ class AutoMLClassifier:
         # ensemble is estimated to need; each trial has its own, earlier limit as well.
         reserve = (0.2 if self.stacking else 0.1) * self.time_budget  # time kept for stacking and ensembling
         deadline = t_start + self.time_budget - reserve
+        # ... or earlier, once the end game's estimate grows (it scores every kept candidate) past what that reserve
+        # leaves after AFTER_TRIALS_SHARE of the budget for stacking and for the trials still running.
+        after_trials = AFTER_TRIALS_SHARE[bool(self.stacking)] * self.time_budget
         self.hard_deadline_ = t_start + 0.95 * self.time_budget
         self.end_ = t_start + self.time_budget
         # Why the trials stopped, for a progress display: "time" (the deadline above), or "too_slow" (no model
@@ -683,12 +686,17 @@ class AutoMLClassifier:
             least = least_seconds(name)
             return least is not None and self._now() + least > self.hard_deadline_
 
+        def trials_end() -> float:
+            """When the last trial may start (call with ``lock`` held)."""
+            kept = sum(r.oof is not None for r in self.records_)
+            return min(deadline, self.end_ - self._final_seconds(kept + 2 * self.stacking) - after_trials)
+
         def guard_for_trial(name: str) -> TrialGuard | None:
             """The trial's limit: its share of the time left for trials, given the trials still wanted. None when
             even the family's fastest fold so far says the trial cannot finish within it."""
             with lock:
                 now = self._now()
-                limit = trial_limit(deadline - now, self.time_budget, self.parallel_, state["attempts"],
+                limit = trial_limit(trials_end() - now, self.time_budget, self.parallel_, state["attempts"],
                                     state["running"])
                 kept = sum(r.oof is not None for r in self.records_)
                 # never past the time the end game will need, as far as it can be told now
@@ -703,9 +711,11 @@ class AutoMLClassifier:
             return guard
 
         def objective(trial: optuna.Trial):
-            if self.clock is not None and self._now() >= deadline:  # Optuna's own timeout uses the wall clock
+            with lock:
+                end = trials_end()
+            if self._now() >= end:  # Optuna's own timeout uses the wall clock and a fixed deadline
                 trial.study.stop()
-                raise optuna.TrialPruned("the time budget is used up")
+                raise optuna.TrialPruned("the time for trials is used up")
             name = trial.suggest_categorical("model", names)
             fixed = trial.user_attrs.get("fixed_params")
             params = dict(fixed) if fixed is not None else self.registry_[name].suggest(trial)
