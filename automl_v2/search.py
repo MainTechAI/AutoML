@@ -1281,13 +1281,15 @@ class AutoMLClassifier:
             # Measuring a stacker predicts through all of its bases: about what measuring them took.
             if self._now() + sum(r.measure_seconds for r in bases) > self.hard_deadline_:
                 continue
+            t2 = self._now()
             size, latency = self._measure(holder)
+            measure_s = self._now() - t2  # the end game measures a final model with this stacker the same way
             score = self._score(y, oof)
             feasible = ((self.max_model_bytes is None or size <= self.max_model_bytes)
                         and (self.max_predict_ms is None or latency <= self.max_predict_ms)
                         and (self.min_score is None or score >= self.min_score))
             rec = TrialRecord(-1 - len(self.stack_records_), name, dict(bases=[r.number for r in bases]), score,
-                              self._now() - t0, size, latency, feasible, "stack", oof, holder)
+                              t2 - t0, size, latency, feasible, "stack", oof, holder, measure_s)
             self.stack_records_.append(rec)
             if self.callback is not None:
                 try:

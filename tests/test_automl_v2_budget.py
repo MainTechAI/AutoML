@@ -397,6 +397,12 @@ def test_the_time_stacking_does_not_use_goes_back_to_the_trials(monkeypatch):
 
 
 # ----------------------------------------------------------------------------- the end game
+def test_a_stacker_counts_in_the_end_game_with_what_measuring_it_took(monkeypatch):
+    # Measuring takes 2 s a model here; a stacker is measured the same way, and a final model with it costs as much.
+    automl = _ticking_search(monkeypatch, {"logreg": 1.0}, "defaults", measure=2.0, time_budget=200)
+    assert [r.measure_seconds for r in automl.stack_records_] == [2.0]
+
+
 def test_the_end_game_is_kept_from_what_measuring_the_candidates_took(monkeypatch):
     # Measuring a trial "takes" 4 s here, and the final model is measured the same way: the trials and stacking end
     # early enough for measuring the best few candidates (and the margin), so the fit ends within its budget.
