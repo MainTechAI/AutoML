@@ -302,6 +302,37 @@ Every row, for every tolerance, is in [`results/summary_rashomon_search.csv`](re
 - **The ensemble does not stay inside the set.** All its weight is on set members on 3 tasks and less than half on 4 (steel-plates-fault, kr-vs-kp, churn, PhishingWebsites). On kr-vs-kp the best error is 0.00018, 5% of it is 0.00001, and 98% of the weight goes to models outside the set. The ensemble's out-of-fold error is below the best candidate's on all 13 tasks, measured on the predictions it was selected on.
 - **Budget:** the search took 308 s at the median (257 to 525 s). micro-mass (513 rows, 20 classes) ran 525 s on a 300 s budget, one trial at a time, and of its 11 trials only 2 became scored candidates: two portfolio LightGBM configurations that took 65 s and 155 s to fit. A CatBoost trial was stopped at the budget. Three more searches (steel-plates-fault 402 s, phoneme 344 s, first-order-theorem-proving 330 s) overran by more than 10%, as already noted for the benchmark runs above.
 
+> **Note, 2026-12-05: the time budget now covers the whole fit (#165).** Every benchmark table in this file was
+> produced with the engine before this fix, and its numbers are unchanged. The search now plans from the budget's end
+> backwards: the end game and stacking are estimated from its own measurements, a trial starts only when it is
+> projected to finish before the trials' deadline, LightGBM, XGBoost and CatBoost are stopped inside a fold,
+> configurations too slow for the time left are skipped without being counted as poor, and with parallel trials a
+> configuration that only fits with all the cores runs alone (see `automl_v2/README.md`, section 9). It was checked
+> on 8 of the 13 searches above (the 4 that overran by more than 10%, and 4 that an earlier version of the fix made
+> worse), each with seeds 0, 1 and 2, on the same machine with the same settings (300 s, 8 threads, fold 0). All 24
+> searches ended within their budget plus 10%: 275 to 309 s, median 297 s. Before the fix, 12 of the 24 overran by
+> more than 10%, up to 565 s. Five ended 2 to 9 s late and say why in `stop_reason_` and `over_budget_`: the end game
+> took longer than estimated, or a fold that cannot be interrupted ran past the trials' deadline. The test error moved
+> by less than its spread between seeds before the fix on 7 of the 8 tasks. On micro-mass (513 rows, 20 classes) it
+> rose from 0.229 to 0.248 (spread 0.013). The search before the fix ran 509 to 553 s for 2 candidates, both
+> LightGBM configurations that the search after it also finishes, with the same best cross-validated error (0.431).
+> The ensemble over the 11 candidates fits the out-of-fold predictions of the 513 rows more closely (0.327 against
+> 0.412) without doing better on the test rows. An earlier version of the fix, described here on 2026-12-04, stopped
+> its searches early (median 282 s on these 8 tasks, seed 0), and scored 0.352 on micro-mass and 0.091 on madeline.
+> Per run: [`results/budget_fix_runs.csv`](results/budget_fix_runs.csv); per task, mean and range over seeds:
+> [`results/budget_fix_before_after.csv`](results/budget_fix_before_after.csv) (`benchmarks/budget_fix_runs.py`).
+>
+> | Task (mean of 3 seeds) | Seconds before → after | Scored candidates | Test error (log loss / 1 − ROC AUC) | Spread between seeds before (SD) |
+> |---|---|---|---|---|
+> | micro-mass | 529 → 282 | 2 → 11.3 | 0.229 → 0.248 | 0.013 |
+> | steel-plates-fault | 349 → 305 | 23.7 → 29.0 | 0.451 → 0.465 | 0.014 |
+> | phoneme | 360 → 287 | 28.0 → 34.3 | 0.0287 → 0.0285 | 0.0002 |
+> | first-order-theorem-proving | 408 → 303 | 12.0 → 23.7 | 1.048 → 1.049 | 0.017 |
+> | madeline | 321 → 297 | 20.3 → 19.7 | 0.072 → 0.079 | 0.009 |
+> | churn | 300 → 296 | 44.0 → 64.3 | 0.119 → 0.126 | 0.009 |
+> | qsar-biodeg | 323 → 284 | 63.0 → 67.0 | 0.053 → 0.053 | 0.005 |
+> | cmc | 306 → 299 | 54.0 → 139.7 | 0.847 → 0.842 | 0.008 |
+
 ### Limits
 
 - **Systems, not candidate models.** The systems table compares the final models of 14 systems on their test scores. It says how many systems are about as good, not which one a user could have picked in advance, and test scores from three folds are noisy.

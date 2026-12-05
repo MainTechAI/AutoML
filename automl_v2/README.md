@@ -103,7 +103,8 @@ Adding members can only add disagreement, so when part of the set is covered, th
 
    `warm_start=` adds your own configurations.
 4. **Parallel trials** (`n_parallel="auto"`). Up to 4 trials run at once when single trials are cheap, splitting
-   cores and memory between them. On big or many-class data one trial gets all the cores.
+   cores and memory between them. On big or many-class data one trial gets all the cores. A configuration that
+   only fits in time with all the cores runs alone (see 9).
 5. **Stacking** (`stacking=True`). After the search, level-2 models are cross-fitted on the same folds over the
    best trials' OOF predictions: logistic regression on their logits, and LightGBM on the columns plus logits.
    Inputs are diverse, best of each family first. A stacker is just another candidate, so ensemble selection
@@ -113,10 +114,36 @@ Adding members can only add disagreement, so when part of the set is covered, th
 8. **Limits apply to what you deploy.** Ensemble selection only adds members while their summed size and latency
    fit the limits. Then the saved predictor itself is serialized and timed end to end on one raw row, falling
    back to the best single model that fits (`final_size_bytes_`, `final_latency_ms_`).
-9. **Time and memory safety.**
-   - A configuration whose family's history says it can't finish in time is skipped.
-   - A running trial stops between folds at the deadline, but only once a model exists, so a fit always returns
-     one.
+9. **Time and memory safety.** `time_budget` covers the whole `fit`, the final model included, and the search
+   plans it from the end backwards with estimates it updates from its own measurements ([`budget.py`](budget.py)).
+   - The end game (ensemble selection and measuring the final model) is estimated from the trials' own scoring and
+     measuring times (at half where other trials ran beside them), with a quarter on top and a second; stacking as
+     twice the refits of the bases it would take (they get half of its time, the level-2 fits the other half), at
+     most 10% of the budget. Trials may start until the budget's end less both; stacking may run until the end
+     game, and the time it does not use goes back to the trials. If time is still short at the end, ensemble
+     selection takes only the best candidates it can process in time.
+   - First a floor of 4 scored candidates: when the portfolio could take more than a quarter of the time for
+     trials, it runs cheapest first (by a cost prior fitted on the portfolio's own timings: rows, columns, classes
+     and trees per family). Until the floor is reached, a trial takes only its share of the time.
+   - After the floor, a trial may run as long as it is projected to end in time. Before it starts, its time is
+     projected from the trials of its family so far (scaled by the cost prior between the configurations); a
+     configuration that cannot finish is not started. LightGBM, XGBoost and CatBoost are then stopped inside a fold,
+     after a boosting round, when they pass the deadline or are projected to (from the latest tenth of the rounds,
+     or the previous fold's course: rounds get cheaper as the trees shrink); other models are stopped between
+     folds, so they can overrun by at most one fold. A family whose folds cannot be interrupted starts without a
+     trial of its own only when the prior, calibrated on the other such families, says its trial fits.
+   - Too slow is not poor: a configuration skipped or stopped for lack of time is recorded with the reason and told
+     to the sampler as failed, which TPE ignores, not as pruned, which TPE counts among the poor configurations.
+     When the sampler keeps proposing configurations that cannot finish, the next trial is a family that can.
+   - With parallel trials, a configuration that would not finish beside the others but would alone, with all the
+     cores, runs alone once the running trials are done (no other trial starts meanwhile). A trial stopped beside
+     the others for time is run again alone, once, when its own pace says it would finish. How much faster a trial
+     runs alone is measured on configurations run both ways.
+   - Until a model is scored, a trial may start until the budget's end, and the first model is always finished,
+     even past the budget, so a fit returns one when any model can be trained. A fit that ends more than a second
+     late says why: `stop_reason_ == "over_budget"` and `over_budget_`. `stop_reason_ == "too_slow"` means the
+     trials stopped a tenth of the budget or more before their deadline, because nothing the search could still
+     try would have finished. `phase_seconds_` gives the time of each phase and `schedule_` the estimates.
    - Kept models are pruned to a memory budget (`memory_limit_bytes`, default a quarter of the memory the
      process may use, read from cgroups or Slurm), and freed memory is returned to the OS.
    - BLAS/OpenMP pools are capped at `n_jobs`.
@@ -150,7 +177,7 @@ the search uses.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `time_budget` | 300 | seconds for search, stacking and ensembling |
+| `time_budget` | 300 | seconds for the whole fit: search, stacking, ensembling and the final model |
 | `metric` | `"roc_auc"` | optimised metric (greater is better internally; `log_loss` is negated) |
 | `models` | the 10 benchmarked families | restrict to model families, e.g. `["lightgbm", "logreg"]`; the 12 extra families (`lda`, `qda`, `naive_bayes`, `decision_tree`, `adaboost`, `bagging`, `gaussian_process`, `sgd`, `linear_svc`, `ridge`, `nearest_centroid`, `dummy`) are searched only when named here |
 | `max_model_bytes`, `max_predict_ms` | none | limits on the saved predictor |

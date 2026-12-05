@@ -220,7 +220,9 @@ def run_search(run_dir: Path, cache: Path | None) -> None:
                    parallel=clf.parallel_, y=clf.label_encoder_.transform(ytr), classes=list(clf.classes_),
                    candidates=cands, failed_trials=failed, optuna_trials=len(clf.study_.trials),
                    fit_seconds=fit_s, wall_seconds=time.perf_counter() - t0, test=test,
-                   ensemble_oof_score=float(clf.ensemble_oof_score_))
+                   ensemble_oof_score=float(clf.ensemble_oof_score_),
+                   stop_reason=getattr(clf, "stop_reason_", None), over_budget=getattr(clf, "over_budget_", None),
+                   phase_seconds=getattr(clf, "phase_seconds_", None))
         with open(path, "wb") as f:
             pickle.dump(rec, f)
         print(f"{t.dataset}: {len(cands)} candidates, fit {fit_s:.0f} s, test {metric} {test[metric]:.4f}",
