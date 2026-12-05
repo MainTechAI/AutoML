@@ -436,7 +436,7 @@ def test_an_expensive_end_game_ends_the_trials_earlier(monkeypatch):
 
 def test_the_end_game_counts_what_was_measured_beside_other_trials_as_it_takes_alone():
     # Measuring and scoring beside three other trials was slower than the end game will be, which runs alone: those
-    # times are divided by how much faster a trial runs alone (2 here, the default until one is measured).
+    # times count at half, however much faster the trials themselves run alone (one thread does this work).
     automl = AutoMLClassifier(ensemble_size=0)
     automl.pace_, automl.stack_records_ = Pace(n_folds=5), []
     rec = lambda measure, beside: search_mod.TrialRecord(0, "m", {}, 0.5, 1.0, 1, 0.1, True, "t", np.zeros((2, 1)),
@@ -444,6 +444,8 @@ def test_the_end_game_counts_what_was_measured_beside_other_trials_as_it_takes_a
     automl.records_ = [rec(10.0, True), rec(4.0, False)]
     automl.score_seconds_, automl._score_beside = [0.02, 0.02, 0.01], [True, True, False]
     assert automl._score_seconds() == pytest.approx(0.01)
+    assert automl._final_seconds(2) == pytest.approx(10.0 / 2 + 4.0 + (1 * 2 + 100) * 0.01)
+    automl.pace_.add_speedup(shared_fold=50.0, solo_fold=10.0)  # trials run five times as fast alone
     assert automl._final_seconds(2) == pytest.approx(10.0 / 2 + 4.0 + (1 * 2 + 100) * 0.01)
 
 

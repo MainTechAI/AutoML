@@ -117,7 +117,7 @@ Adding members can only add disagreement, so when part of the set is covered, th
 9. **Time and memory safety.** `time_budget` covers the whole `fit`, the final model included, and the search
    plans it from the end backwards with estimates it updates from its own measurements ([`budget.py`](budget.py)).
    - The end game (ensemble selection and measuring the final model) is estimated from the trials' own scoring and
-     measuring times, with a quarter on top and a second; stacking as twice the refits of the bases it would take
+     measuring times (at half where other trials ran beside them), with a quarter on top and a second; stacking as twice the refits of the bases it would take
      (they get half of its time, the level-2 fits the other half), at most 10% of the budget. Trials may start until the budget's end less both; stacking may run until the end
      game, and the time it does not use goes back to the trials. If time is still short at the end, ensemble
      selection takes only the best candidates it can process in time.

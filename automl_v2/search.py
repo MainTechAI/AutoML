@@ -43,9 +43,9 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder
 from threadpoolctl import threadpool_limits
 
-from .budget import (END_GAME_MARGIN, ENSEMBLE_MEMBERS, FLOOR, INTERRUPTIBLE, MAX_PROPOSALS, ORDER_SHARE,
-                     STACK_SHARE, STEER_AFTER, Pace, TrialGuard, TrialTooSlow, cheapest_first, floor_share,
-                     prior_seconds)
+from .budget import (BESIDE_SLOWDOWN, END_GAME_MARGIN, ENSEMBLE_MEMBERS, FLOOR, INTERRUPTIBLE, MAX_PROPOSALS,
+                     ORDER_SHARE, STACK_SHARE, STEER_AFTER, Pace, TrialGuard, TrialTooSlow, cheapest_first,
+                     floor_share, prior_seconds)
 from .ensemble import caruana_selection
 from .preprocessing import (high_cardinality_columns, make_preprocessor, make_sampler, native_categorical_mask,
                             split_columns)
@@ -791,11 +791,11 @@ class AutoMLClassifier:
         return self
 
     # ------------------------------------------------------------------ the plan of the budget (automl_v2/budget.py)
-    def _as_alone(self, seconds: float, beside: bool) -> float:
-        """``seconds`` measured during the trials, as the end game would take them: it runs with no trial beside it,
-        so what was measured beside others is divided by how much faster a trial runs alone."""
-        pace = getattr(self, "pace_", None)
-        return seconds / pace.speedup if beside and pace is not None else seconds
+    @staticmethod
+    def _as_alone(seconds: float, beside: bool) -> float:
+        """Seconds of measuring or scoring a candidate during the trials, as the end game would take them: it runs
+        with no trial beside it, so what was measured beside others counts at ``1 / BESIDE_SLOWDOWN``."""
+        return seconds / BESIDE_SLOWDOWN if beside else seconds
 
     def _score_seconds(self) -> float:
         """Median seconds of scoring one out-of-fold matrix, as the trials did it (see ``_as_alone``)."""

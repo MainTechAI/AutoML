@@ -48,6 +48,10 @@ MAX_PROPOSALS = 30         # ... and no trial starts after this many in a row (n
 INTERRUPTIBLE = ("lightgbm", "xgboost", "catboost")
 SPEEDUP = 2.0              # how many times faster a trial is assumed to run alone than beside the others, until the
                            # search has measured it
+BESIDE_SLOWDOWN = 2.0      # measuring and scoring a candidate run on one thread: beside other trials they are slowed
+                           # by contention, not by having fewer threads, so the end game (no trial beside it) counts
+                           # them divided by this, not by the trials' own speedup alone (on phoneme, with a measured
+                           # speedup of 5.4, the end game was estimated at 19 s and took 46 s, #165)
 
 # Per family: log(seconds of a 3-fold cross-validation with one thread) =
 #   c + a_rows log(rows) + a_features log(features) + a_classes log(classes if > 2 else 1) + a_trees log(trees/default)
