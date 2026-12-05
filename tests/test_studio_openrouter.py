@@ -150,3 +150,13 @@ def test_the_log_records_the_openrouter_model(fake_sdk):
     entry = json.loads(next((storage.home() / "llm_log").glob("*.json")).read_text(encoding="utf-8"))
     assert (entry["provider"], entry["model"]) == ("openrouter", "openai/gpt-5")
     assert "sk-or-key" not in json.dumps(entry)
+
+
+def test_the_hosted_demo_offers_every_provider():
+    # The hosted demo shows settings recorded into fixtures.json, not the live server's, so a new provider is
+    # missing there until the fixture is updated (record_demo.py, or just its settings).
+    from pathlib import Path
+    fixtures = Path(llm.__file__).parent / "web" / "src" / "demo" / "fixtures.json"
+    demo = json.loads(fixtures.read_text(encoding="utf-8"))["settings"]
+    assert [p["name"] for p in demo["providers"]] == list(llm.PROVIDERS)
+    assert sorted(demo["keys"]) == sorted(llm.PROVIDERS) and not any(demo["keys"].values())
