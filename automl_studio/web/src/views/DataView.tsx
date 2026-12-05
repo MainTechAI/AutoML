@@ -200,7 +200,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
             </div>
           )}
           <div className="tablewrap" tabIndex={0} aria-label="First rows of the table">
-            <table className="data">
+            <table className="data preview">
               <thead>
                 <tr>{ds.columns.map((c) => <th key={c} className={c === flow.target || flow.also.includes(c) ? "target" : ""} scope="col">{c}</th>)}</tr>
               </thead>
@@ -210,7 +210,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
                     {ds.columns.map((c) => {
                       const v = row[c];
                       return <td key={c} className={`${typeof v === "number" ? "n" : ""} ${c === flow.target ? "target" : ""}`}>
-                        {v === null || v === undefined ? <span className="muted">empty</span> : String(v)}</td>;
+                        {v === null || v === undefined ? <span className="muted empty">empty</span> : String(v)}</td>;
                     })}
                   </tr>
                 ))}

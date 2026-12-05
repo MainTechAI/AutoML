@@ -205,10 +205,10 @@ export default function RunView({ runId, onTrials, finished, next, restarted, ag
         {comparing && <p className="small muted" style={{ marginTop: 0 }}>Now: plan {arm + 1}, {plan?.title}</p>}
         <div className="spread" style={{ alignItems: "flex-end" }}>
           <div className="stack" style={{ gap: 4 }}>
-            <span className="muted small">Best {name} so far</span>
+            <span className="stat-label">Best {name} so far</span>
             <span className="big">{best === null ? "—" : fmtMetric(metric, best)}</span>
           </div>
-          <dl className="kv">
+          <dl className="kv nums">
             <dt>Models tried</dt><dd>{armTrials.length - stacked}{stacked > 0 && <span className="muted small"> + {stacked} stacked</span>}</dd>
             <dt>{searched ? "Search time" : "Time"}</dt><dd>{shown > budget + 1 ? `${fmtSeconds(shown)} (budget ${fmtSeconds(budget)})` : `${fmtSeconds(shown)} of ${fmtSeconds(budget)}`}</dd>
           </dl>
