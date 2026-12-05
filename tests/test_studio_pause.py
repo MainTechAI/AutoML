@@ -79,10 +79,15 @@ def test_the_search_keeps_time_by_the_clock_it_is_given():
     fast = lambda: start + 10 * (time.perf_counter() - start)  # noqa: E731 - ten times faster than real time
     df = _frame()
     clf = AutoMLClassifier(time_budget=30, models=["logreg", "hist_gb"], clock=fast, n_parallel=1, stacking=False)
+    t0 = time.perf_counter()
     clf.fit(df.drop(columns="label"), df.label)
-    wall = time.perf_counter() - start
-    assert wall < 15, wall  # a 30 s budget by the fast clock is about 3 s of real time (plus ensembling)
-    assert clf.fit_seconds_ >= 25  # measured by the given clock
+    wall = time.perf_counter() - t0
+    assert wall < 15, wall  # a 30 s budget by the fast clock is about 3 s of real time
+    # Measured by the given clock: ten clock seconds for every real second of the fit. The budget covers the whole
+    # fit, so the trials end early to leave time for the final model and the fit may end well before 30 s: how far
+    # before depends on the machine, so the time is compared with the real time and not with the budget.
+    assert 5 * wall < clf.fit_seconds_ <= 10 * wall, (clf.fit_seconds_, wall)
+    assert clf.fit_seconds_ <= 31, clf.fit_seconds_
 
 
 def test_pause_freezes_the_run_and_resume_finishes_it_within_its_budget():
