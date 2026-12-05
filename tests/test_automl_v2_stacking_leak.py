@@ -197,10 +197,7 @@ class Ticker:
         return self.t
 
 
-def test_fit_still_builds_a_stack_within_its_budget(monkeypatch):
-    # The search keeps time for ensemble selection from how long scoring took in real seconds, which mean nothing to
-    # this clock: counted as free here, so the search takes the same course on a slow and on a fast machine.
-    monkeypatch.setattr(AutoMLClassifier, "_score_seconds", lambda self: 0.0)
+def test_fit_still_builds_a_stack_within_its_budget():
     X, y = _data("classification")
     automl = AutoMLClassifier(time_budget=20, n_folds=3, models=["logreg"], random_state=0, clock=Ticker(0.05))
     automl.fit(X, y)
