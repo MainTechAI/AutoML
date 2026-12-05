@@ -7,6 +7,7 @@ const KEY_HELP: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com. A Claude.ai subscription can't be used by other apps.",
   openai: "Create a key at platform.openai.com.",
   gemini: "Create a key in Google AI Studio.",
+  openrouter: "One key for models from many vendors. Create a key at openrouter.ai; model names look like anthropic/claude-opus-5.5. Only models with structured output are listed.",
   ollama: "Runs models on this computer for free. Install Ollama and pull a model first.",
   lmstudio: "Runs models on this computer for free. In LM Studio, download a model and start the local server (Developer tab).",
 };

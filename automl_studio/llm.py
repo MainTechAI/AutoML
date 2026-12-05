@@ -1,10 +1,12 @@
-"""One small interface over several LLM vendors: Anthropic, OpenAI, Google Gemini, and local Ollama or LM Studio.
+"""One small interface over several LLM vendors: Anthropic, OpenAI, Google Gemini, OpenRouter, and local Ollama or
+LM Studio.
 
 Every feature needs the same thing from a model: a JSON object that matches a schema. Each provider uses its
 vendor's native structured-output mode; the result is then validated with pydantic, and a failed validation is
 sent back once with the error so the model can correct itself.
 
-Vendor SDKs are optional imports: install only the ones you use (`anthropic`, `openai`, `google-genai`).
+Vendor SDKs are optional imports: install only the ones you use (`anthropic`, `openai`, `google-genai`); OpenRouter
+uses the `openai` SDK.
 Ollama and LM Studio are called over their local HTTP APIs with httpx.
 """
 from __future__ import annotations
@@ -144,13 +146,20 @@ class AnthropicProvider(Provider):
 
 class OpenAIProvider(Provider):
     name, title, default_model, env_key = "openai", "OpenAI", "gpt-5", "OPENAI_API_KEY"
+    api_base: str | None = None  # None: the SDK's default (api.openai.com, or OPENAI_BASE_URL)
 
     def _client(self):
         try:
             import openai
         except ImportError as e:
             raise LLMError("Install the OpenAI SDK: pip install openai") from e
-        return openai, openai.OpenAI(api_key=self.cfg.api_key or os.environ.get(self.env_key))
+        key = self.cfg.api_key or os.environ.get(self.env_key)
+        if not key:  # the SDK would fall back to OPENAI_API_KEY, which for OpenRouter is another vendor's key
+            raise LLMError(f"Add the {self.title} API key in Settings.")
+        return openai, openai.OpenAI(api_key=key, base_url=self.api_base)
+
+    def _extra_body(self) -> dict | None:
+        return None
 
     def complete_json(self, system, prompt, schema, max_tokens, effort):
         openai, client = self._client()
@@ -159,13 +168,18 @@ class OpenAIProvider(Provider):
                 model=self.model, max_completion_tokens=max_tokens,
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
                 response_format={"type": "json_schema",
-                                 "json_schema": {"name": "result", "schema": schema, "strict": True}})
+                                 "json_schema": {"name": "result", "schema": schema, "strict": True}},
+                extra_body=self._extra_body())
         except openai.AuthenticationError as e:
-            raise LLMError("OpenAI rejected the API key.") from e
+            raise LLMError(f"{self.title} rejected the API key.") from e
         except openai.APIStatusError as e:
-            raise LLMError(f"OpenAI API error {e.status_code}: {e.message}") from e
+            raise LLMError(f"{self.title} API error {e.status_code}: {e.message}") from e
         except openai.APIConnectionError as e:
-            raise LLMError("Could not reach the OpenAI API.") from e
+            raise LLMError(f"Could not reach the {self.title} API.") from e
+        if not getattr(resp, "choices", None):  # OpenRouter can answer 200 with an error object and no choices
+            detail = (getattr(resp, "model_extra", None) or {}).get("error") or {}
+            raise LLMError(f"{self.title} returned no answer"
+                           f"{': ' + str(detail.get('message', detail))[:300] if detail else ''}.")
         choice = resp.choices[0]
         if getattr(choice.message, "refusal", None):
             raise LLMError(f"The model declined: {choice.message.refusal}")
@@ -178,6 +192,40 @@ class OpenAIProvider(Provider):
     def list_models(self):
         _, client = self._client()
         return sorted(m.id for m in client.models.list().data)
+
+
+class OpenRouterProvider(OpenAIProvider):
+    """OpenRouter (openrouter.ai): one key for models from many vendors, over an OpenAI-compatible API.
+
+    Model names carry the vendor, e.g. ``anthropic/claude-opus-5.5`` or ``openai/gpt-5``. Requests are routed only
+    to hosts that support every parameter sent (``require_parameters``), so the JSON schema is never silently
+    dropped by a host without structured output."""
+    name, title, default_model, env_key = ("openrouter", "OpenRouter", "anthropic/claude-opus-5.5",
+                                           "OPENROUTER_API_KEY")
+    api_base = "https://openrouter.ai/api/v1"
+
+    def _extra_body(self):
+        return {"provider": {"require_parameters": True}}
+
+    def list_models(self):
+        """Models that support structured output. Batch variants (``:batch``) are left out: they do not answer
+        in the same request. The catalogue is public, so the key is checked first (``/key``); otherwise "Test
+        connection" would pass with a wrong key."""
+        import httpx
+        key = self.cfg.api_key or os.environ.get(self.env_key)
+        if not key:
+            raise LLMError("Add the OpenRouter API key in Settings.")
+        try:
+            r = httpx.get(f"{self.api_base}/key", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+            if r.status_code == 401:
+                raise LLMError("OpenRouter rejected the API key.")
+            r.raise_for_status()
+            r = httpx.get(f"{self.api_base}/models", params={"supported_parameters": "structured_outputs"},
+                          timeout=20)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"Could not reach OpenRouter: {e}") from e
+        return sorted(m["id"] for m in r.json().get("data", []) if not m["id"].endswith(":batch"))
 
 
 class GeminiProvider(Provider):
@@ -279,7 +327,7 @@ class LMStudioProvider(Provider):
 
 
 PROVIDERS: dict[str, type[Provider]] = {p.name: p for p in (AnthropicProvider, OpenAIProvider, GeminiProvider,
-                                                            OllamaProvider, LMStudioProvider)}
+                                                            OpenRouterProvider, OllamaProvider, LMStudioProvider)}
 
 
 def make_provider(cfg: ProviderConfig) -> Provider:

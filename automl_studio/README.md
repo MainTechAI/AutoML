@@ -66,9 +66,10 @@ Settings supports these providers:
 - **Anthropic** (Claude, default `claude-opus-5-5`)
 - **OpenAI**
 - **Google Gemini**
-- **Ollama** (local models, free and private)
+- **OpenRouter** (one key for models from many vendors, e.g. `anthropic/claude-opus-5.5`; only models with structured output are listed)
+- **Ollama** and **LM Studio** (local models, free and private)
 
-Anthropic, OpenAI and Gemini use their own SDKs; Ollama is called over its local HTTP API. A Claude.ai subscription can't be used by third-party apps, so Claude needs an API key.
+Anthropic, OpenAI and Gemini use their own SDKs; OpenRouter uses the OpenAI SDK and is asked to route only to hosts that support structured output (`require_parameters`); Ollama and LM Studio are called over their local HTTP APIs. A Claude.ai subscription can't be used by third-party apps, so Claude needs an API key.
 
 | Feature | What the model sees | What is checked |
 |---|---|---|
