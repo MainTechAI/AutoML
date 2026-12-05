@@ -173,6 +173,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
               Search time: <strong className="num">{fmtSeconds(plan.time_budget)}</strong>
               <input type="range" min={0} max={budgets.length - 1} step={1}
                 value={Math.max(0, budgets.findIndex((b) => b >= plan.time_budget))}
+                style={{ "--pct": `${(100 * Math.max(0, budgets.findIndex((b) => b >= plan.time_budget))) / (budgets.length - 1)}%` } as React.CSSProperties}
                 onChange={(e) => set({ time_budget: budgets[+e.target.value] })} />
             </label>
             <label className="field">

@@ -131,12 +131,17 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
   return (
     <>
       {group}
-      <Head title={`${group ? `“${info.spec.target}”: t` : "T"}est ${METRIC_NAMES[m] ?? m}: ${fmtMetric(m, a.metrics[m])}`}>
-        Measured once on {res.n_test.toLocaleString()} rows the model never saw.{" "}
-        {a.ci[0] != null && a.ci[1] != null
-          ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>
-          : <>{a.fit ? "Too few test rows" : "The test rows have too few examples of some class"} for a confidence interval{lower ? "; lower is better" : ""}.</>}
-      </Head>
+      {/* The headline number: a small metric label over the number. The heading's text stays "Test ROC AUC: 0.785". */}
+      <header className="head head-stat">
+        <h1><span className="stat-label">{`${group ? `“${info.spec.target}”: t` : "T"}est ${METRIC_NAMES[m] ?? m}`}<span className="sr-only">:</span></span>
+          {" "}<span className="stat-value">{fmtMetric(m, a.metrics[m])}</span></h1>
+        <p>
+          Measured once on {res.n_test.toLocaleString()} rows the model never saw.{" "}
+          {a.ci[0] != null && a.ci[1] != null
+            ? <>The true value lies between {fmtMetric(m, a.ci[0])} and {fmtMetric(m, a.ci[1])} with 95% confidence{lower ? " (lower is better)" : ""}.</>
+            : <>{a.fit ? "Too few test rows" : "The test rows have too few examples of some class"} for a confidence interval{lower ? "; lower is better" : ""}.</>}
+        </p>
+      </header>
 
       {published?.benchmark && (() => {
         const b = published.benchmark;
@@ -166,7 +171,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
       <div className="grid2">
         <section className="panel stack">
           <h2>All test scores</h2>
-          <dl className="kv">
+          <dl className="kv nums">
             {Object.entries(a.metrics).filter(([, v]) => v !== null).map(([k, v]) => (
               <Fragment key={k}><dt>{METRIC_NAMES[k] ?? k}</dt><dd>{fmtMetric(k, v)}</dd></Fragment>
             ))}
@@ -175,7 +180,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
         </section>
         <section className="panel stack">
           <h2>The model you get</h2>
-          <dl className="kv">
+          <dl className="kv nums">
             <dt>Made of</dt><dd><Ensemble a={a} />
               {a.composition && a.composition.kind !== "single" && <span className="small" style={{ display: "block" }}>
                 <a href={`#${COMPOSITION_ID}`} onClick={(e) => { e.preventDefault(); setFocus({ trial: NaN, n: (focus?.n ?? 0) + 1 }); }}>How it is built</a></span>}</dd>

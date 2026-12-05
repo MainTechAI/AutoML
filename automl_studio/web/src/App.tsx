@@ -182,7 +182,7 @@ function Studio({ leave }: { leave: () => void }) {
             </svg>
             AutoML Studio
           </div>
-          <ol className="navlist">
+          <ol className="navlist steps">
             {STEPS.map((s, i) => (
               <li key={s.id}>
                 <button className="nav" aria-current={view === s.id ? "page" : undefined} data-done={done[s.id]}
@@ -229,7 +229,11 @@ function Studio({ leave }: { leave: () => void }) {
             </li>
           </ul>
           <p className="foot">
-            {settings ? `AI: ${settings.providers.find((p) => p.name === settings.provider)?.title ?? "off"}${aiReady(settings) ? "" : " (no key)"}` : ""}
+            {settings && (
+              <span className="ai-chip" data-ready={aiReady(settings)}>
+                {`AI: ${settings.providers.find((p) => p.name === settings.provider)?.title ?? "off"}${aiReady(settings) ? "" : " (no key)"}`}
+              </span>
+            )}
           </p>
         </nav>
         <main className="stage glass" id="main">
