@@ -391,11 +391,13 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
 
 
 def llm_view(prof: dict, df: pd.DataFrame | None = None, share_samples: bool = False) -> dict:
-    """What is sent to an LLM: schema and aggregate statistics; raw rows only if the user opted in."""
+    """What is sent to an LLM: schema and aggregate statistics; raw rows (without the target) only if opted in."""
     view = {k: prof[k] for k in ("n_rows", "n_cols", "target", "checks", "duplicate_share")}
     view["columns"] = [{k: v for k, v in c.items() if share_samples or k != "top"} for c in prof["columns"]]
     if share_samples and df is not None:
-        view["sample_rows"] = df.head(5).astype(str).to_dict("records")
+        target = (prof.get("target") or {}).get("name")
+        sample = df.head(5).drop(columns=[target], errors="ignore") if target is not None else df.head(5)
+        view["sample_rows"] = sample.astype(str).to_dict("records")
     return view
 
 
@@ -442,10 +444,11 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "c
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 d = pd.to_datetime(df[col], errors="coerce", format="mixed")
-            for part in ("year", "month", "day", "dayofweek", "hour"):
-                vals = getattr(d.dt, part)
+            for name, attr in (("year", "year"), ("month", "month"), ("day", "day"),
+                               ("dayofweek", "day_of_week"), ("hour", "hour")):
+                vals = getattr(d.dt, attr)
                 if vals.nunique(dropna=True) > 1:
-                    df[f"{col}_{part}"] = vals
+                    df[f"{col}_{name}"] = vals
             df = df.drop(columns=[col])
             log.append(f"Split “{col}” into date parts")
         elif action == "drop_rare_classes" and task != "regression" and col == target:  # not another target's fix

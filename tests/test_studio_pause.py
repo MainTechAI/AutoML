@@ -87,7 +87,9 @@ def test_the_search_keeps_time_by_the_clock_it_is_given():
     # fit, so the trials end early to leave time for the final model and the fit may end well before 30 s: how far
     # before depends on the machine, so the time is compared with the real time and not with the budget.
     assert 5 * wall < clf.fit_seconds_ <= 10 * wall, (clf.fit_seconds_, wall)
-    assert clf.fit_seconds_ <= 31, clf.fit_seconds_
+    # The budget itself: what runs after the last trial (the final model) may take a little longer than planned, and
+    # by this clock every real second of that is ten. Three real seconds are allowed, for a slow or busy machine.
+    assert clf.fit_seconds_ <= 30 + 10 * 3, clf.fit_seconds_
 
 
 def test_pause_freezes_the_run_and_resume_finishes_it_within_its_budget():

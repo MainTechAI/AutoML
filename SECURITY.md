@@ -22,7 +22,8 @@ desktop window) shows its page. Your data, models, run history and API keys stay
 | A file path in a request leaves the studio folder | Identifiers are checked against a fixed pattern; static files are resolved and must stay inside the app's folder. |
 | A database import changes the database | One `SELECT` only, checked on the query's code after comments and strings are removed; the database's own read-only mode where it has one; SQLite files are opened read-only. |
 | API keys leak | Keys go to the operating system's keychain (or a file only you can read), are never sent to the browser in full, and are not written to logs or run files. |
-| Data goes to an AI provider without you knowing | Off by default. The assistant sees column statistics; sample rows only if you switch that on. Text sent for AI categories needs your confirmation unless the model runs on your computer. The prediction target is never sent. |
+| Another user on the same computer reads your studio folder | On Linux and macOS, `~/.automl_studio` is readable only by its owner (`0700`), and `secrets.json` is created with mode `0600`. |
+| Data goes to an AI provider without you knowing | Off by default. The assistant sees column statistics; sample rows only if you switch that on. Text sent for AI categories needs your confirmation unless the model runs on your computer. Rows of the prediction target are never sent; its name and summary (class names and counts, or a number's range) are part of the statistics the assistant sees. |
 
 ### The online interface (`automl-lab.vercel.app`)
 

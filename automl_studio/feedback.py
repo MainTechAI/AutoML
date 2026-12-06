@@ -3,7 +3,8 @@
 Anonymous messages are rewritten first by the user's *own* AI model (the one connected in Settings; a local
 model such as Ollama works), so the writing style can't identify them, and the user sees and approves the rewritten
 text. Only that text is sent, with no name, email or system details; the original never leaves this computer
-unrewritten. The server enforces this: an anonymous message is forwarded only if it came from a rewrite here.
+unrewritten. The server enforces that an anonymous message was preceded by a rewrite here (each rewrite id can be
+used once); the user may still edit the rewritten text before sending.
 """
 from __future__ import annotations
 
@@ -59,6 +60,12 @@ def anonymise(provider: Provider, message: str) -> dict:
 def rewrite_known(rewrite_id: str | None) -> bool:
     entry = _rewrites.get(rewrite_id or "")
     return bool(entry) and time.time() - entry[0] <= REWRITE_TTL
+
+
+def forget_rewrite(rewrite_id: str | None) -> None:
+    """Single-use rewrite ids: drop one after the feedback service accepts the message."""
+    if rewrite_id:
+        _rewrites.pop(rewrite_id, None)
 
 
 def payload(body: dict) -> dict:

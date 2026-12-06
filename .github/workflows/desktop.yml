@@ -31,10 +31,13 @@ jobs:
       AUTOML_STUDIO_HOME: ${{ github.workspace }}/selftest-home
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.12"
-          cache: pip
+          # Do not restore a pip cache on tag builds, whose outputs are published as release files.
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') && 'pip' || '' }}
           cache-dependency-path: |
             requirements-v2.txt
             requirements-studio.txt
