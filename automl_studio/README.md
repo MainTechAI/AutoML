@@ -7,7 +7,7 @@ sample rows in Settings; with a local model (Ollama, LM Studio) nothing leaves y
 
 ```bash
 pip install -r requirements-v2.txt -r requirements-studio.txt
-python -m automl_studio          # opens http://127.0.0.1:8765/
+python -m automl_studio          # opens your browser automatically (or open the link it prints)
 python -m automl_studio --hosted # or: the online interface, connected to this computer
 ```
 
@@ -83,7 +83,7 @@ Every answer must match a JSON schema, using the provider's structured-output mo
 - Your data stays on your computer. A cloud AI provider receives a summary of the table (column names, types, missing and distinct counts, numeric summaries, the outcome's categories, the data checks), never rows; rows are sent only if you allow sample rows in Settings. With a local model nothing leaves the computer.
 - Keys go to the OS keychain when `keyring` is installed, otherwise to a file only your user can read. They are never sent back to the browser in full.
 - The server listens on 127.0.0.1 only and rejects non-localhost Host headers (DNS rebinding).
-- Every API call needs a per-session token that only the served page knows.
+- Every API call needs a per-session token, and the page that carries it is served only to a browser opened with the link the studio prints.
 
 ## Development
 

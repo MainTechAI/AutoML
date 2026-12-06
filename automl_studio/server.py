@@ -1,13 +1,17 @@
 """FastAPI backend for AutoML Studio. Serves the built web UI from ``static/`` and a JSON API under ``/api``.
 
 Security for a local app that holds API keys: the server binds to 127.0.0.1, rejects requests whose Host header
-is not localhost (DNS rebinding), and every API call must carry a per-process token that is only embedded in the
-page the server itself serves (other websites cannot read it).
+is not localhost (DNS rebinding), and requires a per-process token on every API call. On a shared computer another
+local user could otherwise fetch ``/`` and read the token out of the page, so the page itself is served only to a
+browser opened with the launch link (``local_link(port)``, or the one-time ``one_time_link(port)`` that the studio
+hands to the browser it opens): the link sets an ``HttpOnly``, ``SameSite=Lax`` session
+cookie scoped to the port and redirects to the same path without the token. The cookie only gates the HTML page and
+never authorises ``/api/`` calls, which still require the token.
 
 The hosted interface (the same UI served from Vercel, see automl_studio/web/README.md) may also call this server:
-only origins in HOSTED_ORIGINS get CORS headers, and it still needs the token, which reaches it only through the
-URL fragment of the link this server opens (`python -m automl_studio --hosted`). Requests from any other web origin
-are refused.
+only origins in HOSTED_ORIGINS get CORS headers on ``/api/``, and it still needs the token, which reaches it only
+through the URL fragment of the link this server opens (`python -m automl_studio --hosted`). Requests from any other
+web origin are refused.
 
 Every response also tells the browser what the page may do (PAGE_HEADERS): scripts, styles and fonts only from this
 server, connections only to it, and no other site may show the page in a frame (a framed studio could be clicked
@@ -19,14 +23,14 @@ import asyncio
 import json
 import math
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 import secrets
 import tempfile
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -35,6 +39,8 @@ from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
 TOKEN = secrets.token_urlsafe(24)
+# Separate secret for the browser cookie that gates index.html (never accepted by /api/).
+PAGE_COOKIE = secrets.token_urlsafe(24)
 # Host names this server answers to. A browser tricked into calling it under another name (DNS rebinding) is refused.
 # The tests' HTTP client calls itself "testserver": tests/conftest.py adds that name, a running studio never has it
 # (on a network that resolves single-label names, another machine could otherwise pose as that host).
@@ -88,9 +94,9 @@ async def guard(request: Request, call_next):
         return PlainTextResponse("forbidden host", status_code=403)
     api = request.url.path.startswith("/api/")
     origin = request.headers.get("origin")
-    # A hosted origin is trusted for the API only, where every call needs the token. The page itself (/, the SPA
-    # fallback, static files) needs no token and carries it, so there a hosted origin is just another website:
-    # with CORS headers on it, any script on that origin could read the token without being paired.
+    # A hosted origin is trusted for the API only, where every call needs the token. Outside /api/ (/, the SPA
+    # fallback, static files) a hosted origin is just another website: with CORS headers on it, a script there could
+    # read the page (and its embedded token) using the browser's session cookie without being paired.
     hosted = api and origin in HOSTED_ORIGINS
     if origin and not hosted and (urlparse(origin).hostname or "") not in ALLOWED_HOSTS:
         return PlainTextResponse("forbidden origin", status_code=403)  # another website calling this server
@@ -120,6 +126,28 @@ CONNECTED_WITHIN = 90.0  # browsers slow timers in background tabs to about once
 def connected() -> dict[str, bool]:
     now = time.time()
     return {kind: now - t < CONNECTED_WITHIN for kind, t in LAST_SEEN.items()}
+
+
+def local_link(port: int) -> str:
+    """The launch link for the local page. Opening it sets the browser's page cookie and strips the token from the
+    address bar, so another user on the same computer cannot fetch ``/`` and read the API token."""
+    return f"http://127.0.0.1:{port}/?token={TOKEN}"
+
+
+OPEN_CODE_TTL = 120.0  # seconds a code for opening the page stays good
+_open_codes: dict[str, float] = {}  # code -> when it stops working; each is taken out when it is used
+
+
+def one_time_link(port: int) -> str:
+    """A link that lets one browser in, once, within two minutes: what the studio hands to the browser it opens.
+    That address shows in the process list, which other users of the computer can read; unlike local_link() it
+    is worth nothing once the browser has used it."""
+    now = time.time()
+    for code in [c for c, until in _open_codes.items() if until < now]:
+        _open_codes.pop(code, None)
+    code = secrets.token_urlsafe(24)
+    _open_codes[code] = now + OPEN_CODE_TTL
+    return f"http://127.0.0.1:{port}/?open={code}"
 
 
 def hosted_link(port: int, origin: str = DEFAULT_HOSTED_ORIGIN) -> str:
@@ -841,15 +869,18 @@ if (STATIC / "assets").exists():
 
 
 def _static_file(path: str) -> Path | None:
-    """A file inside STATIC, or None. Resolving first matters: on Windows ``STATIC / "C:/x"`` is ``C:/x``."""
+    """A file inside STATIC, or None. Resolving first matters: on Windows ``STATIC / "C:/x"`` is ``C:/x``.
+    Written as realpath and a prefix check, the form code scanners recognise as keeping a path inside a folder."""
     if not path:
         return None
-    root = STATIC.resolve()
+    root = os.path.realpath(STATIC)
     try:
-        target = (root / path).resolve()
+        target = os.path.realpath(os.path.join(root, path))
     except (OSError, ValueError):
         return None
-    return target if target.is_relative_to(root) and target.is_file() else None
+    if not target.startswith(root + os.sep) or not os.path.isfile(target):
+        return None
+    return Path(target)
 
 
 # ----------------------------------------------------------------------------- feedback
@@ -925,14 +956,66 @@ async def feedback_admin_set(request: Request):
     return await _feedback_service("POST", "-admin", await request.json(), token=request.headers.get("x-admin-token"))
 
 
+_NOT_ADMITTED_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoML Studio</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, -apple-system, sans-serif; margin: 0; min-height: 100vh;
+         display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+  main { max-width: 460px; padding: 28px 32px; border: 1px solid rgba(128,128,128,.35); border-radius: 12px; }
+  h1 { font-size: 1.25rem; margin: 0 0 10px; }
+  p { margin: 0 0 10px; opacity: .88; }
+  p:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AutoML Studio is running</h1>
+  <p>This browser has not been let in yet, so the studio will not hand out its page here.</p>
+  <p>Open the launch link AutoML Studio printed when it started, or choose <strong>Open AutoML Studio</strong> from
+     the tray icon's menu.</p>
+</main>
+</body>
+</html>
+"""
+
+
+def _page_cookie_name(request: Request) -> str:
+    """One cookie name per port: browsers share cookies across ports on the same host, so two running studios must
+    not overwrite each other's cookie."""
+    port = request.url.port or (443 if request.url.scheme == "https" else 80)
+    return f"studio_page_{port}"
+
+
 @app.get("/{path:path}", response_class=HTMLResponse)
-def spa(path: str):
+def spa(path: str, request: Request):
     target = _static_file(path)
     if target is not None:
         return FileResponse(target)
+    token = request.query_params.get("token")
+    cookie_name = _page_cookie_name(request)
+    code = request.query_params.get("open")
+    if (token is not None and secrets.compare_digest(token, TOKEN)) or \
+            (code is not None and _open_codes.pop(code, 0.0) > time.time()):  # pop: a code works once
+        # Admit this browser with a port-scoped HttpOnly cookie and strip the token from the address bar.
+        dest = "/" + path.lstrip("/")  # single leading slash: never a scheme-relative redirect
+        rest = [(k, v) for k, v in request.query_params.multi_items() if k not in ("token", "open")]
+        if rest:
+            dest = f"{dest}?{urlencode(rest)}"
+        response = RedirectResponse(dest, status_code=303, headers={"Cache-Control": "no-store"})
+        response.set_cookie(cookie_name, PAGE_COOKIE, httponly=True, samesite="lax", path="/")
+        return response
+    cookie = request.cookies.get(cookie_name)
+    if cookie is None or not secrets.compare_digest(cookie, PAGE_COOKIE):
+        return HTMLResponse(_NOT_ADMITTED_HTML, status_code=403, headers={"Cache-Control": "no-store"})
     index = STATIC / "index.html"
     if not index.exists():
-        return HTMLResponse("<p>The web UI is not built. Run <code>npm run build</code> in automl_studio/web.</p>")
+        return HTMLResponse("<p>The web UI is not built. Run <code>npm run build</code> in automl_studio/web.</p>",
+                            headers={"Cache-Control": "no-store"})
     html = index.read_text(encoding="utf-8")
     # no-store: the page carries this process's token, and a copy from an earlier start would hold a dead one
     return HTMLResponse(html.replace("</head>", f'<meta name="studio-token" content="{TOKEN}"></head>', 1),

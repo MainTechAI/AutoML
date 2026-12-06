@@ -25,8 +25,8 @@ import os
 import sys
 import threading
 import time
-import webbrowser
 from pathlib import Path
+from urllib.parse import urlparse
 
 
 def _log_to_file() -> None:
@@ -61,10 +61,10 @@ def unblock_bundled_dlls() -> int:
 
 
 def start_server(port: int = 0):
-    """Start the API and UI in a background thread; returns (server, url) once it accepts requests."""
+    """Start the API and UI in a background thread; returns (server, launch_url) once it accepts requests."""
     import uvicorn
     from .__main__ import free_port
-    from .server import app  # imported here, so a missing module shows its real traceback
+    from .server import app, local_link  # imported here, so a missing module shows its real traceback
     port = free_port(port or 8765)
     # asyncio and h11: pure-Python, so a packaged app never depends on optional uvloop/httptools builds
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
@@ -74,7 +74,7 @@ def start_server(port: int = 0):
     thread.start()
     for _ in range(300):
         if server.started:
-            return server, f"http://127.0.0.1:{port}/"
+            return server, local_link(port)
         if not thread.is_alive():
             break
         time.sleep(0.1)
@@ -97,9 +97,14 @@ def self_test(url: str) -> int:
     import httpx
     import numpy as np
     import pandas as pd
-    token = re.search(r'name="studio-token" content="([^"]+)"', httpx.get(url, timeout=30).text).group(1)
+    # Follow the launch link's redirect with a cookie-keeping client so this proves the page is really served.
+    with httpx.Client(follow_redirects=True, timeout=30) as probe:
+        page = probe.get(url)
+        page.raise_for_status()
+    token = re.search(r'name="studio-token" content="([^"]+)"', page.text).group(1)
+    base = str(page.url.copy_with(path="/", query=None))
     h = {"x-studio-token": token}
-    with httpx.Client(base_url=url, headers=h, timeout=60) as c:
+    with httpx.Client(base_url=base, headers=h, timeout=60) as c:
         _say(f"health: {c.get('/api/health').json()['ok']}, studio folder: {os.environ.get('AUTOML_STUDIO_HOME', '~/.automl_studio')}")
         rng = np.random.RandomState(0)
         df = pd.DataFrame(dict(a=rng.randn(300), b=rng.choice(["x", "y", "z"], 300)))
@@ -171,10 +176,11 @@ def _check_model_libraries() -> None:
 def _in_browser(url: str, online_link: str) -> int:
     """No native window: open the browser, and keep running until Quit in the tray (or Ctrl+C)."""
     from . import __version__, tray
+    from .__main__ import open_link
     print(f"AutoML Studio is running at {url}  (press Ctrl+C to stop)", flush=True)
     quit_event = threading.Event()
     tray.start(url, online_link, __version__, quit=quit_event.set)
-    webbrowser.open(url)
+    open_link(url)
     while not quit_event.wait(1.0):
         pass
     from . import runner
@@ -248,7 +254,7 @@ def main(argv=None) -> int:
         if args.self_test:
             return self_test(url)
         from .server import hosted_link  # not "from . import server": that name is the running uvicorn server
-        online_link = hosted_link(int(url.rstrip("/").rsplit(":", 1)[1]))
+        online_link = hosted_link(urlparse(url).port)
         unblock_bundled_dlls()
         try:
             import webview

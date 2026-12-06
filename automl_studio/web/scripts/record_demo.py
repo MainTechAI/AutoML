@@ -1,7 +1,7 @@
 """Record the demo used by the hosted build when no local studio is connected (src/demo/fixtures.json).
 
     python -m automl_studio --no-browser --port 8765 &      # a studio with an empty AUTOML_STUDIO_HOME
-    python automl_studio/web/scripts/record_demo.py data.csv TARGET
+    python automl_studio/web/scripts/record_demo.py data.csv TARGET "http://127.0.0.1:8765/?token=..."
     # the demo's table: python automl_studio/web/scripts/demo_data.py customer_churn.csv  (TARGET: churned)
 
 Uploads the table, profiles it, takes the presets, runs two plans (60 s each) and stores every response the
@@ -9,20 +9,32 @@ UI needs plus the run's progress events, so the demo replays a real run. Use syn
 the fixtures are published with the hosted site.
 """
 import json
+import os
 import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-BASE = "http://127.0.0.1:8765"
 OUT = Path(__file__).resolve().parents[1] / "src" / "demo" / "fixtures.json"
 
 
-def main(csv_path: str, target: str, budget: int = 60):
-    tok = re.search(r'name="studio-token" content="([^"]+)"', httpx.get(BASE + "/").text).group(1)
-    c = httpx.Client(base_url=BASE, headers={"x-studio-token": tok}, timeout=300)
+def main(csv_path: str, target: str, url: str | None = None, budget: int = 60):
+    url = url or os.environ.get("AUTOML_STUDIO_URL")
+    if not url:
+        raise SystemExit("Pass the launch link the studio printed (http://127.0.0.1:8765/?token=...) "
+                         "as the third argument or AUTOML_STUDIO_URL.")
+    parts = urlparse(url)
+    base = f"{parts.scheme}://{parts.netloc}"
+    tok = parse_qs(parts.query).get("token", [None])[0]
+    if not tok:
+        with httpx.Client(follow_redirects=True, timeout=30) as probe:
+            page = probe.get(url)
+            page.raise_for_status()
+        tok = re.search(r'name="studio-token" content="([^"]+)"', page.text).group(1)
+    c = httpx.Client(base_url=base, headers={"x-studio-token": tok}, timeout=300)
     fx = {"health": c.get("/api/health").json(), "connectors": c.get("/api/connectors").json()}
     s = c.get("/api/settings").json()
     fx["settings"] = dict(s, keys={k: None for k in s["keys"]}, models={}, provider="anthropic")
@@ -73,4 +85,4 @@ def _without(o, key):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)

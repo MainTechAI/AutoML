@@ -53,7 +53,7 @@ Download *AutoML Studio* for Windows, macOS or Linux from the [latest release](h
 
 ```bash
 pip install "automl-studio[studio]"     # the library and the web app
-automl-studio                           # opens http://127.0.0.1:8765/ in your browser
+automl-studio                           # opens your browser automatically (or use the link it prints)
 pip install "automl-studio[desktop]"    # the same, in its own window with a tray icon: automl-studio --desktop
 pip install "automl-studio[torch]"      # adds the PyTorch neural networks (CPU, or GPU: see below)
 pip install automl-studio               # only the Python library (automl_v2)
@@ -66,7 +66,7 @@ For the neural networks on an NVIDIA GPU, install the CUDA build of PyTorch from
 ```bash
 git clone https://github.com/MainTechAI/AutoML.git && cd AutoML
 pip install -r requirements-v2.txt -r requirements-studio.txt
-python -m automl_studio            # opens http://127.0.0.1:8765/; --desktop for the window (pip install pywebview pystray)
+python -m automl_studio            # opens your browser (or use the link it prints); --desktop for the window (pip install pywebview pystray)
 ```
 
 **Python API**
