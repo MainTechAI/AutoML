@@ -228,9 +228,54 @@ def test_cancelling_the_last_waiting_run_of_a_group_stops_its_process(group):
     assert runner.status(first)["state"] == "done" and runner.status(second)["state"] == "cancelled"
 
 
+# ----------------------------------------------------------------------------- stale runs and PID reuse
+def test_stale_run_with_reused_pid_fails_and_never_signals_unrelated_process(monkeypatch):
+    pytest.importorskip("psutil")
+    run_id, folder = _run_folder("running", pid=os.getpid(), pid_started=1.0)  # live unrelated PID, wrong start time
+    storage.write_json(folder / "spec.json", dict(id=run_id, target="y", created=time.time() - 120))
+    storage.write_json(folder / "pause.json", dict(paused_total=0.0, paused_since=time.time() - 60))
+
+    kills = []
+    monkeypatch.setattr(runner.os, "kill", lambda pid, sig: kills.append((pid, sig)))
+    assert runner._tree(run_id) == []
+
+    # status() marks the stale run failed before the pause overlay runs
+    st = runner.status(run_id)
+    assert st["state"] == "failed" and st.get("finished")
+    assert "studio was closed" in st["error"]
+
+    # Reset to running to verify pause() and cancel() never touch an unrelated live PID
+    storage.write_json(folder / "status.json", dict(state="running", pid=os.getpid(), pid_started=1.0))
+    with pytest.raises(ValueError, match="running"):
+        runner.pause(run_id)
+    storage.write_json(folder / "status.json", dict(state="running", pid=os.getpid(), pid_started=1.0))
+    runner.cancel(run_id)
+    assert kills == []
+    assert runner.status(run_id)["state"] == "cancelled"
+
+    # Older runs without pid_started also count as not ours
+    old_id, old_folder = _run_folder("running", pid=os.getpid())
+    storage.write_json(old_folder / "spec.json", dict(id=old_id, target="y", created=time.time() - 120))
+    assert runner._tree(old_id) == []
+    assert runner.status(old_id)["state"] == "failed"
+
+
+def test_fresh_queued_run_without_pid_stays_queued_but_old_one_fails():
+    fresh_id, fresh_folder = _run_folder("queued")
+    storage.write_json(fresh_folder / "spec.json", dict(id=fresh_id, target="y", created=time.time()))
+    assert runner.status(fresh_id)["state"] == "queued"
+
+    old_id, old_folder = _run_folder("queued")
+    storage.write_json(old_folder / "spec.json", dict(id=old_id, target="y", created=time.time() - 120))
+    st = runner.status(old_id)
+    assert st["state"] == "failed" and st.get("finished")
+    assert "studio was closed" in st["error"]
+
+
 # ----------------------------------------------------------------------------- the event stream resumes
 def _finished_run(n=5):
     run_id, folder = _run_folder("done")
+    storage.write_json(folder / "spec.json", dict(id=run_id, target="y", created=time.time()))
     with open(folder / "events.jsonl", "a", encoding="utf-8") as f:
         for i in range(n):
             f.write(json.dumps(dict(type="trial", n=i, note="é" * i), ensure_ascii=False) + "\n")  # ids count bytes

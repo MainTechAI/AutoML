@@ -95,6 +95,36 @@ test("the limit goes by the address Vercel reports, not by a header a proxy or c
   assert.equal(shared.clientAddress(new Request(SITE)), "unknown");
 });
 
+test("IPv6 addresses share a /64 limit while IPv4 stays per address", async () => {
+  assert.equal(shared.clientAddress(new Request(SITE, { headers: { "x-real-ip": "2001:0db8:85a3:0001::1" } })),
+    "2001:db8:85a3:1::/64");
+  assert.equal(shared.clientAddress(new Request(SITE, { headers: { "x-real-ip": "2001:DB8:85a3:1:abcd::9" } })),
+    "2001:db8:85a3:1::/64");
+  assert.equal(shared.clientAddress(new Request(SITE, { headers: { "x-real-ip": "::ffff:203.0.113.7" } })),
+    "203.0.113.7");
+  for (let i = 0; i < shared.PER_HOUR; i++) {
+    const r = await post({ ...JSON_TYPE, "x-real-ip": `2001:db8:1:2::${i + 1}` }, { message: `v6 ${i}` });
+    assert.equal(r.status, 200);
+  }
+  assert.equal((await post({ ...JSON_TYPE, "x-real-ip": "2001:db8:1:2::ffff" }, { message: "Over limit" })).status, 429);
+  assert.equal((await post({ ...JSON_TYPE, "x-real-ip": "2001:db8:1:3::1" }, { message: "Other /64" })).status, 200);
+});
+
+test("oversized bodies are refused with 413 before reading", async () => {
+  let read = false;
+  const req = new Request(`${SITE}/api/feedback`, {
+    method: "POST",
+    headers: { ...JSON_TYPE, "content-length": "16001" },
+    body: JSON.stringify({ message: "Too large" }),
+  });
+  req.json = async () => { read = true; return {}; };
+  const r = await feedback.POST(req);
+  assert.equal(r.status, 413);
+  assert.equal(read, false);
+  assert.equal(req.bodyUsed, false);
+  assert.equal(stored().length, 0);
+});
+
 test("the limiter's memory is bounded", () => {
   const now = Date.now();
   for (let i = 0; i < 1000; i++) shared.limited("one address", now + i);

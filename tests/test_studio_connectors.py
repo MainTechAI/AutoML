@@ -70,8 +70,13 @@ def test_sql_tables_table_and_query(sqlite_db):
 
 def test_sql_source_hides_the_password():
     pytest.importorskip("sqlalchemy")
-    src = connectors.CONNECTORS["sql"].source({"url": "postgresql://ann:s3cret@db.local/shop"}, "customers")
+    sql = connectors.CONNECTORS["sql"]
+    src = sql.source({"url": "postgresql://ann:s3cret@db.local/shop"}, "customers")
     assert "s3cret" not in json.dumps(src) and src["table"] == "customers"
+    qsrc = sql.source({"url": "postgresql://ann@db.local/shop?password=hunter2&sslmode=require"}, "customers")
+    assert "hunter2" not in json.dumps(qsrc) and "?" not in qsrc["url"]
+    odbc = sql.source({"url": "mssql+pyodbc:///?odbc_connect=DRIVER%3Dfoo%3BPWD%3Dtopsecret"}, "customers")
+    assert "topsecret" not in json.dumps(odbc) and "odbc_connect" not in odbc["url"]
 
 
 def test_url_connector_downloads_a_csv(tmp_path):

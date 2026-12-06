@@ -71,3 +71,29 @@ def test_the_server_sends_anonymous_feedback_only_after_a_rewrite(monkeypatch):
     assert sent[1][2]["name"] == "Bo" and sent[1][2]["publish"] is False and sent[1][2]["app"]["os"]
     client.get("/api/feedback/admin", headers=dict(h, **{"x-admin-token": "t0k"}))
     assert sent[2] == ("GET", "-admin", None, "t0k")
+
+
+def test_anonymous_rewrite_id_is_single_use_after_acceptance_but_retryable_on_failure(monkeypatch):
+    from fastapi import HTTPException
+    from automl_studio import server
+    attempts = []
+
+    async def flaky_service(method, path="", body=None, token=None):
+        attempts.append(body)
+        if len(attempts) == 1:
+            raise HTTPException(502, "temporary outage")
+        return {"ok": True, "id": "x2"}
+
+    monkeypatch.setattr(server, "_feedback_service", flaky_service)
+    monkeypatch.setattr(server, "_provider", lambda name=None: FakeProvider(
+        [json.dumps(dict(text="Rewritten text.", removed=[]))]))
+    client, h = TestClient(server.app), {"x-studio-token": server.TOKEN}
+
+    rw = client.post("/api/feedback/rewrite", headers=h, json=dict(message="Original")).json()
+    body = dict(message=rw["text"], anonymous=True, rewrite_id=rw["rewrite_id"])
+    assert client.post("/api/feedback", headers=h, json=body).status_code == 502  # failed send keeps the rewrite id
+    assert feedback.rewrite_known(rw["rewrite_id"])
+    assert client.post("/api/feedback", headers=h, json=body).status_code == 200  # retry succeeds
+    assert not feedback.rewrite_known(rw["rewrite_id"])
+    assert client.post("/api/feedback", headers=h, json=body).status_code == 400  # cannot be reused once accepted
+    assert len(attempts) == 2

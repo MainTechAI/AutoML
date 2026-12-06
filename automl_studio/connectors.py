@@ -2,7 +2,7 @@
 
 Each connector declares the fields its form needs, can optionally list tables, and reads a DataFrame.
 Credentials are used for the import only: they are not stored, logged, or written to the dataset's metadata
-(the recorded source has passwords removed). Add a connector by subclassing ``Connector`` and registering it.
+(the recorded source has passwords and query parameters removed). Add a connector by subclassing ``Connector`` and registering it.
 
 Shipped: a link to a file, Google Sheets shared by link, SQL databases (SQLAlchemy, read-only queries),
 and cloud object storage (S3 / GCS / Azure via fsspec).
@@ -327,9 +327,10 @@ class SqlConnector(Connector):
             engine.dispose()  # the engine is for this import only: close its connections with it
 
     def source(self, cfg, table):
+        """Record the connection without its password or query parameters (they can carry passwords or tokens)."""
         from sqlalchemy.engine import make_url
         try:
-            url = make_url(cfg.get("url", "")).render_as_string(hide_password=True)
+            url = make_url(cfg.get("url", "")).set(query={}).render_as_string(hide_password=True)
         except Exception:  # noqa: BLE001
             url = "(invalid)"
         return dict(connector=self.name, url=url, table=table, query=(cfg.get("query") or None))
