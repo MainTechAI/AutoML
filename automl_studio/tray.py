@@ -17,7 +17,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from pathlib import Path
 from typing import Callable
 
@@ -234,10 +233,12 @@ class Tray:
             self.show_cb()
             self.window_open = True
         else:
-            webbrowser.open(self.url)
+            from .__main__ import open_link
+            open_link(self.url)
 
     def open_online(self, *_):
-        webbrowser.open(self.online_link)
+        from .__main__ import open_link
+        open_link(self.online_link)
 
     def stop_runs(self, *_):
         from . import runner

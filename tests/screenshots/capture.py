@@ -1,7 +1,7 @@
 """Walk through AutoML Studio in a real browser and take a screenshot at each step (CI: .github/workflows/screenshots.yml).
 
     python -m automl_studio --no-browser --port 8765 &          # an empty AUTOML_STUDIO_HOME
-    python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --out screenshots
+    python tests/screenshots/capture.py --url "http://127.0.0.1:8765/?token=..." --out screenshots
     python tests/screenshots/capture.py --hosted http://127.0.0.1:4173/ --out screenshots   # the Vercel build
 
 The local walk: upload a table, pick the target, the data checks, groups of similar rows, the plan, a live search,
@@ -271,6 +271,7 @@ def local_walk(p, url: str, shots: Shots) -> None:
                        ("results-phone", dict(viewport={"width": 390, "height": 844}, color_scheme="dark",
                                               is_mobile=True, has_touch=True, device_scale_factor=2))]:
         c = browser.new_context(**opts)
+        c.add_cookies(ctx.cookies())  # new context: carry the session cookie so results_url needs no token
         pg = c.new_page()
         shots.watch(pg, name)
         pg.goto(results_url)
@@ -300,7 +301,9 @@ def regression_walk(p, url: str, shots: Shots) -> None:
     page = ctx.new_page()
     shots.watch(page, "regression")
     page.set_default_timeout(TIMEOUT)
-    page.goto(url + "#view=data")
+    # First navigation uses the launch link (setting the session cookie and redirecting away from ?token=);
+    # the fragment survives the 303 redirect and opens the Data view cleanly.
+    page.goto(url.split("#", 1)[0] + "#view=data")
     heading(page, "What do you want to predict?")
     page.locator("input[type=file]").set_input_files(str(price_table(Path(tempfile.mkdtemp()) / "homes.csv")))
     target = page.locator("select.input").first
@@ -394,7 +397,7 @@ def hosted_walk(p, url: str, shots: Shots) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", help="a running local studio, e.g. http://127.0.0.1:8765/")
+    ap.add_argument("--url", help="the launch link of a running local studio, e.g. http://127.0.0.1:8765/?token=...")
     ap.add_argument("--hosted", help="the hosted build served locally, e.g. http://127.0.0.1:4173/")
     ap.add_argument("--out", default="screenshots")
     args = ap.parse_args()

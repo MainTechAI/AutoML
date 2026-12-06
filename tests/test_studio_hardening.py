@@ -49,9 +49,119 @@ def test_every_response_restricts_what_the_page_may_do(studio, path):
 
 def test_the_page_with_the_token_is_not_cached(studio):
     server, client, _ = studio
-    r = client.get("/")
-    if server.TOKEN in r.text:  # the web UI is built
+    r = client.get(f"/?token={server.TOKEN}")
+    assert r.status_code == 200
+    if (server.STATIC / "index.html").exists():  # the web UI is built
+        assert server.TOKEN in r.text
         assert r.headers["cache-control"] == "no-store"
+
+
+def test_the_page_requires_the_launch_link_and_sets_a_port_scoped_cookie(studio):
+    server, client, _ = studio
+    assert server.local_link(8765) == f"http://127.0.0.1:8765/?token={server.TOKEN}"
+
+    # Plain GET / and wrong token are refused without leaking the token or embedding script.
+    for url in ("/", "/runs/abc", "/?token=wrong-token"):
+        r = client.get(url, follow_redirects=False)
+        assert r.status_code == 403
+        assert server.TOKEN not in r.text and "studio-token" not in r.text
+        assert "<script" not in r.text.lower()
+        assert "set-cookie" not in r.headers
+        assert r.headers["cache-control"] == "no-store"
+
+    # The launch link answers 303 without the token in Location and sets an HttpOnly session cookie.
+    r = client.get(f"/?token={server.TOKEN}", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/"
+    assert r.headers["cache-control"] == "no-store"
+    cookie_header = r.headers["set-cookie"]
+    assert f"studio_page_80={server.PAGE_COOKIE}" in cookie_header
+    assert server.TOKEN not in cookie_header
+    lower = cookie_header.lower()
+    assert "httponly" in lower and "samesite=lax" in lower and "path=/" in lower
+    assert "max-age" not in lower and "expires" not in lower
+
+    # Other query parameters survive the redirect; scheme-relative paths never become external redirects.
+    keep = client.get(f"/runs/42?a=1&token={server.TOKEN}&b=2", follow_redirects=False)
+    assert keep.status_code == 303 and keep.headers["location"] == "/runs/42?a=1&b=2"
+    slashes = client.get(f"http://testserver//evil.example/?token={server.TOKEN}", follow_redirects=False)
+    assert slashes.status_code == 303 and slashes.headers["location"] == "/evil.example/"
+
+    # With the cookie, / and deep SPA paths return the page with the token meta.
+    if (server.STATIC / "index.html").exists():
+        for path in ("/", "/runs/42"):
+            page = client.get(path)
+            assert page.status_code == 200
+            assert f'<meta name="studio-token" content="{server.TOKEN}">' in page.text
+            assert page.headers["cache-control"] == "no-store"
+
+    # The page cookie alone never authorises /api/ calls.
+    assert client.get("/api/health").status_code == 401
+
+    # Even with the cookie (or ?token=), a hosted Origin still gets no page and no token.
+    for path in ("/", f"/?token={server.TOKEN}"):
+        blocked = client.get(path, headers={"origin": server.DEFAULT_HOSTED_ORIGIN}, follow_redirects=False)
+        assert blocked.status_code == 403
+        assert server.TOKEN not in blocked.text and "access-control-allow-origin" not in blocked.headers
+
+
+def test_page_cookies_are_scoped_per_port(studio):
+    server, client, _ = studio
+    r = client.get(f"/?token={server.TOKEN}", headers={"host": "127.0.0.1:8765"}, follow_redirects=False)
+    assert r.status_code == 303 and f"studio_page_8765={server.PAGE_COOKIE}" in r.headers["set-cookie"]
+    # The cookie for 8765 admits 8765, not a studio running on 8766.
+    assert client.get("/", headers={"host": "127.0.0.1:8765"}).status_code == 200
+    assert client.get("/", headers={"host": "127.0.0.1:8766"}).status_code == 403
+
+
+def test_static_assets_load_without_the_page_cookie(studio):
+    server, client, _ = studio
+    assets = sorted((server.STATIC / "assets").glob("*")) if (server.STATIC / "assets").exists() else []
+    if not assets:
+        pytest.skip("the web UI is not built")
+    r = client.get(f"/assets/{assets[0].name}")
+    assert r.status_code == 200 and server.TOKEN not in r.text
+
+
+def test_unbuilt_web_ui_message_still_works_after_launch_link(studio, tmp_path, monkeypatch):
+    server, client, _ = studio
+    empty = tmp_path / "empty_static"
+    empty.mkdir()
+    monkeypatch.setattr(server, "STATIC", empty)
+    assert client.get("/").status_code == 403
+    r = client.get(f"/?token={server.TOKEN}")
+    assert r.status_code == 200 and "web UI is not built" in r.text
+
+
+def test_the_browser_is_opened_with_a_code_that_works_once(studio, monkeypatch):
+    """The address handed to the browser shows in the process list, so it carries no token: a code, good once."""
+    from automl_studio import __main__ as studio_main
+    from automl_studio import tray
+    server, client, _ = studio
+    opened = []
+    monkeypatch.setattr(studio_main.webbrowser, "open", opened.append)
+
+    given = studio_main.open_link(server.local_link(8765))
+    assert opened == [given] and server.TOKEN not in given and given.startswith("http://127.0.0.1:8765/?open=")
+    path = given.removeprefix("http://127.0.0.1:8765")
+    r = client.get(path, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/" and "studio_page_" in r.headers["set-cookie"]
+    client.cookies.clear()
+    again = client.get(path, follow_redirects=False)  # the same code a second time: somebody who read it later
+    assert again.status_code == 403 and server.TOKEN not in again.text
+
+    late = studio_main.open_link(server.local_link(8765)).removeprefix("http://127.0.0.1:8765")
+    server._open_codes[late.removeprefix("/?open=")] -= server.OPEN_CODE_TTL + 1  # as if two minutes had passed
+    assert client.get(late, follow_redirects=False).status_code == 403
+
+    # The tray opens the local page the same way; the online interface gets its link as it is.
+    opened.clear()
+    online = "https://automl-lab.vercel.app/#connect=http://127.0.0.1:8765&token=onlinetok"
+    t = tray.Tray(server.local_link(8765), online, "t")
+    t.open()
+    assert len(opened) == 1 and "?open=" in opened[0] and server.TOKEN not in opened[0]
+    t.open_online()
+    assert opened[1] == online
 
 
 def test_a_sqlite_file_name_cannot_switch_off_read_only(tmp_path, monkeypatch):

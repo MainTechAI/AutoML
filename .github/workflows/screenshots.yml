@@ -45,9 +45,17 @@ jobs:
         run: |
           python -m automl_studio --no-browser --port 8765 > studio.log 2>&1 &
           (cd automl_studio/web/dist-hosted && python -m http.server 4173 --bind 127.0.0.1 > ../../../hosted.log 2>&1 &)
-          for i in $(seq 60); do curl -sf http://127.0.0.1:8765/ > /dev/null && curl -sf http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          link=""
+          for i in $(seq 60); do
+            link=$(grep -o 'http://127.0.0.1:8765/[^ ]*' studio.log | head -n 1 || true)
+            [ -n "$link" ] && curl -sfL -c /tmp/jar -b /tmp/jar "$link" > /dev/null && curl -sf http://127.0.0.1:4173/ > /dev/null && break
+            sleep 1
+          done
+          test -n "$link" || { cat studio.log; exit 1; }
       - name: Walk through the app
-        run: python tests/screenshots/capture.py --url http://127.0.0.1:8765/ --hosted http://127.0.0.1:4173/ --out screenshots
+        run: |
+          link=$(grep -o 'http://127.0.0.1:8765/[^ ]*' studio.log | head -n 1)
+          python tests/screenshots/capture.py --url "$link" --hosted http://127.0.0.1:4173/ --out screenshots
       - name: Summary
         if: always()
         run: |

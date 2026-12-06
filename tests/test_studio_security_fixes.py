@@ -53,6 +53,9 @@ def test_the_studio_still_serves_its_own_page_with_the_token():
     server, client, _ = _client()
     if not (server.STATIC / "index.html").exists():
         pytest.skip("the web UI is not built")
+    # Open the launch link once so the client holds the session cookie, then fetch the page without the token in the URL.
+    admit = client.get(f"/?token={server.TOKEN}")
+    assert admit.status_code == 200 and server.TOKEN in admit.text
     for headers in ({}, {"origin": "http://127.0.0.1:8765"}):  # a navigation sends no Origin; the own page may
         r = client.get("/", headers=headers)
         assert r.status_code == 200 and server.TOKEN in r.text and "access-control-allow-origin" not in r.headers
