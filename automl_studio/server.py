@@ -869,15 +869,18 @@ if (STATIC / "assets").exists():
 
 
 def _static_file(path: str) -> Path | None:
-    """A file inside STATIC, or None. Resolving first matters: on Windows ``STATIC / "C:/x"`` is ``C:/x``."""
+    """A file inside STATIC, or None. Resolving first matters: on Windows ``STATIC / "C:/x"`` is ``C:/x``.
+    Written as realpath and a prefix check, the form code scanners recognise as keeping a path inside a folder."""
     if not path:
         return None
-    root = STATIC.resolve()
+    root = os.path.realpath(STATIC)
     try:
-        target = (root / path).resolve()
+        target = os.path.realpath(os.path.join(root, path))
     except (OSError, ValueError):
         return None
-    return target if target.is_relative_to(root) and target.is_file() else None
+    if not target.startswith(root + os.sep) or not os.path.isfile(target):
+        return None
+    return Path(target)
 
 
 # ----------------------------------------------------------------------------- feedback
