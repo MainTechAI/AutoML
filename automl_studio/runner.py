@@ -56,6 +56,42 @@ def start(spec: dict) -> str:
     return start_group([spec])[0]
 
 
+def _pid_create_time(pid: int) -> float | None:
+    try:
+        import psutil
+        return float(psutil.Process(int(pid)).create_time())
+    except Exception:  # noqa: BLE001 - psutil unavailable, process gone, or access denied
+        return None
+
+
+def _is_our_process(st: dict) -> bool:
+    """True when the process recorded in ``status.json`` is still the one this run started (not gone, and not a
+    later process that reused the PID). Runs without ``pid_started`` (older versions) count as not ours."""
+    pid, started = st.get("pid"), st.get("pid_started")
+    if not pid or started is None:
+        return False
+    try:
+        import psutil
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return False
+        return abs(proc.create_time() - float(started)) <= 2.0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _run_age(folder: Path, st: dict) -> float:
+    """Seconds since the run was created (or status.json was written, if spec.json has no timestamp)."""
+    spec = storage.read_json(folder / "spec.json", {}) or {}
+    ts = st.get("started") or spec.get("created")
+    if ts is None:
+        try:
+            ts = (folder / "status.json").stat().st_mtime
+        except OSError:
+            return 0.0
+    return time.time() - float(ts)
+
+
 def start_group(specs: list[dict]) -> list[str]:
     """Start runs that execute one after another in one process (several targets of one table: one model per
     target, without competing for the CPU). Each run has its own folder, status and results; the specs of a
@@ -75,10 +111,12 @@ def start_group(specs: list[dict]) -> list[str]:
     folders = [str(storage.home() / "runs" / r) for r in ids]
     proc = mp.get_context("spawn").Process(target=execute_group, args=(folders, str(storage.home())), daemon=True)
     proc.start()
+    pid_started = _pid_create_time(proc.pid)
     for run_id in ids:  # the process waits for its pid in every status.json (_wait_for_pid): one writer at a time
         _PROCS[run_id] = proc
         folder = storage.home() / "runs" / run_id
-        storage.write_json(folder / "status.json", dict(storage.read_json(folder / "status.json", {}) or {}, pid=proc.pid))
+        storage.write_json(folder / "status.json",
+                           dict(storage.read_json(folder / "status.json", {}) or {}, pid=proc.pid, pid_started=pid_started))
     return ids
 
 
@@ -114,7 +152,11 @@ def _tree(run_id: str) -> list:
     """The run process and its worker processes."""
     import psutil
     proc = _PROCS.get(run_id)
-    pid = proc.pid if proc is not None else (storage.read_json(run_dir(run_id) / "status.json", {}) or {}).get("pid")
+    if proc is not None:
+        pid = proc.pid if proc.is_alive() else None
+    else:
+        st = storage.read_json(run_dir(run_id) / "status.json", {}) or {}
+        pid = st.get("pid") if _is_our_process(st) else None
     if not pid:
         return []
     try:
@@ -199,7 +241,7 @@ def cancel(run_id: str) -> None:
     proc = _PROCS.get(run_id)
     if proc is not None and proc.is_alive():
         proc.terminate()
-    elif status.get("pid") and status.get("state") in ("queued", "running"):
+    elif proc is None and status.get("state") in ("queued", "running") and _is_our_process(status):
         try:
             os.kill(int(status["pid"]), signal.SIGTERM)
         except OSError:
@@ -223,6 +265,13 @@ def status(run_id: str) -> dict:
     elif st.get("state") == "queued" and proc is not None and not proc.is_alive():  # its group ended before it
         st = dict(st, state="failed", error="the run never started: the process of its group stopped")
         storage.write_json(folder / "status.json", st)
+    elif proc is None and st.get("state") in ("queued", "running"):
+        # Run left over from an earlier studio session (or crashed before pid was written): fail it once verified gone.
+        stale = (not _is_our_process(st)) if st.get("pid") else (_run_age(folder, st) > 60)
+        if stale:
+            st = dict(st, state="failed", finished=time.time(),
+                      error="the studio was closed while this run was going")
+            storage.write_json(folder / "status.json", st)
     info = _pause_info(folder)
     if info:
         st = dict(st, paused_total=float(info.get("paused_total") or 0.0))
@@ -765,6 +814,7 @@ def execute(folder: str, home: str) -> None:
     folder = Path(folder)
     spec = storage.read_json(folder / "spec.json")
     st = dict(storage.read_json(folder / "status.json", {}) or {}, state="running", started=time.time(), pid=os.getpid())
+    st.setdefault("pid_started", _pid_create_time(os.getpid()))
     storage.write_json(folder / "status.json", st)
     try:
         from sklearn.preprocessing import LabelEncoder
@@ -939,8 +989,9 @@ def transform(df):
             df = df.drop(columns=[col])
         elif fx["action"] == "convert_datetime":
             d = pd.to_datetime(df[col], errors="coerce", format="mixed")
-            for part in ("year", "month", "day", "dayofweek", "hour"):
-                df[f"{{col}}_{{part}}"] = getattr(d.dt, part)
+            for name, attr in (("year", "year"), ("month", "month"), ("day", "day"),
+                               ("dayofweek", "day_of_week"), ("hour", "hour")):
+                df[f"{{col}}_{{name}}"] = getattr(d.dt, attr)
             df = df.drop(columns=[col])
     return df
 

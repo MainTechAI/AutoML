@@ -158,3 +158,56 @@ def test_the_original_of_an_anonymous_message_is_not_kept_in_the_llm_log():
 def test_other_llm_calls_are_still_logged_with_their_prompt():
     llm.ask(FakeProvider([json.dumps(dict(text="t", removed=[]))]), "sys", "the whole prompt", feedback.Rewrite)
     assert [(e["system"], e["prompt"]) for e in _logs()] == [("sys", "the whole prompt")]
+
+
+# ----------------------------------------------------------------------------- review findings: API validation & local LLMs
+def test_dataset_preview_clamps_negative_rows():
+    import pandas as pd
+    _, client, h = _client()
+    meta = storage.save_dataset(pd.DataFrame({"a": [1, 2, 3, 4], "y": ["yes", "no", "yes", "no"]}), "t.csv")
+    assert client.get(f"/api/datasets/{meta['id']}", params={"rows": -1}, headers=h).json()["preview"] == []
+    assert len(client.get(f"/api/datasets/{meta['id']}", params={"rows": 2}, headers=h).json()["preview"]) == 2
+
+
+def test_missing_run_returns_404_for_script_and_events():
+    _, client, h = _client()
+    r_script = client.get("/api/runs/run_missing/script/0", headers=h)
+    assert r_script.status_code == 404 and r_script.json()["detail"] == "run not found"
+    r_events = client.get("/api/runs/run_missing/events", headers=h)
+    assert r_events.status_code == 404 and r_events.json()["detail"] == "run not found"
+
+
+@pytest.mark.parametrize("field, bad", [("repeats", "3"), ("repeats", "many"), ("repeats", True),
+                                        ("folds", "five"), ("folds", None)])
+def test_non_numeric_experiment_protocol_returns_400(field, bad):
+    import pandas as pd
+    _, client, h = _client()
+    meta = storage.save_dataset(pd.DataFrame({"a": list(range(20)), "y": ["yes", "no"] * 10}), "t.csv")
+    plan = dict(title="p", time_budget=10, metric="roc_auc", models=["logreg"], imbalance=None,
+                max_model_bytes=None, max_predict_ms=None, warm_start=[])
+    r = client.post("/api/runs", headers=h, json=dict(
+        dataset_id=meta["id"], target="y", arms=[plan, dict(plan, title="p2")],
+        protocol={"scheme": "repeated_cv", field: bad}))
+    assert r.status_code == 400 and f"protocol.{field}" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("cls, env_var, default_url", [
+    (llm.OllamaProvider, "OLLAMA_HOST", "http://localhost:11434"),
+    (llm.LMStudioProvider, "LMSTUDIO_HOST", "http://localhost:1234"),
+])
+def test_local_llm_bad_response_is_llm_error_and_ignores_host_env(monkeypatch, cls, env_var, default_url):
+    import httpx
+    monkeypatch.setenv(env_var, "127.0.0.1:9999")
+    p = cls(ProviderConfig(provider=cls.name, model="m1"))
+    assert p.base == default_url
+    for body in ("not json at all", "{}", '{"choices": []}', '{"message": null}'):
+        monkeypatch.setattr(httpx, "post", lambda *a, _b=body, **kw: httpx.Response(200, text=_b,
+                            request=httpx.Request("POST", "http://localhost/x")))
+        with pytest.raises(LLMError, match="answered in an unexpected form"):
+            p.complete_json("sys", "prompt", {}, 100, "low")
+
+
+def test_write_json_with_mode_writes_valid_json(tmp_path):
+    path = tmp_path / "secrets.json"
+    storage.write_json(path, {"openai": "sk-test"}, mode=0o600)
+    assert storage.read_json(path) == {"openai": "sk-test"}

@@ -81,7 +81,7 @@ def set_key(provider: str, key: str | None) -> None:
         secrets[provider] = key
     else:
         secrets.pop(provider, None)
-    storage.write_json(_secrets_path(), secrets)
+    storage.write_json(_secrets_path(), secrets, mode=0o600)
     try:
         os.chmod(_secrets_path(), stat.S_IRUSR | stat.S_IWUSR)
     except OSError:

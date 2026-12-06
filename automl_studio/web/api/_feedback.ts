@@ -52,13 +52,41 @@ export function limited(address: string, now = Date.now()): boolean {
   return over;
 }
 
+/** Collapse an IPv6 address to its /64 prefix (one home or server gets a whole /64, so rotating host addresses
+ *  must not bypass per-address limits). IPv4-mapped IPv6 addresses keep their IPv4 host. */
+function ipv6Prefix64(addr: string): string {
+  const clean = addr.replace(/^\[([^\]]+)\](?::\d+)?$/, "$1").split("%")[0].toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(clean);
+  if (mapped) return mapped[1];
+  const tail = clean.replace(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/, (m, a, b, c, d) => {
+    const n = [a, b, c, d].map(Number);
+    if (n.some((x) => x > 255)) return m;
+    return `${((n[0] << 8) | n[1]).toString(16)}:${((n[2] << 8) | n[3]).toString(16)}`;
+  });
+  const halves = tail.split("::");
+  if (halves.length > 2) return clean;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves[1] ? halves[1].split(":") : [];
+  const missing = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return clean;
+  const groups = [...left, ...Array<string>(missing).fill("0"), ...right];
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return clean;
+  const nums = groups.map((g) => parseInt(g, 16));
+  if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 && nums[4] === 0 && nums[5] === 0xffff) {
+    return `${nums[6] >> 8}.${nums[6] & 0xff}.${nums[7] >> 8}.${nums[7] & 0xff}`;
+  }
+  return `${nums.slice(0, 4).map((n) => n.toString(16)).join(":")}::/64`;
+}
+
 /** The address Vercel saw the request come from. Vercel sets these headers itself (it overwrites x-forwarded-for, so
  *  a client can't choose its value); x-real-ip is what its own ipAddress() helper reads, and x-vercel-forwarded-for
- *  also survives a proxy in front of Vercel. */
+ *  also survives a proxy in front of Vercel. IPv6 addresses are grouped by /64 prefix; IPv4 is kept as is. */
 export function clientAddress(request: Request): string {
   const h = request.headers;
   const seen = h.get("x-real-ip") ?? h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "";
-  return seen.split(",")[0].trim().slice(0, 64) || "unknown";
+  const raw = seen.split(",")[0].trim().slice(0, 64);
+  if (!raw) return "unknown";
+  return raw.includes(":") ? ipv6Prefix64(raw) : raw;
 }
 
 /** True for a browser page on another website. A request with no Origin is not from a page (the studio's local

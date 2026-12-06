@@ -3,6 +3,7 @@
 import { CATEGORIES, type Category, type Item, clientAddress, foreignOrigin, json, limited, newItemId, published,
   saveItem } from "./_feedback.js";
 
+const MAX_BODY = 16000;
 const MAX_MESSAGE = 5000;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
@@ -22,6 +23,8 @@ export async function POST(request: Request): Promise<Response> {
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") return json({ error: "Send JSON (Content-Type: application/json)." }, 415);
   if (foreignOrigin(request)) return json({ error: "Feedback is sent from the app or from this site." }, 403);
+  const length = Number(request.headers.get("content-length"));
+  if (Number.isFinite(length) && length > MAX_BODY) return json({ error: "The message is too large." }, 413);
   let body: Record<string, unknown>;
   try {
     body = await request.json();

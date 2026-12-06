@@ -61,7 +61,9 @@ def test_llm_view_has_no_raw_values_unless_opted_in():
     prof = profiling.profile(df, "churn")
     private = json.dumps(profiling.llm_view(prof, df, share_samples=False))
     assert "C00001" not in private and "basic" not in private and "sample_rows" not in private
-    assert "sample_rows" in profiling.llm_view(prof, df, share_samples=True)
+    shared = profiling.llm_view(prof, df, share_samples=True)
+    assert "sample_rows" in shared and len(shared["sample_rows"]) == 5
+    assert all("churn" not in row for row in shared["sample_rows"])  # sample rows never include the target
 
 
 def test_apply_fixes():
@@ -69,6 +71,7 @@ def test_apply_fixes():
     out, log = profiling.apply_fixes(df, "churn", [dict(action="drop_column", column="customer_id"),
                                                    dict(action="convert_datetime", column="signup_date")])
     assert "customer_id" not in out and "signup_date" not in out and "signup_date_year" in out
+    assert "signup_date_dayofweek" in out  # column name preserved even though accessed via dt.day_of_week
     with pytest.raises(ValueError):
         profiling.apply_fixes(df, "churn", [dict(action="rm -rf", column="x")])
 

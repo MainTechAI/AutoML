@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 from urllib.parse import urlencode, urlparse
 import secrets
@@ -443,7 +444,9 @@ def dataset(ds_id: str, rows: int = 50):
         df = storage.load_dataset(ds_id)
     except (KeyError, ValueError, OSError) as e:
         raise HTTPException(404, "dataset not found") from e
-    preview = df.head(min(rows, 200)).astype(object).where(df.head(min(rows, 200)).notna(), None)
+    n = max(0, min(rows, 200))
+    head = df.head(n)
+    preview = head.astype(object).where(head.notna(), None)
     return dict(meta, preview=json.loads(preview.to_json(orient="records", date_format="iso", default_handler=str)))
 
 
@@ -716,8 +719,13 @@ def create_run(body: RunIn):
     if body.protocol and body.protocol.get("scheme") == "repeated_cv":
         if len(arms) < 2:
             raise HTTPException(400, "An experiment compares at least two plans.")
-        protocol = dict(scheme="repeated_cv", repeats=int(min(max(body.protocol.get("repeats", 3), 1), 10)),
-                        folds=int(min(max(body.protocol.get("folds", 5), 2), 10)))
+        raw_repeats = body.protocol.get("repeats", 3)
+        raw_folds = body.protocol.get("folds", 5)
+        for label, val in (("repeats", raw_repeats), ("folds", raw_folds)):
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                raise HTTPException(400, f"protocol.{label} must be a number.")
+        protocol = dict(scheme="repeated_cv", repeats=int(min(max(raw_repeats, 1), 10)),
+                        folds=int(min(max(raw_folds, 2), 10)))
         metric = arms[0]["metric"]
         arms = [dict(a, metric=metric) for a in arms]  # one metric for a fair comparison
     base = dict(dataset_id=body.dataset_id, dataset_name=meta["name"], arms=arms,
@@ -778,7 +786,8 @@ async def run_events(run_id: str, request: Request, offset: int = 0):
     An event's id is the position just after it in the run's event log, so the stream can go on exactly after any
     event: a browser that reconnects on its own sends the last id it received (``Last-Event-ID``), and ``?offset=``
     takes the same number. With both, the later position counts: the browser repeats the link it was given."""
-    runner.run_dir(run_id)
+    if storage.read_json(runner.run_dir(run_id) / "spec.json") is None:
+        raise HTTPException(404, "run not found")
     try:
         offset = max(offset, int(request.headers.get("last-event-id") or 0))
     except ValueError:  # not an id of this stream
@@ -849,6 +858,8 @@ def download_model(run_id: str, arm: int):
 
 @app.get("/api/runs/{run_id}/script/{arm}", response_class=PlainTextResponse)
 def script(run_id: str, arm: int):
+    if storage.read_json(runner.run_dir(run_id) / "spec.json") is None:
+        raise HTTPException(404, "run not found")
     return runner.predict_script(run_id, int(arm))
 
 
@@ -921,7 +932,10 @@ async def feedback_send(body: FeedbackIn):
     if body.anonymous and not feedback.rewrite_known(body.rewrite_id):
         raise HTTPException(400, "Anonymous feedback is sent only after your AI has rewritten it. Prepare the "
                                  "anonymous version first.")
-    return await _feedback_service("POST", body=feedback.payload(body.model_dump()))
+    out = await _feedback_service("POST", body=feedback.payload(body.model_dump()))
+    if body.anonymous:
+        feedback.forget_rewrite(body.rewrite_id)
+    return out
 
 
 @app.get("/api/feedback/published")

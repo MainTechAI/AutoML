@@ -12,8 +12,20 @@ from pathlib import Path
 import pandas as pd
 
 
+_tightened_homes: set[Path] = set()
+
+
 def home() -> Path:
-    path = Path(os.environ.get("AUTOML_STUDIO_HOME", Path.home() / ".automl_studio"))
+    custom = os.environ.get("AUTOML_STUDIO_HOME")
+    path = Path(custom) if custom is not None else Path.home() / ".automl_studio"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if custom is None and path not in _tightened_homes:
+        # Tighten an existing default folder once per process; a folder chosen via AUTOML_STUDIO_HOME is left as set.
+        _tightened_homes.add(path)
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
     for sub in ("datasets", "runs", "llm_log"):
         (path / sub).mkdir(parents=True, exist_ok=True)
     return path
@@ -44,12 +56,18 @@ def _finite(obj):
     return obj
 
 
-def write_json(path: Path, data) -> None:
+def write_json(path: Path, data, mode: int | None = None) -> None:
     # A unique temporary name per write: the run process and the server both write status.json.
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     text = json.dumps(_finite(json.loads(json.dumps(data, default=str))), indent=1, allow_nan=False)
     try:
-        tmp.write_text(text, encoding="utf-8")
+        if mode is not None:
+            # Create with the requested permissions from the start so secrets are never readable by others even briefly.
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+        else:
+            tmp.write_text(text, encoding="utf-8")
         for attempt in range(5):
             try:
                 os.replace(tmp, path)

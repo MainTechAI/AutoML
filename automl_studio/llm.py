@@ -264,7 +264,7 @@ class OllamaProvider(Provider):
 
     @property
     def base(self):
-        return (self.cfg.base_url or os.environ.get("OLLAMA_HOST") or "http://localhost:11434").rstrip("/")
+        return (self.cfg.base_url or "http://localhost:11434").rstrip("/")
 
     def complete_json(self, system, prompt, schema, max_tokens, effort):
         import httpx
@@ -277,7 +277,10 @@ class OllamaProvider(Provider):
             r.raise_for_status()
         except httpx.HTTPError as e:
             raise LLMError(f"Could not get an answer from Ollama at {self.base}: {e}") from e
-        return r.json()["message"]["content"]
+        try:
+            return r.json()["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise LLMError(f"{self.title} answered in an unexpected form: {r.text[:200]}") from e
 
     def list_models(self):
         import httpx
@@ -295,7 +298,7 @@ class LMStudioProvider(Provider):
 
     @property
     def base(self):
-        return (self.cfg.base_url or os.environ.get("LMSTUDIO_HOST") or "http://localhost:1234").rstrip("/")
+        return (self.cfg.base_url or "http://localhost:1234").rstrip("/")
 
     def complete_json(self, system, prompt, schema, max_tokens, effort):
         import httpx
@@ -310,10 +313,13 @@ class LMStudioProvider(Provider):
             r.raise_for_status()
         except httpx.HTTPError as e:
             raise LLMError(f"Could not get an answer from LM Studio at {self.base}: {e}") from e
-        choice = r.json()["choices"][0]
-        if choice.get("finish_reason") == "length":
-            raise LLMError("The answer was cut off (max tokens).")
-        return choice["message"]["content"]
+        try:
+            choice = r.json()["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise LLMError("The answer was cut off (max tokens).")
+            return choice["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+            raise LLMError(f"{self.title} answered in an unexpected form: {r.text[:200]}") from e
 
     def list_models(self):
         import httpx
