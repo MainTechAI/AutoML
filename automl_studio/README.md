@@ -80,10 +80,11 @@ Anthropic, OpenAI and Gemini use their own SDKs; OpenRouter uses the OpenAI SDK 
 Every answer must match a JSON schema, using the provider's structured-output mode. A failed validation is sent back once for correction. Every prompt and answer is stored in `~/.automl_studio/llm_log/`.
 
 **Privacy and security**
-- Your data stays on your computer. A cloud AI provider receives a summary of the table (column names, types, missing and distinct counts, numeric summaries, the outcome's categories, the data checks), never rows; rows are sent only if you allow sample rows in Settings. With a local model nothing leaves the computer.
+- Your data stays on your computer. A cloud AI provider receives a summary of the table (column names, types, missing and distinct counts, numeric summaries, the outcome's categories, the data checks), never rows; rows are sent only if you allow sample rows in Settings, and then without the column you predict. With a local model nothing leaves the computer.
 - Keys go to the OS keychain when `keyring` is installed, otherwise to a file only your user can read. They are never sent back to the browser in full.
+- The studio folder (`~/.automl_studio`: data, models, runs, the log of AI calls) is readable only by your user (Linux and macOS).
 - The server listens on 127.0.0.1 only and rejects non-localhost Host headers (DNS rebinding).
-- Every API call needs a per-session token, and the page that carries it is served only to a browser opened with the link the studio prints.
+- Every API call needs a per-session token, and the page that carries it is served only to a browser the studio opened itself or one opened with the link it prints: another user of the same computer gets nothing. See [SECURITY.md](../SECURITY.md).
 
 ## Development
 
