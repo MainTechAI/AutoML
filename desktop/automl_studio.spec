@@ -1,5 +1,6 @@
 # PyInstaller spec for the AutoML Studio desktop app:  pyinstaller desktop/automl_studio.spec --noconfirm
 # Builds a folder app (faster start than one file): dist/AutoML Studio/ (Windows, Linux) or AutoML Studio.app (macOS).
+import os
 import re
 import sys
 from pathlib import Path
@@ -57,8 +58,14 @@ a = Analysis(  # noqa: F821
 )
 pyz = PYZ(a.pure)  # noqa: F821
 icon = str(ROOT / "desktop" / ("icon.icns" if sys.platform == "darwin" else "icon.ico"))
+# macOS Developer ID signing: COLLECT and BUNDLE inherit codesign_identity and entitlements_file from EXE,
+# and PyInstaller enables hardened runtime (--options=runtime) and timestamps whenever an identity is set.
+# Without MACOS_SIGN_IDENTITY, both stay None and the build matches an unsigned local build.
+codesign_identity = (os.environ.get("MACOS_SIGN_IDENTITY") or None) if sys.platform == "darwin" else None
+entitlements_file = str(ROOT / "desktop" / "entitlements.plist") if codesign_identity else None
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, icon=icon,  # noqa: F821
-          disable_windowed_traceback=False)
+          disable_windowed_traceback=False, codesign_identity=codesign_identity,
+          entitlements_file=entitlements_file)
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)  # noqa: F821
 if sys.platform == "darwin":
     app = BUNDLE(coll, name=f"{NAME}.app", icon=icon, bundle_identifier="org.maintechai.automlstudio",  # noqa: F821
