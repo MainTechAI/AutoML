@@ -15,6 +15,9 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read  # lets the SignPath action read job metadata and download the unsigned Windows artifact
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +32,14 @@ jobs:
     timeout-minutes: 60
     env:
       AUTOML_STUDIO_HOME: ${{ github.workspace }}/selftest-home
+      # Mapped to job env because secrets cannot be read directly inside step `if:` conditions.
+      # Private key material and API tokens stay scoped to the individual steps that need them.
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY || '' }}
+      HAS_APPLE_NOTARY_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER_ID != '' }}
+      HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -59,8 +70,40 @@ jobs:
           # native window on Windows (WebView2) and macOS (WebKit); the Linux build opens the default browser
           if [ "$RUNNER_OS" != "Linux" ]; then python -m pip install "pywebview>=5.3"; fi
           python -m pip uninstall -y pytest || true
+      - name: Import macOS signing certificate
+        if: runner.os == 'macOS' && env.MACOS_SIGN_IDENTITY != ''
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/automl-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/automl-cert.p12"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          umask 077
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          # Allow Apple's codesign to access the imported key in headless CI without a GUI prompt.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
+          # Prepend the temporary keychain while keeping the runner's existing keychains in the search list.
+          existing=()
+          while IFS= read -r line; do
+            line=$(echo "$line" | sed 's/^[[:space:]]*"*//; s/"*[[:space:]]*$//')
+            [ -n "$line" ] && existing+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${existing[@]}"
+          rm -f "$CERT_PATH"
       - name: Build
         run: pyinstaller desktop/automl_studio.spec --noconfirm
+      - name: Verify macOS signature
+        if: runner.os == 'macOS' && env.MACOS_SIGN_IDENTITY != ''
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/AutoML Studio.app"
+          codesign -dv --verbose=2 "dist/AutoML Studio.app"
       - name: Self-test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -79,6 +122,94 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           "dist/AutoML Studio/AutoML Studio" --self-test
+      - name: Notarize and staple (macOS)
+        # Skip on pull requests: notarization takes several minutes and requires the App Store Connect key.
+        if: >-
+          runner.os == 'macOS' &&
+          env.MACOS_SIGN_IDENTITY != '' &&
+          env.HAS_APPLE_NOTARY_KEY == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/apple-notary-key.p8"
+          NOTARY_ZIP="$RUNNER_TEMP/notary-upload.zip"
+          RESULT_JSON="$RUNNER_TEMP/notary-result.json"
+          umask 077
+          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$KEY_PATH"
+          ditto -c -k --keepParent "dist/AutoML Studio.app" "$NOTARY_ZIP"
+          # Keep the JSON output even if notarytool exits non-zero on rejection so we can print Apple's log.
+          set +e
+          xcrun notarytool submit "$NOTARY_ZIP" \
+            --key "$KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
+            --wait --output-format json > "$RESULT_JSON"
+          rc=$?
+          set -e
+          cat "$RESULT_JSON"
+          status=$(python -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('status',''))" \
+            "$RESULT_JSON" 2>/dev/null || true)
+          sub_id=$(python -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('id',''))" \
+            "$RESULT_JSON" 2>/dev/null || true)
+          if [ "$rc" -ne 0 ] || [ "$status" != "Accepted" ]; then
+            if [ -n "$sub_id" ]; then
+              xcrun notarytool log "$sub_id" \
+                --key "$KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" || true
+            fi
+            exit 1
+          fi
+          xcrun stapler staple "dist/AutoML Studio.app"
+          xcrun stapler validate "dist/AutoML Studio.app"
+          rm -f "$KEY_PATH" "$NOTARY_ZIP" "$RESULT_JSON"
+      - name: Upload unsigned Windows build for SignPath
+        id: upload-unsigned-windows
+        if: >-
+          runner.os == 'Windows' &&
+          env.SIGNPATH_ORGANIZATION_ID != '' &&
+          env.HAS_SIGNPATH_TOKEN == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: windows-unsigned-for-signing
+          path: dist/AutoML Studio
+          retention-days: 1
+      - name: Sign Windows build with SignPath
+        if: >-
+          runner.os == 'Windows' &&
+          env.SIGNPATH_ORGANIZATION_ID != '' &&
+          env.HAS_SIGNPATH_TOKEN == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b  # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-windows.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/AutoML Studio-signed
+      - name: Verify and self-test signed build (Windows)
+        if: >-
+          runner.os == 'Windows' &&
+          env.SIGNPATH_ORGANIZATION_ID != '' &&
+          env.HAS_SIGNPATH_TOKEN == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force "dist/AutoML Studio"
+          Move-Item "dist/AutoML Studio-signed" "dist/AutoML Studio"
+          $sig = Get-AuthenticodeSignature "dist/AutoML Studio/AutoML Studio.exe"
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne "Valid") {
+            Write-Error "Authenticode signature is not Valid: $($sig.Status) ($($sig.StatusMessage))"
+            exit 1
+          }
+          # Re-run the self-test on the signed executable so a broken signed build cannot be released.
+          Remove-Item -Force -ErrorAction SilentlyContinue "$env:AUTOML_STUDIO_HOME/selftest.log"
+          $p = Start-Process -FilePath "dist/AutoML Studio/AutoML Studio.exe" -ArgumentList "--self-test" -Wait -PassThru
+          Get-Content "$env:AUTOML_STUDIO_HOME/selftest.log"
+          if ($p.ExitCode -ne 0) { exit 1 }
       - name: Archive
         shell: bash
         run: |
@@ -95,6 +226,12 @@ jobs:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
           retention-days: 14
+      - name: Clean up macOS signing material
+        if: always() && runner.os == 'macOS' && env.MACOS_SIGN_IDENTITY != ''
+        run: |
+          security delete-keychain "$RUNNER_TEMP/automl-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/automl-cert.p12" "$RUNNER_TEMP/apple-notary-key.p8" \
+            "$RUNNER_TEMP/notary-upload.zip" "$RUNNER_TEMP/notary-result.json"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -105,6 +242,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
+          # Only download the release archives, not the temporary unsigned Windows artifact for SignPath.
+          pattern: AutoML-Studio-*
           merge-multiple: true
       - name: Attach to the release
         env:
