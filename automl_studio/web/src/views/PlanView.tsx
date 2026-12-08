@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Flow } from "../App";
 import { api } from "../api";
-import { aiReady, Button, CLASSIFICATION_METRICS, ErrorNote, fmtSeconds, Head, METRIC_NAMES, REGRESSION_METRICS } from "../components/ui";
+import { aiReady, Button, CLASSIFICATION_METRICS, Command, ErrorNote, fmtSeconds, Head, METRIC_NAMES, REGRESSION_METRICS } from "../components/ui";
 import type { Fix, Plan, Settings } from "../types";
 
 interface AiPlan {
@@ -235,7 +235,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
             {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
               <div key={gi} className="stack" style={{ gap: 6 }}>
                 {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models, neural networks, or for small tables.
-                  {group.some((m) => m.available === false) && <> The PyTorch networks (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need <code>pip install "automl-studio[torch]"</code>; a GPU is used automatically when present.</>}</span>}
+                  {group.some((m) => m.available === false) && <> The PyTorch networks (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need <Command text={'pip install "automl-studio[torch]"'} />; a GPU is used automatically when present.</>}</span>}
                 <div className="chips">
                   {group.map((m) => {
                     const on = selectedModels.includes(m.name);

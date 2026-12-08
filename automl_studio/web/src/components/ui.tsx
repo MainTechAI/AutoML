@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Severity } from "../types";
 
 export const METRIC_NAMES: Record<string, string> = {
@@ -132,4 +133,79 @@ export function Head({ title, children }: { title: string; children?: ReactNode 
       {children && <p>{children}</p>}
     </header>
   );
+}
+
+/** A command to type in a terminal (an install or the studio itself), as opposed to a name or a value in code. */
+export const isCommand = (s: string) => /^(pip|pipx|uv|automl-studio) |^python -m pip /.test(s.trim());
+
+/** A shell command in running text: looks like inline code, and a click opens a window it can be copied from. */
+export function Command({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="cmd" aria-haspopup="dialog" aria-label={`Copy command: ${text}`} title="Show and copy the command"
+        onClick={() => setOpen(true)}>
+        <span className="cmd-text">{text}</span>
+        <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M11 2.5H4A1.5 1.5 0 0 0 2.5 4v7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </button>
+      {/* in <body>: a <dialog> may not sit inside a paragraph, and should not take the text's size or colour */}
+      {open && createPortal(<CommandDialog text={text} done={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+
+function CommandDialog({ text, done }: { text: string; done: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const down = useRef(false);  // the press began on the backdrop (not a text selection dragged out of the box)
+  const timer = useRef<number>(undefined);
+  const [copied, setCopied] = useState<"" | "yes" | "select">("");
+  const id = useId();
+  useEffect(() => { ref.current?.showModal(); return () => clearTimeout(timer.current); }, []);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);  // no clipboard (an old browser, a frame without permission): throws
+      setCopied("yes");
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(""), 1800);
+    } catch {
+      const r = document.createRange();
+      r.selectNodeContents(box.current!);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(r);
+      setCopied("select");
+    }
+  }
+  return (
+    // a click on the backdrop reaches the dialog itself (its content is in the padded inner box); React passes the
+    // dialog's events on to where the Command is (a portal), so they stop here
+    <dialog ref={ref} className="cmd-dialog" aria-labelledby={id} onClose={done}
+      onPointerDown={(e) => { down.current = e.target === e.currentTarget; }}
+      onClick={(e) => { e.stopPropagation(); if (down.current && e.target === e.currentTarget) ref.current?.close(); }}
+      onKeyDown={(e) => e.stopPropagation()}>
+      <div className="stack">
+        <h2 id={id}>Run this command</h2>
+        <p className="small muted">In a terminal: PowerShell or Command Prompt on Windows, Terminal on macOS or Linux.</p>
+        <pre className="cmd-box"><code ref={box}>{text}</code></pre>
+        <div className="row">
+          <Button kind="primary" onClick={copy}>{copied === "yes" ? "Copied" : "Copy"}</Button>
+          <Button kind="quiet" onClick={() => ref.current?.close()}>Close</Button>
+          <span className="small muted" role="status">{copied === "yes" ? "Copied to the clipboard."
+            : copied === "select" ? "This browser did not allow copying: the command is selected, press Ctrl+C (⌘C on a Mac)." : ""}</span>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/** Text with `code` spans (the model guide's prose): a shell command becomes a Command, anything else inline code.
+ *  The brackets or punctuation a span touches stay on its line, so "(" never ends a line alone. */
+export function WithCode({ text }: { text: string }) {
+  return <>{text.split(/(\S*`[^`]+`\S*)/).map((s, i) => {
+    const m = /^(\S*)`([^`]+)`(\S*)$/.exec(s);
+    return !m ? s : <span key={i} className="nowrap">{m[1]}{isCommand(m[2]) ? <Command text={m[2]} /> : <code>{m[2]}</code>}{m[3]}</span>;
+  })}</>;
 }

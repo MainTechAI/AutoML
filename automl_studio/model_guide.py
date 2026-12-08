@@ -391,7 +391,7 @@ FAMILIES: list[dict] = [
         summary="A multilayer perceptron in PyTorch: like the scikit-learn MLP, but trained on a GPU when there is one.",
         how="Layers of weighted sums with ReLU activations and dropout, trained with AdamW and weight decay, with early "
             "stopping on 10% of the training rows and the best epoch kept. Inputs are clipped at 5 standard deviations "
-            "so one extreme value can't throw a prediction far off. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "so one extreme value can't throw a prediction far off. Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["Fast on a GPU", "Dropout and weight decay are tuned",
               "Plain MLPs with well-tuned regularisation beat specialised architectures and even XGBoost on 40 "
               "datasets in one large study"],
@@ -410,7 +410,7 @@ FAMILIES: list[dict] = [
         summary="An MLP with residual connections and batch normalisation: a strong, simple deep-learning baseline for tables.",
         how="A first layer maps the columns to a hidden width; each residual block adds a small two-layer network's "
             "output to its input (with batch normalisation and dropout), which makes deeper networks train reliably. "
-            "Trained like the PyTorch MLP. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "Trained like the PyTorch MLP. Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["A strong baseline that earlier deep-learning work often left out", "Trains deeper networks stably",
               "Fast on a GPU"],
         cons=["No universally better choice than gradient boosting", "Needs the PyTorch install"],
@@ -425,7 +425,7 @@ FAMILIES: list[dict] = [
         summary="A Transformer for tables: every column becomes a token, and attention learns how columns interact.",
         how="The feature tokenizer turns each column's value into a vector (the value times a learned vector, plus a "
             "learned bias); a classification token is added, and Transformer layers let every column attend to every "
-            "other. The classification token's final state predicts the target. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "other. The classification token's final state predicts the target. Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["Outperformed the other deep-learning architectures on most tasks in its benchmark",
               "Learns interactions between columns"],
         cons=["Attention cost grows with the square of the number of columns: used here for up to 100 columns",
@@ -441,7 +441,7 @@ FAMILIES: list[dict] = [
         how="Each column becomes a token (as in the FT-Transformer), and a long short-term memory network reads the "
             "tokens in column order, optionally in both directions; its final state predicts the target. LSTMs are "
             "built for sequences: the order of a table's columns is arbitrary, so this assumes a structure tables "
-            "don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["Can model dependencies along an ordering of the columns", "Adds diversity to an ensemble"],
         cons=["Column order is arbitrary in a table", "Slow on a CPU", "Used here for up to 100 columns"],
         use_when=["Columns have a natural order (for example measurements over time stored as columns)",
@@ -454,7 +454,7 @@ FAMILIES: list[dict] = [
         id="gru", name="GRU over columns (PyTorch)", group="neural",
         summary="A lighter recurrent network than the LSTM, reading the columns in order; also for comparison.",
         how="Like the LSTM family, with gated recurrent units: fewer parameters, and often similar results. The same "
-            "caution applies: a table's column order is arbitrary. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "caution applies: a table's column order is arbitrary. Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["Fewer parameters than an LSTM, so faster", "Adds diversity to an ensemble"],
         cons=["Column order is arbitrary in a table", "Used here for up to 100 columns"],
         use_when=["Columns with a natural order", "Research and comparison"],
@@ -467,7 +467,7 @@ FAMILIES: list[dict] = [
         summary="Convolutions over neighbouring columns, pooled into a prediction; for comparison and ordered columns.",
         how="Each column becomes a token; 1-D convolutions look at each column together with its neighbours, and "
             "average and max pooling summarise the result. Neighbourhood only means something when columns have a "
-            "natural order. Needs PyTorch (pip install \"automl-studio[torch]\"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
+            "natural order. Needs PyTorch (`pip install \"automl-studio[torch]\"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.",
         pros=["Fast on a GPU", "Finds local patterns along ordered columns (for example a spectrum or a signal)"],
         cons=["Column order is arbitrary in most tables", "Used here for up to 100 columns"],
         use_when=["Columns that form a signal, a spectrum or another ordered measurement", "Research and comparison"],

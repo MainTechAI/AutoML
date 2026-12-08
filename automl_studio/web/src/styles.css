@@ -516,6 +516,20 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 34
 .connect-stage { max-width: 860px; margin: 40px auto; }
 .connect .steps-list { margin: 0; padding-left: 20px; display: grid; gap: 14px; }
 .connect code { font-size: 0.92em; background: var(--surface-2); border: 1px solid var(--hairline); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
+/* a shell command in running text (Command in ui.tsx): inline code that opens a window to copy it from */
+.cmd { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 0 6px; margin: 0 1px; border: 1px solid var(--hairline);
+  border-radius: 6px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.92em; text-align: left; cursor: pointer; white-space: normal;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.cmd:hover { border-color: var(--iris); background: var(--iris-soft); }
+.cmd svg { flex: none; color: var(--iris); }
+.cmd-text, .cmd-box { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.cmd-dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--hairline); border-radius: var(--r-panel);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); }
+.cmd-dialog > div { padding: var(--s-5); }
+.cmd-dialog::backdrop { background: rgba(4, 20, 24, 0.45); }  /* a dark scrim reads in both themes */
+.cmd-box { margin: 0; padding: 12px 14px; border-radius: var(--r-control); border: 1px solid var(--hairline); background: var(--surface-2);
+  font-size: var(--fs-sm); white-space: pre-wrap; user-select: all; }
+.nowrap { white-space: nowrap; }
 .hosted-bar { justify-content: space-between; align-items: center; flex-wrap: wrap; padding-block: 8px; }
 .hosted-bar:not(.info) { background: var(--surface); border: 1px solid var(--hairline); }
 .privacy summary { cursor: pointer; font-weight: 600; }
@@ -551,7 +565,13 @@ table.data.review select.input { min-width: 0; max-width: 280px; padding: 6px 34
 .guide-body ul.pros li::marker { content: "+  "; color: var(--fam-green); font-weight: 700; }
 .guide-body ul.cons li::marker { content: "–  "; color: var(--fam-red); font-weight: 700; }
 .guide-body .refs li { overflow-wrap: anywhere; }
-.guide-metrics td { vertical-align: top; }
+/* the metric table is read whole: it fits the panel and every cell wraps (table.data's nowrap and ellipsis are
+   (0,1,2), so these need table.data too); the prose keeps a readable width, so a phone scrolls sideways instead */
+table.data.guide-metrics { width: 100%; }
+table.data.guide-metrics td { vertical-align: top; white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
+table.data.guide-metrics td:nth-child(-n+2) { white-space: nowrap; }
+table.data.guide-metrics td:nth-child(3) { min-width: 7.5em; }
+table.data.guide-metrics td:nth-child(n+4) { min-width: 210px; }
 .linkish { border: 0; background: none; padding: 0; color: var(--iris, inherit); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
 .linkish:hover { text-decoration-thickness: 2px; }
 @media (max-width: 720px) {
@@ -580,10 +600,11 @@ table.data td.wrap { white-space: normal; max-width: 360px; overflow: visible; t
 .wiki ul ul { margin: 4px 0 6px; }
 .wiki li { margin: 3px 0; overflow-wrap: anywhere; }
 .wiki code { font-size: 0.92em; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--hairline); }
-.wiki .wiki-table { margin: 6px 0 14px; }
+.wiki .wiki-table { margin: 6px 0 14px; width: 100%; }
 .wiki h2:last-of-type + ul li { font-size: var(--fs-sm); }
-.wiki .wiki-table td, .wiki .wiki-table th { white-space: normal; max-width: none; overflow: visible; }
-.guide-metrics td { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
+/* read whole, like the metric table: the article's width (above) and wrapping (max-content kept each row on one line) */
+.wiki .wiki-table td, .wiki .wiki-table th { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; vertical-align: top; }
+.wiki .wiki-table td { min-width: 7em; }
 /* results: models about as good as the best (a Rashomon set) */
 .rash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .rash-headline { margin: 0; font-family: var(--display); font-size: clamp(19px, 2.2vw, 22px); font-weight: 600; line-height: 1.25; }

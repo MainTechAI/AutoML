@@ -591,7 +591,7 @@ def test_the_macos_bundle_takes_its_version_from_the_package(monkeypatch):
     def no_optional_libraries(name, *args, **kwargs):  # the spec tries each of them; none is needed here
         if name == "PyInstaller.utils.hooks":
             return hooks
-        if name in ("sys", "re", "pathlib"):
+        if name in ("os", "sys", "re", "pathlib"):
             return __import__(name, *args, **kwargs)
         raise ImportError(name)
 

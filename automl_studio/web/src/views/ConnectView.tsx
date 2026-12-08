@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { connectWith, startDemo } from "../api";
 import { optedOut } from "../privacy";
-import { Button, ErrorNote, Head } from "../components/ui";
+import { Button, Command, ErrorNote, Head } from "../components/ui";
 
 const RELEASES = "https://github.com/MainTechAI/AutoML/releases/latest";
 const REPO = "https://github.com/MainTechAI/AutoML";
@@ -34,10 +34,10 @@ export default function ConnectView({ connected, problem = null }: { connected: 
         <ol className="steps-list">
           <li>
             <strong>Install it once:</strong> the <a href={RELEASES} target="_blank" rel="noreferrer">desktop app</a> for
-            Windows, macOS or Linux, or with Python: <code>pip install "automl-studio[studio]"</code>.
+            Windows, macOS or Linux, or with Python: <Command text={'pip install "automl-studio[studio]"'} />.
           </li>
           <li>
-            <strong>Start it for this page:</strong> <code>automl-studio --hosted</code>. It opens this page already
+            <strong>Start it for this page:</strong> <Command text="automl-studio --hosted" />. It opens this page already
             connected. The connection key travels after the <code>#</code> in the link, so it never reaches this website's server.
           </li>
           <li>
