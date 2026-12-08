@@ -674,7 +674,7 @@ Passes the scaled columns through one to three layers of weighted sums with non-
 
 `torch_mlp` · classification: opt-in (from 100 rows); regression: opt-in (from 100 rows)
 
-Layers of weighted sums with ReLU activations and dropout, trained with AdamW and weight decay, with early stopping on 10% of the training rows and the best epoch kept. Inputs are clipped at 5 standard deviations so one extreme value can't throw a prediction far off. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+Layers of weighted sums with ReLU activations and dropout, trained with AdamW and weight decay, with early stopping on 10% of the training rows and the best epoch kept. Inputs are clipped at 5 standard deviations so one extreme value can't throw a prediction far off. Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|
@@ -704,7 +704,7 @@ Layers of weighted sums with ReLU activations and dropout, trained with AdamW an
 
 `resnet` · classification: opt-in (from 100 rows); regression: opt-in (from 100 rows)
 
-A first layer maps the columns to a hidden width; each residual block adds a small two-layer network's output to its input (with batch normalisation and dropout), which makes deeper networks train reliably. Trained like the PyTorch MLP. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+A first layer maps the columns to a hidden width; each residual block adds a small two-layer network's output to its input (with batch normalisation and dropout), which makes deeper networks train reliably. Trained like the PyTorch MLP. Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|
@@ -733,7 +733,7 @@ A first layer maps the columns to a hidden width; each residual block adds a sma
 
 `ft_transformer` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
 
-The feature tokenizer turns each column's value into a vector (the value times a learned vector, plus a learned bias); a classification token is added, and Transformer layers let every column attend to every other. The classification token's final state predicts the target. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+The feature tokenizer turns each column's value into a vector (the value times a learned vector, plus a learned bias); a classification token is added, and Transformer layers let every column attend to every other. The classification token's final state predicts the target. Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|
@@ -761,7 +761,7 @@ The feature tokenizer turns each column's value into a vector (the value times a
 
 `lstm` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
 
-Each column becomes a token (as in the FT-Transformer), and a long short-term memory network reads the tokens in column order, optionally in both directions; its final state predicts the target. LSTMs are built for sequences: the order of a table's columns is arbitrary, so this assumes a structure tables don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+Each column becomes a token (as in the FT-Transformer), and a long short-term memory network reads the tokens in column order, optionally in both directions; its final state predicts the target. LSTMs are built for sequences: the order of a table's columns is arbitrary, so this assumes a structure tables don't have. It is here to compare against, and as groundwork for real sequences (time series). Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|
@@ -789,7 +789,7 @@ Each column becomes a token (as in the FT-Transformer), and a long short-term me
 
 `gru` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
 
-Like the LSTM family, with gated recurrent units: fewer parameters, and often similar results. The same caution applies: a table's column order is arbitrary. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+Like the LSTM family, with gated recurrent units: fewer parameters, and often similar results. The same caution applies: a table's column order is arbitrary. Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|
@@ -816,7 +816,7 @@ Like the LSTM family, with gated recurrent units: fewer parameters, and often si
 
 `cnn1d` · classification: opt-in (from 100 rows, up to 100 columns); regression: opt-in (from 100 rows, up to 100 columns)
 
-Each column becomes a token; 1-D convolutions look at each column together with its neighbours, and average and max pooling summarise the result. Neighbourhood only means something when columns have a natural order. Needs PyTorch (pip install "automl-studio[torch]"); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
+Each column becomes a token; 1-D convolutions look at each column together with its neighbours, and average and max pooling summarise the result. Neighbourhood only means something when columns have a natural order. Needs PyTorch (`pip install "automl-studio[torch]"`); uses an NVIDIA (CUDA) or Apple (MPS) GPU automatically when present.
 
 | Strengths | Weaknesses |
 |---|---|

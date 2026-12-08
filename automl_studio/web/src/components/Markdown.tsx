@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Command, isCommand } from "./ui";
 
 // A small Markdown renderer for the wiki articles in docs/wiki (built by docs/wiki/build.py): headings, paragraphs,
 // nested "-" lists, pipe tables, **bold**, *italic*, `code`, [links](url) and <a id="..."></a> anchors. It builds
@@ -51,15 +52,16 @@ function BackButton({ ctx }: { ctx: Ctx }) {
   return <button type="button" className="btn quiet wiki-back" onClick={ctx.back}><span aria-hidden="true">↩ </span>Back to the text</button>;
 }
 
-function inline(text: string, ctx: Ctx, key = "i"): ReactNode[] {
+/** ``link``: inside a link's label, where a command stays plain code (a button may not sit inside a link). */
+function inline(text: string, ctx: Ctx, key = "i", link = false): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
     const t = m[0];
     if (m.index! > last) out.push(text.slice(last, m.index));
     const k = `${key}-${m.index}`;
-    if (t.startsWith("**")) out.push(<strong key={k}>{inline(t.slice(2, -2), ctx, k)}</strong>);
-    else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
+    if (t.startsWith("**")) out.push(<strong key={k}>{inline(t.slice(2, -2), ctx, k, link)}</strong>);
+    else if (t.startsWith("`")) out.push(!link && isCommand(t.slice(1, -1)) ? <Command key={k} text={t.slice(1, -1)} /> : <code key={k}>{t.slice(1, -1)}</code>);
     else if (t.startsWith("<a id=")) {
       const id = PREFIX + t.slice(7, t.indexOf('"', 7));
       out.push(<span key={k} id={id} tabIndex={-1} className={ctx.mark?.target === id ? "wiki-target" : undefined} />);
@@ -69,10 +71,10 @@ function inline(text: string, ctx: Ctx, key = "i"): ReactNode[] {
       const from = `${PREFIX}from-${k}`;  // where a jump starts, so "Back to the text" can return to it
       out.push(href.startsWith("#")
         ? <a key={k} id={from} href={href} className={ctx.mark?.target === from ? "wiki-target" : undefined}
-            onClick={(e) => ctx.go(e, href, from)}>{inline(label, ctx, k)}</a>
-        : /^https?:\/\//.test(href) ? <a key={k} href={href} target="_blank" rel="noreferrer">{inline(label, ctx, k)}</a>
+            onClick={(e) => ctx.go(e, href, from)}>{inline(label, ctx, k, true)}</a>
+        : /^https?:\/\//.test(href) ? <a key={k} href={href} target="_blank" rel="noreferrer">{inline(label, ctx, k, true)}</a>
           : <Fragment key={k}>{inline(label, ctx, k)}</Fragment>);
-    } else out.push(<em key={k}>{inline(t.slice(1, -1), ctx, k)}</em>);
+    } else out.push(<em key={k}>{inline(t.slice(1, -1), ctx, k, link)}</em>);
     last = m.index! + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -124,7 +126,7 @@ function Table({ lines, k, ctx }: { lines: string[]; k: string; ctx: Ctx }) {
   const cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
   const [head, , ...rows] = lines;
   return (
-    <div className="tablewrap"><table className="data wiki-table">
+    <div className="tablewrap whole"><table className="data wiki-table">
       <thead><tr>{cells(head).map((c, i) => <th key={i} scope="col">{inline(c, ctx, `${k}-h${i}`)}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i}>{cells(r).map((c, j) => <td key={j}>{inline(c, ctx, `${k}-${i}-${j}`)}</td>)}</tr>)}</tbody>
     </table></div>

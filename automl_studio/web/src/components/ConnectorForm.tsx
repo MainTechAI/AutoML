@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { DatasetMeta } from "../types";
-import { Button, ErrorNote } from "./ui";
+import { Button, Command, ErrorNote, isCommand } from "./ui";
 
 export interface ConnectorInfo {
   name: string;
@@ -21,8 +21,12 @@ export default function ConnectorForm({ connector, imported }: { connector: Conn
   const [busy, setBusy] = useState<"tables" | "import" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (!connector.available)
-    return <div className="notice info"><span>{connector.title} needs extra packages: <code>{connector.install}</code></span></div>;
+  if (!connector.available) {
+    // "pip install x (and the driver, e.g. y)": only the command is copied, the note stays text
+    const cut = connector.install.indexOf(" (");
+    const [cmd, note] = cut < 0 ? [connector.install, ""] : [connector.install.slice(0, cut), connector.install.slice(cut)];
+    return <div className="notice info"><span>{connector.title} needs extra packages: {isCommand(cmd) ? <Command text={cmd} /> : <code>{cmd}</code>}{note}</span></div>;
+  }
 
   const missing = connector.fields.some((f) => f.required && !(config[f.name] ?? "").trim());
   const needsTable = connector.lists_tables && !(config.query ?? "").trim();

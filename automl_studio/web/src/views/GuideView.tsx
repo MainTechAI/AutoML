@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Swatch } from "../components/families";
 import Markdown from "../components/Markdown";
 import { memory } from "../api";
-import { ErrorNote, Head, safeUrl } from "../components/ui";
+import { ErrorNote, Head, safeUrl, WithCode } from "../components/ui";
 import type { Task } from "../types";
 
 // The model guide: every family the search can use, what it is, its strengths and weaknesses and when to use
@@ -52,14 +52,14 @@ function Card({ f, open, toggle, task }: { f: Family; open: boolean; toggle: () 
       </button>
       {open && (
         <div className="guide-body stack">
-          <p>{f.how}</p>
+          <p><WithCode text={f.how} /></p>
           <div className="grid2">
-            <div><h4>Strengths</h4><ul className="pros">{f.pros.map((x) => <li key={x}>{x}</li>)}</ul></div>
-            <div><h4>Weaknesses</h4><ul className="cons">{f.cons.map((x) => <li key={x}>{x}</li>)}</ul></div>
+            <div><h4>Strengths</h4><ul className="pros">{f.pros.map((x) => <li key={x}><WithCode text={x} /></li>)}</ul></div>
+            <div><h4>Weaknesses</h4><ul className="cons">{f.cons.map((x) => <li key={x}><WithCode text={x} /></li>)}</ul></div>
           </div>
           <div className="grid2">
-            {f.use_when.length > 0 && <div><h4>Use it when</h4><ul>{f.use_when.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-            {f.avoid_when.length > 0 && <div><h4>Avoid it when</h4><ul>{f.avoid_when.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+            {f.use_when.length > 0 && <div><h4>Use it when</h4><ul>{f.use_when.map((x) => <li key={x}><WithCode text={x} /></li>)}</ul></div>}
+            {f.avoid_when.length > 0 && <div><h4>Avoid it when</h4><ul>{f.avoid_when.map((x) => <li key={x}><WithCode text={x} /></li>)}</ul></div>}
           </div>
           {tasks.filter((t, i) => !f.search[t]!.automatic && tasks.findIndex((u) => same(f.search[u]!, f.search[t]!)) === i).map((t) => {
             const s = f.search[t]!;
@@ -179,7 +179,7 @@ function ModelGuide({ task: current }: { task: Task | null }) {
         if (!fams.length) return null;
         return (
           <section key={g.id} className="stack" aria-label={g.name}>
-            <div><h2>{g.name}</h2><p className="muted small">{g.about}</p></div>
+            <div><h2>{g.name}</h2><p className="muted small"><WithCode text={g.about} /></p></div>
             {fams.map((f) => <Card key={f.id} f={f} open={open.has(f.id)} toggle={() => toggle(f.id)} task={task} />)}
           </section>
         );
@@ -189,12 +189,12 @@ function ModelGuide({ task: current }: { task: Task | null }) {
         <section className="panel stack" aria-label="Choosing a metric">
           <h2>Choosing a metric</h2>
           <p className="muted small">The metric is what the search optimises and what the test score reports. Pick the one that matches what a mistake costs you.</p>
-          <div className="tablewrap"><table className="data guide-metrics">
+          <div className="tablewrap whole"><table className="data guide-metrics">
             <thead><tr><th scope="col">Metric</th><th scope="col">Better</th><th scope="col">Range</th><th scope="col">What it measures</th><th scope="col">Use it when</th></tr></thead>
             <tbody>
               {guide.metrics.filter((m) => task === "all" || m.task === task).map((m) => (
                 <tr key={m.id}><td><strong>{m.name}</strong><span className="small muted" style={{ display: "block" }}>{TASK_LABEL[m.task]}</span></td>
-                  <td>{m.better}</td><td>{m.range}</td><td>{m.what}</td><td>{m.use}</td></tr>
+                  <td>{m.better}</td><td>{m.range}</td><td><WithCode text={m.what} /></td><td><WithCode text={m.use} /></td></tr>
               ))}
             </tbody>
           </table></div>
