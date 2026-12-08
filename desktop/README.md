@@ -39,6 +39,8 @@ pyinstaller desktop/automl_studio.spec --noconfirm
 
 `--self-test` starts the server without a window, imports a small table, trains for 10 seconds in a separate process, and checks the test score. The packaged app also checks that the tray icon can be built and, on Windows, that the native window's .NET parts load even after the files were marked as downloaded. It writes the result to `selftest.log` in the studio folder. CI (`.github/workflows/desktop.yml`) builds and self-tests all three platforms on every change to the desktop files. Pushing a `v*` tag attaches the archives to a GitHub release.
 
+Release signing (macOS Developer ID + notarisation, Windows SignPath) is wired into the workflow and stays off until secrets are configured; see [SIGNING.md](SIGNING.md).
+
 Other options: `--browser` opens the default browser instead of a window, `--port` picks the port, and `--debug` enables the web inspector. Server warnings go to `desktop.log` in the studio folder.
 
 ## Not yet
