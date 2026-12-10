@@ -7,11 +7,13 @@ import sys
 import time
 
 import pytest
-from pydantic import BaseModel
 
-from automl_studio import cli_llm, llm, settings, text_categories
-from automl_studio.cli_llm import AntigravityProvider, ClaudeCodeProvider, CodexProvider
-from automl_studio.llm import LLMError, ProviderConfig
+pytest.importorskip("fastapi")  # the studio's own dependencies (pydantic among them), as in the other studio tests
+from pydantic import BaseModel  # noqa: E402
+
+from automl_studio import cli_llm, llm, settings, text_categories  # noqa: E402
+from automl_studio.cli_llm import AntigravityProvider, ClaudeCodeProvider, CodexProvider  # noqa: E402
+from automl_studio.llm import LLMError, ProviderConfig  # noqa: E402
 
 FAKE = r'''
 import json, os, sys, time

@@ -76,7 +76,7 @@ def _shim_target(shim: Path) -> list[str] | None:
     except OSError:
         return None
     for rel in re.findall(r'"%(?:~)?dp0%?\\([^"%]+)"', text):
-        target = (shim.parent / rel).resolve()
+        target = shim.parent.joinpath(*rel.split("\\")).resolve()  # the launcher's path uses backslashes
         if not target.is_file():
             continue
         if target.suffix.lower() == ".exe":
@@ -137,6 +137,10 @@ def kill_tree(proc: subprocess.Popen) -> None:
     try:
         proc.kill()
     except OSError:
+        pass
+    try:  # the kill is not instant on POSIX: return once the process is gone, so poll() no longer says it runs
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
         pass
 
 
