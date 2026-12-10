@@ -44,6 +44,11 @@ if tool == "agy":
         save(); sys.exit(0)
     stdin = sys.stdin.read()
     save(stdin=stdin)
+    model = args[args.index("--model") + 1] if "--model" in args else ""
+    if "--effort" in args and (model.endswith(("-low", "-medium", "-high", "-xhigh")) or "orchestrator" in model):
+        # the real agy: a level next to a model named with one, or a model without levels, is refused before the call
+        print(f'error: invalid model selection (--model "{model}"): --effort is not supported for model "{model}"', file=sys.stderr)
+        sys.exit(1)
     if mode == "sleep":
         time.sleep(60)
     print(json.dumps({"event": "init", "conversation_id": "1234abcd-0000-0000-0000-000000000000", "init": {}}))
@@ -135,20 +140,43 @@ def ask(name, prompt="hello", model="", effort="medium"):
 # ----------------------------------------------------------------------------- calls, lock-down, prompt delivery
 def test_antigravity_call_runs_a_toolless_agent_with_deny_rules_and_the_prompt_on_stdin(fake):
     fake("agy")
-    assert ask("antigravity", "x" * 45_000, model="gemini-x-high", effort="high").answer == "pong"
+    assert ask("antigravity", "x" * 45_000, model="gemini-x", effort="high").answer == "pong"
     call, clean = fake.calls()
     args = call["args"]
     assert "--dangerously-skip-permissions" not in args and "x" * 100 not in " ".join(args)
     assert args[args.index("--agent") + 1] == AntigravityProvider.AGENT
     assert {"--disable-slash-commands", "--settings", "--json-schema"} <= set(args)
     assert args[args.index("--input-format") + 1] == "stream-json" == args[args.index("--output-format") + 1]
-    assert args[args.index("--model") + 1] == "gemini-x-high" and args[args.index("--effort") + 1] == "high"
+    assert args[args.index("--model") + 1] == "gemini-x" and args[args.index("--effort") + 1] == "high"
     msg = json.loads(call["stdin"])
     assert msg["event"] == "user" and msg["message"]["content"].startswith("SYSTEM TEXT")
     assert msg["message"]["content"].endswith("x" * 45_000)
     assert call["cwd_files"] == [".agents", "schema.json", "settings.json"]  # a fresh folder: only what the studio put there
     # the conversation the call left in agy's history is removed
     assert clean["args"] == ["conversations", "clean", "--yes", "1234abcd-0000-0000-0000-000000000000"]
+
+
+def test_antigravity_model_named_with_its_level_gets_no_effort_flag(fake):
+    """`agy models` lists gemini-4-neon-high and the like; agy refuses --effort next to one unless they agree. The
+    studio asks at medium, high and low effort, so every feature would fail with a model picked from the list."""
+    fake("agy")
+    assert ask("antigravity", model="gemini-x-high", effort="low").answer == "pong"
+    call, _clean = fake.calls()
+    assert "--effort" not in call["args"] and call["args"][call["args"].index("--model") + 1] == "gemini-x-high"
+
+
+def test_antigravity_asks_again_without_effort_when_the_model_takes_none(fake):
+    fake("agy")
+    assert ask("antigravity", model="gemini-pro-orchestrator", effort="medium").answer == "pong"
+    refused, answered, _clean = fake.calls()
+    assert "--effort" in refused["args"] and "--effort" not in answered["args"]
+
+
+def test_antigravity_default_model_gets_the_effort_asked_for(fake):
+    fake("agy")
+    assert ask("antigravity", effort="high").answer == "pong"
+    args = fake.calls()[0]["args"]
+    assert "--model" not in args and args[args.index("--effort") + 1] == "high"
 
 
 def test_antigravity_settings_and_agent_deny_every_tool():
