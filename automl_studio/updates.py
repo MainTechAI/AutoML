@@ -128,10 +128,12 @@ def _exe_in(bundle: Path) -> Path:
 
 
 def _writable(folder: Path) -> bool:
-    probe = folder / f".write-test-{os.getpid()}"
+    # A name of its own for every call: the page asks for the status while a check is running, and two calls
+    # sharing one file took it away from each other, which read as "cannot be written to".
+    probe = folder / f".write-test-{os.getpid()}-{threading.get_ident()}-{time.monotonic_ns()}"
     try:
         probe.write_bytes(b"")
-        probe.unlink()
+        probe.unlink(missing_ok=True)
         return True
     except OSError:
         return False
