@@ -434,7 +434,12 @@ def _helper(kind: str, args: list[str]) -> int:
         from . import runtimes
         return runtimes.child_main(kind, args)
     except SystemExit as e:
-        return e.code if isinstance(e.code, int) else 1
+        if e.code is None:  # a bare sys.exit(), which is how pip ends ``--version``: that is success
+            return 0
+        if not isinstance(e.code, int):  # sys.exit("message"): Python prints it and exits with 1
+            print(e.code, file=sys.stderr)
+            return 1
+        return e.code
     except BaseException:  # noqa: BLE001 - a helper has no window: the app that started it reads the error.
         import traceback   # Left to escape, the packaged app would show an "Unhandled exception" dialog instead.
         traceback.print_exc()
