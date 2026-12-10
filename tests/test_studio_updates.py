@@ -351,3 +351,18 @@ def test_the_api_reports_checks_and_refuses_to_install_nothing(monkeypatch):
     assert client.post("/api/update/check").json()["latest"] == "99.0.0"
     wait_until_idle()
     assert TestClient(server.app).post("/api/update/apply").status_code == 401
+
+
+def test_the_writable_check_can_be_asked_from_several_threads_at_once(tmp_path):
+    """The page asks for the status while a check runs. With one probe file per process the two calls removed
+    each other's file, the app read that as "cannot be written to" and did not download the update."""
+    import threading
+    answers, go = [], threading.Barrier(8)
+
+    def ask():
+        go.wait()
+        answers.extend(updates._writable(tmp_path) for _ in range(200))
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(answers) == 1600 and all(answers) and not list(tmp_path.iterdir())

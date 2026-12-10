@@ -219,6 +219,15 @@ class Ridge:
         return linear_model.RidgeClassifier(**default_parameters)
 
 
+def passive_aggressive_classifier(C=1.0, loss="hinge", **parameters):
+    """scikit-learn 1.10 removed PassiveAggressiveClassifier; the same model (same weights for the same seed) is
+    SGDClassifier with the passive-aggressive step: "pa1" was loss="hinge", "pa2" was "squared_hinge"."""
+    if hasattr(linear_model, "PassiveAggressiveClassifier"):
+        return linear_model.PassiveAggressiveClassifier(C=C, loss=loss, **parameters)
+    return linear_model.SGDClassifier(loss="hinge", penalty=None, eta0=C,
+                                      learning_rate="pa1" if loss == "hinge" else "pa2", **parameters)
+
+
 class PassiveAggressive:
     def __init__(self, ):
         self.name = 'Passive Aggressive Classifier'
@@ -236,12 +245,12 @@ class PassiveAggressive:
 
         self.search_space = {
             'name': 'PassiveAggressive',
-            'model': linear_model.PassiveAggressiveClassifier,
+            'model': passive_aggressive_classifier,
             'param': None
         }
 
     def get_skl_estimator(self, **default_parameters):
-        return linear_model.PassiveAggressiveClassifier(**default_parameters)
+        return passive_aggressive_classifier(**default_parameters)
 
 
 class LogisticRegression:

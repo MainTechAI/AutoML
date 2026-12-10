@@ -1,6 +1,7 @@
 """Regression tests for the original ModelSelection core (run: python -m pytest -q tests)."""
 import os
 import sys
+import warnings
 
 import joblib
 import numpy as np
@@ -202,3 +203,22 @@ def test_old_openml_parameters_are_translated():
     assert rf == {"max_features": "sqrt", "bootstrap": True}  # 'auto' was removed in scikit-learn 1.3
     RandomForestClassifier(**rf)
     assert "estimator" in _modernize(AdaBoostClassifier, {"base_estimator": None, "learning_rate": 1.0})
+
+
+def test_passive_aggressive_is_the_same_model_without_the_class_scikit_learn_removed(monkeypatch):
+    """scikit-learn 1.10 removed PassiveAggressiveClassifier, and every search failed while listing the models.
+    Where the class still exists, its replacement must learn the same weights."""
+    import models
+    from sklearn import linear_model
+    X, y = make_classification(300, 8, n_informative=5, n_classes=3, random_state=0)
+    old = getattr(linear_model, "PassiveAggressiveClassifier", None)
+    monkeypatch.delattr(linear_model, "PassiveAggressiveClassifier", raising=False)
+    assert "PassiveAggressive" in [m.short_name for m in ModelHolder().all_models]
+    for loss in ("hinge", "squared_hinge"):
+        new = models.passive_aggressive_classifier(C=0.7, loss=loss, random_state=1).fit(X, y)
+        assert type(new) is linear_model.SGDClassifier and new.score(X, y) > 0.5
+        if old is not None:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # deprecated since 1.8
+                same = old(C=0.7, loss=loss, random_state=1).fit(X, y)
+            assert np.allclose(new.coef_, same.coef_) and np.allclose(new.intercept_, same.intercept_)
