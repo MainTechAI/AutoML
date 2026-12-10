@@ -8,7 +8,7 @@ on:
     tags: ["v*"]
   pull_request:
     paths: ["desktop/**", "automl_studio/desktop.py", "automl_studio/tray.py", "automl_studio/__main__.py",
-            "requirements-studio.txt", ".github/workflows/desktop.yml"]
+            "automl_studio/runtimes.py", "automl_studio/updates.py", "requirements-studio.txt", ".github/workflows/desktop.yml"]
 
 permissions:
   contents: read
