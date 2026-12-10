@@ -332,3 +332,20 @@ def test_the_packaged_app_gives_pips_script_writer_a_finder_for_its_loader(monke
     assert isinstance(finder, resources.ResourceFinder)
     runtimes._pip_in_the_packaged_app()               # a second call changes nothing
     assert resources._finder_registry[FrozenLoader] is resources.ResourceFinder
+
+
+def test_the_helper_process_reports_how_its_work_ended(capsys, monkeypatch):
+    """pip ends ``--version`` with a bare sys.exit(): the packaged app's helper must call that success (the
+    self-test of the Linux and macOS builds failed on it), and pass on real exit codes and messages."""
+    from automl_studio import desktop
+    assert desktop._helper("pip", ["--version"]) == 0
+    assert capsys.readouterr().out.startswith("pip ")
+
+    def ends_with(code):
+        def child_main(kind, args):
+            raise SystemExit(code)
+        monkeypatch.setattr(runtimes, "child_main", child_main)
+        return desktop._helper("pip", [])
+    assert ends_with(None) == 0 and ends_with(0) == 0 and ends_with(3) == 3
+    assert ends_with("no such option") == 1
+    assert "no such option" in capsys.readouterr().err
