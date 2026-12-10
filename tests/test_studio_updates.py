@@ -215,7 +215,7 @@ def test_a_release_without_a_checksum_or_from_elsewhere_is_not_installed(monkeyp
     updates.start_check()
     st = wait_until_idle()
     assert st["state"] == "available" and "outside this project" in st["error"]
-    assert not any("example.com" in url for url in github.requests)
+    assert github.requests == [updates.LATEST_API]  # the other host was never asked
 
 
 def test_with_automatic_updates_off_the_download_waits_for_the_user(monkeypatch, tmp_path):

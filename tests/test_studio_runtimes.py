@@ -138,7 +138,7 @@ def test_without_a_connection_the_last_list_is_shown_with_the_reason(monkeypatch
     monkeypatch.setattr(runtimes, "_fetch_catalog", offline)
     monkeypatch.setattr(runtimes, "_catalog_cache", dict(at=0.0, value=None, error=None))
     st = runtimes.status()
-    assert "download.pytorch.org" in st["error"] and len(st["items"]) == 3
+    assert st["error"].startswith("Couldn't reach") and len(st["items"]) == 3
     with pytest.raises(runtimes.RuntimeError_, match="download.pytorch.org"):
         runtimes.install("torch-cpu")
 
@@ -156,7 +156,7 @@ def test_a_download_is_installed_checked_and_used_at_once(studio):
     assert not any(m["available"] for m in presets.available_models() if m["name"] == "torch_mlp")
     job = runtimes.install("torch-cpu")
     assert job["id"] == "torch-cpu" and job["state"] == "starting" and "log" not in job
-    assert wait()["state"] == "done"
+    assert (j := wait())["state"] == "done", j
     folder = studio / "runtimes" / PY / "torch-cpu"
     assert (folder / "torch" / "__init__.py").is_file()
     info = json.loads((folder / "runtime.json").read_text())
@@ -181,7 +181,7 @@ def test_pip_gets_one_index_wheels_only_and_no_user_configuration(studio, tmp_pa
     monkeypatch.setattr(runtimes, "_popen", record)
     monkeypatch.setenv("PIP_INDEX_URL", "https://elsewhere.example/simple")
     runtimes.install("torch-cu132")
-    assert wait()["state"] == "done"
+    assert (j := wait())["state"] == "done", j
     args = seen["cmd"][2:]
     assert args[0] == "install" and "torch==2.15.0" in args
     assert args[args.index("--index-url") + 1] == "https://download.pytorch.org/whl/cu132"
@@ -214,7 +214,7 @@ def test_a_failed_download_says_why_and_leaves_nothing_behind(studio):
     assert list((studio / "runtimes" / PY).glob("torch-*")) == []
     mode(studio, "ok")  # and it can be tried again
     runtimes.install("torch-cpu")
-    assert wait()["state"] == "done"
+    assert (j := wait())["state"] == "done", j
 
 
 def test_a_download_can_be_cancelled_and_only_one_runs_at_a_time(studio):
@@ -261,7 +261,7 @@ def test_the_check_reads_the_helper_process_result(monkeypatch, tmp_path):
 def test_switching_between_builds_and_removing_them(studio, monkeypatch):
     for rid in ("torch-cpu", "torch-cu132"):
         runtimes.install(rid)
-        assert wait()["state"] == "done"
+        assert (j := wait())["state"] == "done", j
         monkeypatch.setattr(runtimes, "_job", None)
     assert runtimes.active_id() == "torch-cu132"  # the newest download is the one in use
     runtimes.use("torch-cpu")
@@ -287,7 +287,7 @@ def test_only_ids_from_the_list_are_accepted(rid):
 
 def test_a_runtime_is_ignored_when_switched_off_or_made_for_another_python(studio, monkeypatch):
     runtimes.install("torch-cpu")
-    assert wait()["state"] == "done"
+    assert (j := wait())["state"] == "done", j
     monkeypatch.setenv("AUTOML_STUDIO_RUNTIME", "off")
     assert runtimes.activate() is None and not any(str(studio) in p for p in sys.path)
     monkeypatch.delenv("AUTOML_STUDIO_RUNTIME")
@@ -304,7 +304,7 @@ def test_the_api_lists_installs_and_refuses_unknown_builds(studio):
     st = client.get("/api/runtimes").json()
     assert [i["id"] for i in st["items"]] == ["torch-cpu", "torch-cu132", "torch-cu134"]
     assert client.post("/api/runtimes/torch-cpu/install").json()["job"]["id"] == "torch-cpu"
-    assert wait()["state"] == "done"
+    assert (j := wait())["state"] == "done", j
     assert client.get("/api/runtimes").json()["active"] == "torch-cpu"
     assert any(m["name"] == "resnet" and m["available"] for m in client.get("/api/health").json()["models"])
     for path in ("/api/runtimes/torch-xyz/install", "/api/runtimes/torch-cu134/use", "/api/runtimes/torch-cu134/remove"):

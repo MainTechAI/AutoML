@@ -520,6 +520,20 @@ def _clear(path: Path) -> None:
             shutil.rmtree(path, onerror=retry)
 
 
+def _rename(source: Path, target: Path, seconds: float = 15.0) -> None:
+    """Windows refuses to rename a folder while a virus scanner or the search indexer still reads the files just
+    unpacked into it: try again for a while before calling the install failed."""
+    deadline = time.time() + seconds
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.3)
+
+
 def _free_space_error(size: int | None, build: str = "cpu") -> str | None:
     """Unpacked, a build takes about twice its download, and both are on the disk for a moment. On Linux the
     CUDA libraries are separate packages (several GB) that the wheel's size does not include."""
@@ -629,7 +643,7 @@ def _install_steps(job: dict, build: str, version: str, partial: Path, tmp: Path
     if final.exists():
         raise RuntimeError_("The build installed before is in use and could not be replaced. Close the runs "
                             "that use it and try again.")
-    os.replace(partial, final)
+    _rename(partial, final)
     found = sorted(final.glob("torch-*.dist-info"))
     installed_version = found[0].name[len("torch-"):-len(".dist-info")] if found else version
     result = check(final)
