@@ -14,6 +14,7 @@ memory.set("feedback-admin", null);  // earlier versions kept the maintainer tok
 function originalGoes(settings: Settings | null): string {
   const prov = settings?.providers.find((p) => p.name === settings.provider);
   if (!settings || !prov) return "the original goes only to that AI model, never to us";
+  if (prov.kind === "cli") return `the original goes to ${prov.title} for the rewrite (a cloud service, through your signed-in ${prov.binary ?? "CLI"}), never to us`;
   if (prov.needs_key) return `the original goes to ${prov.title} for the rewrite (a cloud service, with your key), never to us`;
   const address = settings.provider === "lmstudio" ? settings.lmstudio_url : settings.ollama_url;
   const cloudModel = /cloud/i.test(settings.models[settings.provider] ?? "");  // Ollama can pass a model on to its cloud

@@ -6,6 +6,7 @@ import os
 import stat
 
 from . import storage
+from . import cli_llm
 from .llm import PROVIDERS, ProviderConfig, is_this_computer
 
 DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434",
@@ -66,6 +67,8 @@ def _keyring():
 def set_key(provider: str, key: str | None) -> None:
     if provider not in PROVIDERS:
         raise ValueError(f"unknown provider {provider!r}")
+    if PROVIDERS[provider].kind == "cli":
+        raise ValueError(f"{PROVIDERS[provider].title} uses no API key: sign in to it from Settings.")
     kr = _keyring()
     if kr is not None:
         if key:
@@ -89,6 +92,8 @@ def set_key(provider: str, key: str | None) -> None:
 
 
 def get_key(provider: str) -> str | None:
+    if PROVIDERS[provider].kind == "cli":
+        return None  # the CLI keeps its own sign-in; the studio never reads it
     kr = _keyring()
     key = kr.get_password(SERVICE, provider) if kr is not None else \
         (storage.read_json(_secrets_path(), {}) or {}).get(provider)
@@ -106,8 +111,16 @@ def public(data: dict | None = None) -> dict:
     # which providers keep prompts on this computer: Ollama or LM Studio, and only at a localhost address
     local = [n for n in ("ollama", "lmstudio") if is_this_computer(data.get(f"{n}_url"))]
     return dict(data, keys=keys, keychain=_keyring() is not None, local_providers=local,
-                providers=[dict(name=n, title=c.title, default_model=c.default_model, needs_key=c.needs_key)
-                           for n, c in PROVIDERS.items()])
+                providers=[_describe(n, c) for n, c in PROVIDERS.items()])
+
+
+def _describe(name, cls) -> dict:
+    """A provider as the Settings page lists it. Nothing is run here: a CLI's sign-in state is asked for separately
+    (/api/llm/cli), for the provider shown only."""
+    entry = dict(name=name, title=cls.title, default_model=cls.default_model, needs_key=cls.needs_key, kind=cls.kind)
+    if cls.kind == "cli":
+        entry.update(cli_llm.describe(cls))
+    return entry
 
 
 def provider_config(name: str | None = None) -> ProviderConfig:

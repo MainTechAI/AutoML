@@ -340,7 +340,35 @@ export interface Settings {
   local_providers?: string[];
   keys: Record<string, string | null>;
   keychain: boolean;
-  providers: { name: string; title: string; default_model: string; needs_key: boolean }[];
+  providers: ProviderInfo[];
+}
+
+export interface ProviderInfo {
+  name: string;
+  title: string;
+  default_model: string;
+  needs_key: boolean;
+  /** "api" (a key), "local" (a model server), "cli" (a signed-in program such as agy, claude or codex). Absent on older servers. */
+  kind?: "api" | "local" | "cli";
+  /** CLI providers: what the user signs in with, the button's wording, the program, how to install it. */
+  account?: string;
+  sign_in_label?: string;
+  binary?: string;
+  env_var?: string;
+  install?: { command: string | null; url: string | null };
+}
+
+/** GET /api/llm/cli: a CLI provider's program and sign-in, as the program reports them. */
+export interface CliStatus {
+  provider: string;
+  installed: boolean;
+  version: string | null;
+  signed_in: boolean;
+  account: string | null;
+  login_running: boolean;
+  login_url?: string | null;
+  login_error?: string;
+  error?: string;
 }
 
 export interface ClusterGroup {
