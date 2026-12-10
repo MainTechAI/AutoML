@@ -32,8 +32,10 @@ const EMBEDDERS: Record<string, string> = {
   best: "Best: Qwen3 embedding, multilingual (1.1 GB)",
 };
 
-export default function PlanView({ flow, update, settings, goSettings, goGuide, started }: {
+export default function PlanView({ flow, update, settings, goSettings, goRuntime, goGuide, started }: {
   flow: Flow; update: (p: Partial<Flow>) => void; settings: Settings | null; goSettings: () => void; goGuide: () => void;
+  /** Open Settings at the Runtime section, where PyTorch is downloaded. */
+  goRuntime: () => void;
   started: (runId: string) => void;
 }) {
   const [presets, setPresets] = useState<Plan[]>([]);
@@ -48,6 +50,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
   const [folds, setFolds] = useState(flow.protocol?.folds ?? 5);
   const [busy, setBusy] = useState<"ai" | "run" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [desktopApp, setDesktopApp] = useState(false);  // the packaged app has no pip: PyTorch comes from Settings
   const hasKey = aiReady(settings);
 
   useEffect(() => {
@@ -61,8 +64,8 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
         });
       })
       .catch((e) => setError((e as Error).message));
-    api.get<{ models: { name: string; title: string }[]; regression_models?: { name: string; title: string }[] }>("/api/health")
-      .then((h) => setCatalog({ classification: h.models, regression: h.regression_models ?? [] })).catch(() => undefined);
+    api.get<{ models: { name: string; title: string }[]; regression_models?: { name: string; title: string }[]; desktop_app?: boolean }>("/api/health")
+      .then((h) => { setCatalog({ classification: h.models, regression: h.regression_models ?? [] }); setDesktopApp(!!h.desktop_app); }).catch(() => undefined);
   }, [flow.dataset, flow.target, flow.task]);
 
   async function askPlan() {
@@ -235,7 +238,7 @@ export default function PlanView({ flow, update, settings, goSettings, goGuide, 
             {[models.filter((m) => m.default !== false), models.filter((m) => m.default === false)].map((group, gi) => group.length > 0 && (
               <div key={gi} className="stack" style={{ gap: 6 }}>
                 {gi === 1 && <span className="small muted">More families: off by default and not part of the benchmark. Useful to compare classic models, neural networks, or for small tables.
-                  {group.some((m) => m.available === false) && <> The PyTorch networks (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need <Command text={'pip install "automl-studio[torch]"'} />; a GPU is used automatically when present.</>}</span>}
+                  {group.some((m) => m.available === false) && <> The PyTorch networks (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need PyTorch: <button className="linkish" onClick={goRuntime}>download it in Settings</button>{!desktopApp && <>, or run <Command text={'pip install "automl-studio[torch]"'} /></>}. A GPU is used automatically when present.</>}</span>}
                 <div className="chips">
                   {group.map((m) => {
                     const on = selectedModels.includes(m.name);

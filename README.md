@@ -59,7 +59,7 @@ pip install "automl-studio[torch]"      # adds the PyTorch neural networks (CPU,
 pip install automl-studio               # only the Python library (automl_v2)
 ```
 
-For the neural networks on an NVIDIA GPU, install the CUDA build of PyTorch from [pytorch.org](https://pytorch.org/get-started/locally/) first (for example `pip install torch --index-url https://download.pytorch.org/whl/cu128`). The GPU is then used automatically, as is Apple's GPU on M-series Macs. The desktop apps don't include PyTorch, because it would more than double their size.
+For the neural networks on an NVIDIA GPU, install the CUDA build of PyTorch from [pytorch.org](https://pytorch.org/get-started/locally/) first (for example `pip install torch --index-url https://download.pytorch.org/whl/cu128`). The GPU is then used automatically, as is Apple's GPU on M-series Macs. The desktop apps don't include PyTorch, because it would more than double their size: download it in the app, under Settings > Runtime (CPU, or a CUDA build for an NVIDIA GPU). That page works for pip installs too, as an alternative to `automl-studio[torch]`.
 
 **From a clone**
 
@@ -244,7 +244,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, **
 - **Liquid Glass design:** translucent, blurred panels over a loss landscape where each trial lands as a point of light.
 - **Accessible:** light and dark themes, a solid-panel mode (`prefers-reduced-transparency`), reduced motion respected, and keyboard focus visible. Works on phones.
 - **Shareable state:** links keep their place (the URL restores the step, dataset, target and run).
-- **No statistics in the app.** The installed app reports nothing to anyone. Only the website ([automl-lab.vercel.app](https://automl-lab.vercel.app)) counts visits and measures its loading speed, without cookies and without anything from your data or the pairing link; see [what it records](automl_studio/web/README.md#privacy).
+- **No statistics in the app.** The installed app reports nothing to anyone. It makes two kinds of outside requests that carry nothing about you or your data: a check for a newer version on GitHub (at start and every six hours; switch it off in Settings), and, only when you ask for it, the PyTorch download from download.pytorch.org. Only the website ([automl-lab.vercel.app](https://automl-lab.vercel.app)) counts visits and measures its loading speed, without cookies and without anything from your data or the pairing link; see [what it records](automl_studio/web/README.md#privacy).
 
 ### 9. A reproducible benchmark
 
