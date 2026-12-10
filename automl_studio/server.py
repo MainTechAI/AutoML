@@ -34,7 +34,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, assistant, cli_llm, clustering, connectors, feedback, presets, profiling, runner, settings, storage, text_categories
+from . import (__version__, assistant, cli_llm, clustering, connectors, feedback, presets, profiling, runner, runtimes,
+               settings, storage, text_categories, updates)
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -194,7 +195,8 @@ def ping():
 @app.get("/api/health")
 def health():
     return dict(ok=True, version=__version__, models=presets.available_models(),
-                regression_models=presets.available_models("regression"))
+                regression_models=presets.available_models("regression"),
+                desktop_app=updates.frozen())  # the packaged app: no pip, PyTorch comes from Settings > Runtime
 
 
 def _uploads() -> Path:
@@ -489,6 +491,7 @@ class SettingsIn(BaseModel):
     ollama_url: str | None = None
     lmstudio_url: str | None = None
     share_samples: bool | None = None
+    auto_update: bool | None = None
 
 
 class KeyIn(BaseModel):
@@ -561,6 +564,65 @@ async def cli_login_cancel(body: CliIn):
 @app.post("/api/llm/cli/logout")
 async def cli_logout(body: CliIn):
     return await asyncio.to_thread(_cli, cli_llm.logout, body.provider)
+
+
+# ----------------------------------------------------------------------------- runtimes (PyTorch) and app updates
+# Both download program code, so neither takes an address from the request: a runtime is named by an id from the
+# list, an update is whatever this project's latest GitHub release is (runtimes.py, updates.py).
+@app.get("/api/runtimes")
+async def get_runtimes(refresh: bool = False):
+    return await asyncio.to_thread(runtimes.status, refresh)
+
+
+def _runtime_action(action, *args):
+    try:
+        action(*args)
+    except runtimes.RuntimeError_ as e:
+        _err(e, 409)
+    return runtimes.status()
+
+
+@app.post("/api/runtimes/cancel")
+def cancel_runtime():
+    runtimes.cancel()
+    return runtimes.status()
+
+
+@app.post("/api/runtimes/{runtime_id}/install")
+async def install_runtime(runtime_id: str):
+    return await asyncio.to_thread(_runtime_action, runtimes.install, runtime_id)
+
+
+@app.post("/api/runtimes/{runtime_id}/use")
+def use_runtime(runtime_id: str):
+    return _runtime_action(runtimes.use, runtime_id)
+
+
+@app.post("/api/runtimes/{runtime_id}/remove")
+async def remove_runtime(runtime_id: str):
+    return await asyncio.to_thread(_runtime_action, runtimes.remove, runtime_id)
+
+
+@app.get("/api/update")
+def get_update():
+    updates.maybe_check()
+    return updates.status()
+
+
+@app.post("/api/update/check")
+def check_update(download: bool | None = None):
+    """Ask GitHub now. ``download=true`` also fetches a newer version when automatic updates are off."""
+    updates.start_check(download)
+    return updates.status()
+
+
+@app.post("/api/update/apply")
+def apply_update():
+    try:
+        updates.apply()
+    except updates.UpdateError as e:
+        _err(e, 409)
+    return updates.status()
 
 
 # ----------------------------------------------------------------------------- assistant

@@ -336,6 +336,8 @@ export interface Settings {
   ollama_url: string;
   lmstudio_url: string;
   share_samples: boolean;
+  /** Ask GitHub for a newer version (and, in the desktop app, download it). Absent on older servers. */
+  auto_update?: boolean;
   /** Providers that run on this computer (Ollama or LM Studio at a localhost address). Absent on older servers. */
   local_providers?: string[];
   keys: Record<string, string | null>;
@@ -394,4 +396,66 @@ export interface Clusters {
   target: string | null;
   groups: ClusterGroup[];
   points: { x: number; y: number; c: number; t?: string | null }[];
+}
+
+/** A PyTorch build that can be downloaded in Settings > Runtime (automl_studio/runtimes.py). */
+export interface RuntimeItem {
+  id: string;
+  title: string;
+  kind: "cpu" | "cuda";
+  description: string;
+  note?: string;
+  /** The version that would be downloaded now; null when the list could not be fetched. */
+  version: string | null;
+  size: number | null;
+  installed: { version: string | null; size: number | null; device: string | null; cuda: boolean; mps: boolean; error: string | null; at: number } | null;
+  active: boolean;
+  recommended: boolean;
+  /** Installed, and a newer version is offered. */
+  update?: boolean;
+}
+
+export interface RuntimeJob {
+  id: string;
+  state: "starting" | "downloading" | "installing" | "checking" | "done" | "failed" | "cancelled";
+  file: string | null;
+  done: number;
+  total: number;
+  error: string | null;
+  version: string;
+}
+
+export interface Runtimes {
+  python: string;
+  platform: string | null;
+  /** PyTorch installed in the Python environment itself: then nothing is downloaded here. */
+  environment: { version: string | null } | null;
+  gpu: string | null;
+  supported: boolean;
+  reason: string | null;
+  version: string | null;
+  items: RuntimeItem[];
+  active: string | null;
+  job: RuntimeJob | null;
+  error: string | null;
+  folder: string;
+}
+
+/** The app's own updates (automl_studio/updates.py). */
+export interface UpdateStatus {
+  state: "idle" | "checking" | "current" | "available" | "downloading" | "unpacking" | "ready" | "restarting";
+  current: string;
+  latest: string | null;
+  notes_url: string | null;
+  release_url: string;
+  done: number;
+  total: number;
+  error: string | null;
+  checked: number | null;
+  auto: boolean;
+  /** The desktop app can replace itself; false for a pip install (see `command`) or a folder it cannot write to. */
+  can_install: boolean;
+  problem: string | null;
+  command: string | null;
+  runs: number;
 }

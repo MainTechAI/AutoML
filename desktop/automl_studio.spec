@@ -43,6 +43,47 @@ for mod in ["optuna", "imblearn", "sklearn"] + bundled:
 if have("pystray"):
     hidden += collect_submodules("pystray")  # the platform backend is imported by name at run time
 
+# Settings > Runtime downloads PyTorch into the studio folder (automl_studio/runtimes.py). The app runs pip for
+# that, so pip comes along whole, with its certificates and launcher templates.
+if have("pip"):
+    hidden += collect_submodules("pip")
+    datas += collect_data_files("pip")
+# PyTorch is loaded from outside the app and imports what the app itself never does. A package the app carries
+# only in part would hide the rest of it from PyTorch (the app's copy is found first), so these come whole:
+for mod in ["numpy", "fsspec", "filelock", "jinja2", "markupsafe", "packaging"]:
+    if have(mod):
+        hidden += collect_submodules(mod)
+
+
+def stdlib_modules():
+    """Every module of the standard library that this platform has, found on disk (nothing is imported). The
+    analysis would keep only the modules the app imports; PyTorch needs others (unittest.mock, timeit, pdb...)."""
+    left_out = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip", "venv", "antigravity",
+                "this", "pydoc_data"}
+    skip_parts = {"test", "tests", "idle_test", "__pycache__", "__main__"}
+    lib = Path(os.__file__).parent
+    extensions = [d for d in (Path(sys.base_prefix) / "DLLs", lib / "lib-dynload") if d.is_dir()]
+    names = []
+    for name in sorted(getattr(sys, "stdlib_module_names", ())):
+        if name.startswith("_") or name in left_out:
+            continue
+        package = lib / name
+        if package.is_dir():
+            names.append(name)
+            for file in sorted(package.rglob("*.py")):
+                parts = file.relative_to(lib).with_suffix("").parts
+                if not skip_parts.intersection(parts) and parts[-1] != "__init__":
+                    names.append(".".join(parts))
+                elif not skip_parts.intersection(parts) and len(parts) > 2:
+                    names.append(".".join(parts[:-1]))
+        elif (lib / f"{name}.py").is_file() or name in sys.builtin_module_names or \
+                any(True for d in extensions for _ in d.glob(f"{name}.*")):
+            names.append(name)
+    return names
+
+
+hidden += stdlib_modules()
+
 a = Analysis(  # noqa: F821
     [str(ROOT / "desktop" / "launcher.py")],
     pathex=[str(ROOT)],

@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { api, memory } from "../api";
+import { useEffect, useState } from "react";
+import { api, memory, mode } from "../api";
 import CliConnection from "../components/CliConnection";
+import RuntimePanel from "../components/Runtimes";
+import { UpdatePanel, type UpdateHandle } from "../components/Updates";
 import { Button, ErrorNote, Head } from "../components/ui";
 import type { Settings } from "../types";
 
@@ -16,7 +18,11 @@ const KEY_HELP: Record<string, string> = {
   codex: "Uses a ChatGPT subscription through OpenAI's Codex CLI (codex), signed in with your ChatGPT account. No API key.",
 };
 
-export default function SettingsView({ settings, onChange }: { settings: Settings | null; onChange: (s: Settings) => void }) {
+export default function SettingsView({ settings, onChange, update, section }: {
+  settings: Settings | null; onChange: (s: Settings) => void; update: UpdateHandle;
+  /** The part another view sent the user to ("runtime", "updates"): scrolled into view. */
+  section: string | null;
+}) {
   const [key, setKey] = useState("");
   const [models, setModels] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -24,6 +30,10 @@ export default function SettingsView({ settings, onChange }: { settings: Setting
   const [ok, setOk] = useState<string | null>(null);
   const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? "auto");
   const [glass, setGlass] = useState(document.documentElement.dataset.glass ?? "auto");
+  const loaded = !!settings;
+  useEffect(() => {
+    if (section && loaded) document.getElementById(section)?.scrollIntoView({ block: "start" });
+  }, [section, loaded]);
   if (!settings) return <p className="muted">Loading settings…</p>;
   const prov = settings.providers.find((p) => p.name === settings.provider)!;
   const model = settings.models[settings.provider] || prov.default_model;
@@ -63,7 +73,7 @@ export default function SettingsView({ settings, onChange }: { settings: Setting
 
   return (
     <>
-      <Head title="Settings">AI features are optional. Everything else works without an AI model.</Head>
+      <Head title="Settings">AI features and the PyTorch runtime are optional. Everything else works without them.</Head>
 
       <section className="panel stack">
         <h2>AI model</h2>
@@ -136,6 +146,11 @@ export default function SettingsView({ settings, onChange }: { settings: Setting
           </span>
         </label>
       </section>
+
+      {mode() !== "demo" && <RuntimePanel />}
+
+      {mode() !== "demo" && <UpdatePanel update={update} auto={settings.auto_update !== false}
+        setAuto={async (on) => { await save({ auto_update: on }); update.refresh(); }} />}
 
       <section className="panel stack">
         <h2>Appearance</h2>
