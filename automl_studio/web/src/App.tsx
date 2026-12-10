@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, checkConnection, disconnect, HOSTED, memory, mode } from "./api";
 import Backdrop from "./components/Backdrop";
 import { aiReady, LOWER_IS_BETTER } from "./components/ui";
+import { UpdateBar, useUpdate } from "./components/Updates";
 import type { DatasetMeta, Fix, Plan, Profile, Settings, Task, TrialEvent } from "./types";
 import DataView from "./views/DataView";
 import CheckView from "./views/CheckView";
@@ -100,6 +101,9 @@ function Studio({ leave }: { leave: () => void }) {
   const [trials, setTrials] = useState<TrialEvent[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [guideArticle, setGuideArticle] = useState<string | null>(null);  // a Guide article another view opened
+  const [settingsSection, setSettingsSection] = useState<string | null>(null);  // a part of Settings another view opened
+  const appUpdate = useUpdate();
+  const goSettings = useCallback((section: string | null = null) => { setSettingsSection(section); setView("settings"); }, []);
   const update = useCallback((patch: Partial<Flow>) => setFlow((f) => ({ ...f, ...patch })), []);
 
   useEffect(() => {
@@ -220,7 +224,7 @@ function Studio({ leave }: { leave: () => void }) {
               </button>
             </li>
             <li>
-              <button className="nav" aria-current={view === "settings" ? "page" : undefined} onClick={() => setView("settings")}>
+              <button className="nav" aria-current={view === "settings" ? "page" : undefined} onClick={() => goSettings()}>
                 <span className="ico" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 20 20"><path d="M3 6h9M15 6h2M3 14h2M8 14h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="13.5" cy="6" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /><circle cx="6.5" cy="14" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
                 </span>
@@ -245,10 +249,11 @@ function Studio({ leave }: { leave: () => void }) {
               <button className="btn quiet" onClick={leave}>{mode() === "demo" ? "Connect my own" : "Disconnect"}</button>
             </div>
           )}
+          <UpdateBar update={appUpdate} goSettings={() => goSettings("updates")} />
           {view === "data" && <DataView flow={flow} update={update} next={() => setView("check")} />}
-          {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")} next={() => setView("plan")} />}
-          {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => setView("settings")}
-            goGuide={() => setView("guide")}
+          {view === "check" && <CheckView flow={flow} update={update} settings={settings} goSettings={() => goSettings()} next={() => setView("plan")} />}
+          {view === "plan" && <PlanView flow={flow} update={update} settings={settings} goSettings={() => goSettings()}
+            goRuntime={() => goSettings("runtime")} goGuide={() => setView("guide")}
             started={(runId) => { update({ runId }); setTrials([]); setView("run"); }} />}
           {view === "run" && flow.runId && <RunView key={flow.runId} runId={flow.runId} onTrials={setTrials}
             finished={(firstOfGroup) => { if (firstOfGroup) update({ runId: firstOfGroup }); setView("results"); }}
@@ -258,11 +263,11 @@ function Studio({ leave }: { leave: () => void }) {
             openRun={(runId) => update({ runId })}
             openGuide={(article) => { setGuideArticle(article); setView("guide"); document.getElementById("main")?.scrollTo(0, 0); window.scrollTo(0, 0); }}
             trainWinner={(plan) => { update({ arms: [{ ...plan, id: "custom" }], protocol: null }); setView("plan"); }} />}
-          {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => setView("settings")}
+          {view === "research" && <ResearchView flow={flow} settings={settings} goSettings={() => goSettings()}
             setUp={(protocol) => { update({ protocol }); setView(flow.dataset && flow.target ? "plan" : "data"); }} />}
           {view === "guide" && <GuideView article={guideArticle} task={flow.profile?.target ? (flow.profile.target.task === "regression" ? "regression" : "classification") : null} />}
-          {view === "feedback" && <FeedbackView settings={settings} goSettings={() => setView("settings")} />}
-          {view === "settings" && <SettingsView settings={settings} onChange={setSettings} />}
+          {view === "feedback" && <FeedbackView settings={settings} goSettings={() => goSettings()} />}
+          {view === "settings" && <SettingsView settings={settings} onChange={setSettings} update={appUpdate} section={settingsSection} />}
         </main>
       </div>
     </>

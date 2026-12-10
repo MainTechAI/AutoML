@@ -682,3 +682,25 @@ table.data.rash-members td.wrap { min-width: 180px; max-width: 320px; }
   .btn .spin { animation: none; border-right-color: currentColor; opacity: .6; }
   .btn:active:not(:disabled), .star:hover, input[type="range"]:hover::-webkit-slider-thumb { transform: none; }
 }
+
+/* ---------------------------------------------------------------- settings: runtime (PyTorch builds) and updates */
+.rt-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--r-control); overflow: hidden; }
+.rt-row { display: flex; gap: var(--s-4); align-items: center; justify-content: space-between; padding: 14px var(--s-4); }
+.rt-row + .rt-row { border-top: 1px solid var(--hairline); }
+.rt-row[data-active] { background: var(--surface-2); }
+.rt-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.rt-title { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.rt-actions { display: flex; gap: var(--s-2); align-items: center; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.rt-progress { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.rt-progress .meter > div { transition: width 400ms linear; }
+.rt-wait { animation: rt-wait 1.6s ease-in-out infinite; }
+@keyframes rt-wait { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rt-wait { animation: none; opacity: .6; } }
+.badge.rt-inuse { background: var(--iris-soft); color: var(--iris); }
+.rt-ok { color: var(--ok); font-weight: 700; }
+.rt-note { color: var(--amber); }
+.rt-bad { color: var(--signal); overflow-wrap: anywhere; }
+.rt-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; overflow-wrap: anywhere; }
+.update-bar { justify-content: space-between; align-items: center; flex-wrap: wrap; padding-block: 8px; }
+.update-bar .btn { padding-block: 6px; }
+@media (max-width: 640px) { .rt-row { flex-direction: column; align-items: stretch; } .rt-actions { justify-content: flex-start; } }
