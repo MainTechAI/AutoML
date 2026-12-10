@@ -5,7 +5,7 @@
 <p align="center">
   <b>Build classification and regression models you can trust, from a spreadsheet, without writing code.</b><br>
   A local web app and Python library: data checks that catch leakage, an AutoML search with honest test results,
-  rigorous experiments, data connectors, and an optional AI assistant that works with Claude, GPT, Gemini, OpenRouter or local models.
+  rigorous experiments, data connectors, and an optional AI assistant that works with Claude, GPT, Gemini, OpenRouter, local models, or your Claude, ChatGPT or Google AI subscription through Claude Code, Codex or Antigravity.
 </p>
 
 <p align="center">
@@ -214,7 +214,7 @@ Comment, description and ticket columns carry real signal, and every distinct se
 
 ### 7. Optional AI assistant
 
-The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, **OpenRouter** (one key for models from many vendors), and **Ollama** or **LM Studio** (local and free), behind one structured-output layer with schema validation and a corrective retry.
+The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, **OpenRouter** (one key for models from many vendors), **Ollama** or **LM Studio** (local and free), and a subscription through **Claude Code**, **Codex** or **Google Antigravity** (signed in from Settings, no API key), behind one structured-output layer with schema validation and a corrective retry.
 
 | Feature | What it does | Guard-rails |
 |---|---|---|
@@ -226,7 +226,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, **
 **Privacy:**
 - **Your data stays on your computer.** Training, models and results never leave it, and the AI assistant is off until you connect one.
 - **With a local model** (Ollama, LM Studio), nothing leaves your computer at all.
-- **With a cloud provider** (Claude, OpenAI, Gemini, OpenRouter), the AI gets a summary of the table, not the table:
+- **With a cloud provider** (Claude, OpenAI, Gemini, OpenRouter, or a subscription through Claude Code, Codex or Antigravity), the AI gets a summary of the table, not the table:
   - column names and types;
   - missing and distinct counts and numeric summaries (minimum, maximum, mean, spread);
   - the outcome's categories and how often each occurs;

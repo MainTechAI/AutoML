@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, memory, mode } from "../api";
+import CliConnection from "../components/CliConnection";
 import RuntimePanel from "../components/Runtimes";
 import { UpdatePanel, type UpdateHandle } from "../components/Updates";
 import { Button, ErrorNote, Head } from "../components/ui";
@@ -12,6 +13,9 @@ const KEY_HELP: Record<string, string> = {
   openrouter: "One key for models from many vendors. Create a key at openrouter.ai; model names look like anthropic/claude-opus-5.5. Only models with structured output are listed.",
   ollama: "Runs models on this computer for free. Install Ollama and pull a model first.",
   lmstudio: "Runs models on this computer for free. In LM Studio, download a model and start the local server (Developer tab).",
+  antigravity: "Uses a Google AI subscription through Google's Antigravity CLI (agy), signed in with your Google account. No API key.",
+  claude_code: "Uses a Claude subscription (Pro or Max) through Claude Code (claude), signed in with your Claude account. No API key.",
+  codex: "Uses a ChatGPT subscription through OpenAI's Codex CLI (codex), signed in with your ChatGPT account. No API key.",
 };
 
 export default function SettingsView({ settings, onChange, update, section }: {
@@ -83,7 +87,9 @@ export default function SettingsView({ settings, onChange, update, section }: {
         </div>
         <p className="muted small">{KEY_HELP[settings.provider]}</p>
 
-        {prov.needs_key ? (
+        {prov.kind === "cli" ? (
+          <CliConnection key={prov.name} provider={prov} />
+        ) : prov.needs_key ? (
           <div className="stack">
             <label className="field">
               API key {settings.keys[settings.provider] ? `(saved, ending ${settings.keys[settings.provider]})` : "(not set)"}
@@ -113,11 +119,12 @@ export default function SettingsView({ settings, onChange, update, section }: {
             Model
             {models ? (
               <select className="input" value={model} onChange={(e) => save({ models: { [settings.provider]: e.target.value } })}>
+                {prov.kind === "cli" && <option value="">The CLI's default</option>}
                 {!models.includes(model) && model && <option value={model}>{model}</option>}
                 {models.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             ) : (
-              <input className="input" defaultValue={model} key={settings.provider} placeholder="Model name"
+              <input className="input" defaultValue={model} key={settings.provider} placeholder={prov.kind === "cli" ? "Empty: the CLI's default" : "Model name"}
                 onBlur={(e) => save({ models: { [settings.provider]: e.target.value } })} />
             )}
           </label>
@@ -135,7 +142,7 @@ export default function SettingsView({ settings, onChange, update, section }: {
           <input type="checkbox" checked={settings.share_samples} onChange={(e) => save({ share_samples: e.target.checked })} />
           <span>
             Let the AI see sample rows: the first five rows and the most common values of each column
-            <span className="small muted" style={{ display: "block" }}>Off by default. Your data stays on your computer: without this, a cloud AI gets only a summary of the table (column names and types, missing and distinct counts, numeric summaries, the outcome's categories), never rows. A local model (Ollama, LM Studio) keeps everything on your computer either way. Every request and answer is kept in the studio's llm_log folder.</span>
+            <span className="small muted" style={{ display: "block" }}>Off by default. Your data stays on your computer: without this, a cloud AI gets only a summary of the table (column names and types, missing and distinct counts, numeric summaries, the outcome's categories), never rows. A local model (Ollama, LM Studio) keeps everything on your computer either way; a signed-in CLI (Antigravity, Claude Code, Codex) is a cloud model. Every request and answer is kept in the studio's llm_log folder.</span>
           </span>
         </label>
       </section>

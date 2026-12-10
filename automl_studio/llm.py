@@ -7,7 +7,8 @@ sent back once with the error so the model can correct itself.
 
 Vendor SDKs are optional imports: install only the ones you use (`anthropic`, `openai`, `google-genai`); OpenRouter
 uses the `openai` SDK.
-Ollama and LM Studio are called over their local HTTP APIs with httpx.
+Ollama and LM Studio are called over their local HTTP APIs with httpx. Google Antigravity, Claude Code and Codex
+are used through their own command-line programs, signed in with the user's subscription (see cli_llm).
 """
 from __future__ import annotations
 
@@ -65,7 +66,10 @@ def is_this_computer(url: str | None) -> bool:
 
 
 def on_this_computer(provider) -> bool:
-    """Does this provider keep prompts on this computer? Only Ollama and LM Studio at a loopback address."""
+    """Does this provider keep prompts on this computer? Only Ollama and LM Studio at a loopback address. A CLI
+    provider runs a program here, but that program sends the prompt to its vendor."""
+    if getattr(provider, "kind", None) == "cli":
+        return False
     base = getattr(provider, "base", None)
     return isinstance(base, str) and is_this_computer(base)
 
@@ -85,6 +89,7 @@ class Provider:
     default_model = ""
     env_key: str | None = None
     needs_key = True
+    kind = "api"  # "api": a vendor's API with a key; "local": a model server; "cli": a signed-in CLI (cli_llm)
 
     def __init__(self, cfg: ProviderConfig):
         self.cfg = cfg
@@ -260,7 +265,7 @@ class GeminiProvider(Provider):
 
 
 class OllamaProvider(Provider):
-    name, title, default_model, needs_key = "ollama", "Ollama (local)", "", False
+    name, title, default_model, needs_key, kind = "ollama", "Ollama (local)", "", False, "local"
 
     @property
     def base(self):
@@ -294,7 +299,7 @@ class OllamaProvider(Provider):
 
 class LMStudioProvider(Provider):
     """LM Studio's local server (OpenAI-compatible API, structured output through ``response_format``)."""
-    name, title, default_model, needs_key = "lmstudio", "LM Studio (local)", "", False
+    name, title, default_model, needs_key, kind = "lmstudio", "LM Studio (local)", "", False, "local"
 
     @property
     def base(self):
@@ -334,6 +339,7 @@ class LMStudioProvider(Provider):
 
 PROVIDERS: dict[str, type[Provider]] = {p.name: p for p in (AnthropicProvider, OpenAIProvider, GeminiProvider,
                                                             OpenRouterProvider, OllamaProvider, LMStudioProvider)}
+from . import cli_llm  # noqa: E402,F401 - adds the CLI providers to PROVIDERS; it builds on Provider above
 
 
 def make_provider(cfg: ProviderConfig) -> Provider:

@@ -68,8 +68,32 @@ Settings supports these providers:
 - **Google Gemini**
 - **OpenRouter** (one key for models from many vendors, e.g. `anthropic/claude-opus-5.5`; only models with structured output are listed)
 - **Ollama** and **LM Studio** (local models, free and private)
+- **Google Antigravity**, **Claude Code** and **Codex**: your subscription (Google AI, Claude Pro/Max, ChatGPT) through
+  the vendor's own command-line program (`agy`, `claude`, `codex`), signed in from Settings. No API key.
 
-Anthropic, OpenAI and Gemini use their own SDKs; OpenRouter uses the OpenAI SDK and is asked to route only to hosts that support structured output (`require_parameters`); Ollama and LM Studio are called over their local HTTP APIs. A Claude.ai subscription can't be used by third-party apps, so Claude needs an API key.
+Anthropic, OpenAI and Gemini use their own SDKs; OpenRouter uses the OpenAI SDK and is asked to route only to hosts that support structured output (`require_parameters`); Ollama and LM Studio are called over their local HTTP APIs. The API providers need an API key; a subscription is used through the CLI providers below.
+
+**CLI providers (subscription, no API key).** Install the program, then choose it in Settings > AI model and press
+*Sign in*: the program opens your browser and keeps the sign-in itself; the studio never reads or stores it.
+
+| Provider | Program | Install | Signs in with |
+|---|---|---|---|
+| Google Antigravity | `agy` | `irm https://antigravity.google/cli/install.ps1 \| iex` (Windows), `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Google account |
+| Claude Code | `claude` | `irm https://claude.ai/install.ps1 \| iex` (Windows), `curl -fsSL https://claude.ai/install.sh \| bash` | Claude subscription |
+| Codex | `codex` | `npm install -g @openai/codex` | ChatGPT account |
+
+- The program is looked for on PATH and in the usual install folders; elsewhere, set `AUTOML_STUDIO_AGY`,
+  `AUTOML_STUDIO_CLAUDE` or `AUTOML_STUDIO_CODEX` to its full path. The path cannot be set from the app or its API.
+- These programs are agents, and a prompt carries text from your data, so each request runs the program once in a
+  new empty temporary folder (removed afterwards) with its tools switched off: `claude --tools ""` with no settings
+  files, MCP servers or saved session; `agy` with a custom agent whose only tool returns the answer, plus deny rules
+  for commands, files, URLs and MCP tools; `codex exec` in its read-only sandbox with the shell, web search, browser,
+  apps, plugins and hooks off. Never a flag that approves tools on its own. The prompt goes on stdin, never on the
+  command line. A request is stopped after 15 minutes.
+- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and similar variables are not passed to the program, so a
+  key in the environment never turns subscription use into API billing.
+- `agy` keeps a history of conversations; the studio deletes the one each request created.
+- Prompts go to the vendor, exactly as with its API: for privacy these count as cloud providers.
 
 | Feature | What the model sees | What is checked |
 |---|---|---|

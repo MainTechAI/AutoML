@@ -32,7 +32,7 @@ export function fmtNumber(v: number | null | undefined): string {
   return (+v.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 });
 }
 
-/** An AI model is usable: a key is set, or the provider runs locally and needs none (Ollama, LM Studio). */
+/** An AI model is usable: a key is set, or the provider needs none (Ollama, LM Studio; a CLI, whose sign-in Settings checks). */
 export function aiReady(settings: { provider: string; keys: Record<string, string | null>; providers: { name: string; needs_key: boolean }[] } | null): boolean {
   if (!settings) return false;
   const p = settings.providers.find((x) => x.name === settings.provider);

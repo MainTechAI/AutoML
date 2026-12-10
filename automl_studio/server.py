@@ -34,8 +34,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (__version__, assistant, clustering, connectors, feedback, presets, profiling, runner, runtimes, settings,
-               storage, text_categories, updates)
+from . import (__version__, assistant, cli_llm, clustering, connectors, feedback, presets, profiling, runner, runtimes,
+               settings, storage, text_categories, updates)
 from .llm import LLMError, make_provider
 
 STATIC = Path(__file__).parent / "static"
@@ -529,6 +529,41 @@ def llm_models(provider: str):
         _err(e)
     except Exception as e:  # noqa: BLE001 - vendor SDK errors
         _err(LLMError(f"{type(e).__name__}: {str(e)[:300]}"))
+
+
+# A provider used through its signed-in CLI (cli_llm): its state, and sign-in and sign-out, which the CLI does itself.
+# The status runs the CLI, so it is asked for one provider at a time and is not part of /api/settings.
+class CliIn(BaseModel):
+    provider: str
+
+
+def _cli(call, name: str):
+    try:
+        return call(name)
+    except ValueError as e:
+        _err(e)
+    except LLMError as e:
+        _err(e, 502)
+
+
+@app.get("/api/llm/cli")
+async def cli_status(provider: str):
+    return await asyncio.to_thread(_cli, cli_llm.status, provider)
+
+
+@app.post("/api/llm/cli/login")
+async def cli_login(body: CliIn):
+    return await asyncio.to_thread(_cli, cli_llm.start_login, body.provider)
+
+
+@app.post("/api/llm/cli/login/cancel")
+async def cli_login_cancel(body: CliIn):
+    return await asyncio.to_thread(_cli, cli_llm.cancel_login, body.provider)
+
+
+@app.post("/api/llm/cli/logout")
+async def cli_logout(body: CliIn):
+    return await asyncio.to_thread(_cli, cli_llm.logout, body.provider)
 
 
 # ----------------------------------------------------------------------------- runtimes (PyTorch) and app updates
