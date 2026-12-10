@@ -8,6 +8,11 @@ Nothing changes about where data lives: the server listens on 127.0.0.1 only, da
 The window uses the system web view (Edge WebView2 on Windows, WebKit on macOS); without pywebview the default
 browser opens instead.
 
+The window opens where it was closed: its position, its size and whether it was maximised are kept in
+``window.json`` in the studio folder (see WindowMemory). The app also updates itself from the GitHub releases
+(``automl_studio/updates.py``) and downloads PyTorch on request (``automl_studio/runtimes.py``); both use short-lived
+helper processes that are this same executable started with ``--studio-child`` (see entry()).
+
 A tray icon (``automl_studio/tray.py``) shows whether an interface is connected, the runs in progress and CPU,
 RAM and GPU use, and quits the app. Closing the window quits too, unless runs are in progress: then the window
 hides and the runs go on, and the tray icon says so.
@@ -141,6 +146,7 @@ def self_test(url: str) -> int:
 
 def _check_desktop_parts() -> None:
     _check_model_libraries()
+    _check_helper_process()
     from . import tray
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         _say("tray: not checked (no display)")
@@ -173,12 +179,146 @@ def _check_model_libraries() -> None:
     _say(f"model libraries: ok ({', '.join(fitted)})")
 
 
+def _check_helper_process() -> None:
+    """The runtime installer starts this executable again to run pip (runtimes.child_command): prove that the
+    helper starts, that pip is in the build, and that its output can be read."""
+    import subprocess
+
+    from . import runtimes
+    done = subprocess.run(runtimes.child_command("pip") + ["--version"], capture_output=True, text=True, timeout=120,
+                          env=runtimes._child_env(), stdin=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert done.returncode == 0 and done.stdout.startswith("pip "), f"pip helper: {done.stdout} {done.stderr}"
+    _say(f"runtime installer: ok ({' '.join(done.stdout.split()[:2])}, wheels for {runtimes.abi_tag()} "
+         f"{runtimes.platform_key()})")
+
+
+# ----------------------------------------------------------------------------- the window's place on the screen
+WINDOW_SIZE = (1380, 920)
+MIN_SIZE = (960, 640)
+
+
+def restore_window(saved, screens) -> dict:
+    """Where to open the window: ``create_window`` arguments from what the last session saved.
+
+    The size comes back as it was (never under the minimum), and so does "maximised". The position comes back
+    only if the window's title bar would be on one of the screens that are connected now: a window remembered on
+    a monitor that is gone opens centred instead of out of reach. ``screens``: pywebview's, or None if unknown."""
+    out = dict(width=WINDOW_SIZE[0], height=WINDOW_SIZE[1])
+    if not isinstance(saved, dict):
+        return out
+    try:
+        width, height = int(saved["width"]), int(saved["height"])
+    except (KeyError, TypeError, ValueError):
+        return out
+    width, height = max(width, MIN_SIZE[0]), max(height, MIN_SIZE[1])
+    if saved.get("maximized") is True:
+        out["maximized"] = True
+    try:
+        x, y = int(saved["x"]), int(saved["y"])
+    except (KeyError, TypeError, ValueError):
+        x = y = None
+    if x is not None:
+        for s in screens or []:
+            # at least 120 px of the title bar inside this screen, and the bar itself not under its bottom edge
+            if x + width - 120 >= s.x and x + 120 <= s.x + s.width and s.y - 12 <= y <= s.y + s.height - 80:
+                width, height = min(width, s.width), min(height, s.height)
+                out.update(x=x, y=y)
+                break
+    out.update(width=width, height=height)
+    return out
+
+
+class WindowMemory:
+    """Keeps the window's position, size and maximised state in a file while the app runs.
+
+    A maximised or minimised window reports the screen's size (or, on Windows, a position far off-screen); what
+    is kept is the size and position of the *normal* window, so un-maximising after a restart gives the window
+    the user arranged. Moves and resizes arrive in bursts while dragging, and a maximise arrives as a move, a
+    resize and the "maximised" event in no fixed order: changes are written once things are quiet for a moment,
+    and dropped if the window turns out to be maximised or minimised by then."""
+
+    def __init__(self, path: Path, initial: dict | None = None, delay: float = 0.4):
+        initial = initial or {}
+        self.path, self.delay = path, delay
+        self.bounds = {k: int(initial[k]) for k in ("x", "y", "width", "height") if initial.get(k) is not None}
+        self.maximized = bool(initial.get("maximized"))
+        self.minimized = False
+        self._pending: dict = {}
+        self._timer: threading.Timer | None = None
+        self._lock = threading.Lock()
+
+    def attach(self, window) -> None:
+        window.events.moved += self.on_moved
+        window.events.resized += self.on_resized
+        window.events.maximized += self.on_maximized
+        window.events.minimized += self.on_minimized
+        window.events.restored += self.on_restored
+
+    def on_moved(self, x, y):
+        self._later(x=int(x), y=int(y))
+
+    def on_resized(self, width, height):
+        self._later(width=int(width), height=int(height))
+
+    def on_maximized(self):
+        with self._lock:
+            self.maximized, self.minimized = True, False
+            self._pending.clear()
+        self.save()
+
+    def on_minimized(self):
+        with self._lock:
+            self.minimized = True
+            self._pending.clear()
+
+    def on_restored(self):
+        with self._lock:
+            self.maximized = self.minimized = False
+        self.save()
+
+    def _later(self, **change) -> None:
+        with self._lock:
+            self._pending.update(change)
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer = threading.Timer(self.delay, self.settle)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def settle(self) -> None:
+        """Take over the changes that are waiting, unless they describe a maximised or minimised window."""
+        with self._lock:
+            pending, self._pending = self._pending, {}
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            if self.maximized or self.minimized or not pending:
+                return
+            if min(pending.get("x", 0), pending.get("y", 0)) <= -30000:  # Windows parks minimised windows there
+                return
+            if min(pending.get("width", MIN_SIZE[0]), pending.get("height", MIN_SIZE[1])) < 200:
+                return
+            self.bounds.update(pending)
+        self.save()
+
+    def save(self) -> None:
+        from . import storage
+        with self._lock:
+            data = dict(self.bounds, maximized=self.maximized)
+        try:
+            storage.write_json(self.path, data)
+        except OSError:  # a full or read-only disk: the window opens at its default place next time
+            logging.getLogger(__name__).warning("could not save the window's position", exc_info=True)
+
+
 def _in_browser(url: str, online_link: str) -> int:
     """No native window: open the browser, and keep running until Quit in the tray (or Ctrl+C)."""
-    from . import __version__, tray
+    from . import __version__, tray, updates
     from .__main__ import open_link
     print(f"AutoML Studio is running at {url}  (press Ctrl+C to stop)", flush=True)
     quit_event = threading.Event()
+    updates.set_quit(quit_event.set)
     tray.start(url, online_link, __version__, quit=quit_event.set)
     open_link(url)
     while not quit_event.wait(1.0):
@@ -191,11 +331,17 @@ def _in_browser(url: str, online_link: str) -> int:
 def _in_window(webview, url: str, online_link: str, debug: bool) -> int:
     """The studio in a native window, with the tray icon. Closing the window while runs are in progress hides it
     instead, so the runs go on; Quit in the tray ends everything."""
-    from . import __version__, runner, storage, tray
+    from . import __version__, runner, storage, tray, updates
     webview.settings["ALLOW_DOWNLOADS"] = True                  # model files and prediction scripts
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # papers, docs, GitHub
-    window = webview.create_window("AutoML Studio", url, width=1380, height=920, min_size=(960, 640),
-                                   text_select=True)
+    try:
+        screens = list(webview.screens)
+    except Exception:  # noqa: BLE001 - unknown screens: the size is restored, the position is not
+        screens = None
+    place = restore_window(storage.read_json(storage.home() / "window.json"), screens)
+    window = webview.create_window("AutoML Studio", url, min_size=MIN_SIZE, text_select=True, **place)
+    memory = WindowMemory(storage.home() / "window.json", place)
+    memory.attach(window)
     state = dict(quitting=False, tray=None)
 
     def show():
@@ -209,7 +355,10 @@ def _in_window(webview, url: str, online_link: str, debug: bool) -> int:
         state["quitting"] = True
         window.destroy()
 
+    updates.set_quit(quit_app)
+
     def on_closing():
+        memory.settle()  # a move or resize just before closing counts too
         icon = state["tray"]
         n = len(runner.active_runs())
         if state["quitting"] or icon is None or n == 0:
@@ -249,6 +398,8 @@ def main(argv=None) -> int:
     args, _ = ap.parse_known_args(argv)  # ignore arguments added by the OS (e.g. macOS -psn_…)
     if not args.self_test:
         _log_to_file()
+        from . import updates
+        updates.cleanup()  # the download of the version that is running now, and what an update left behind
     server, url = start_server(args.port)
     try:
         if args.self_test:
@@ -273,11 +424,30 @@ def main(argv=None) -> int:
         server.should_exit = True
 
 
+def _helper(kind: str, args: list[str]) -> int:
+    """A helper process of the app: pip or the check of a downloaded runtime (runtimes.py), or the installer of
+    a downloaded update (updates.py). No server, no window."""
+    try:
+        if kind == "apply-update":
+            from . import updates
+            return updates.child_main(args)
+        from . import runtimes
+        return runtimes.child_main(kind, args)
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
+    except BaseException:  # noqa: BLE001 - a helper has no window: the app that started it reads the error.
+        import traceback   # Left to escape, the packaged app would show an "Unhandled exception" dialog instead.
+        traceback.print_exc()
+        return 1
+
+
 def entry() -> None:
     """Entry point of the packaged app (PyInstaller): run-processes re-launch the executable, so multiprocessing
-    must take over before anything else."""
+    must take over before anything else. The app also re-launches itself for its helpers (``--studio-child``)."""
     import multiprocessing
     multiprocessing.freeze_support()
     if getattr(sys, "frozen", False):
         os.environ.setdefault("AUTOML_STUDIO_DESKTOP", "1")
+    if len(sys.argv) > 2 and sys.argv[1] == "--studio-child":
+        sys.exit(_helper(sys.argv[2], sys.argv[3:]))
     sys.exit(main())

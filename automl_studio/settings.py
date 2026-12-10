@@ -9,7 +9,8 @@ from . import storage
 from .llm import PROVIDERS, ProviderConfig, is_this_computer
 
 DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434",
-                lmstudio_url="http://localhost:1234", share_samples=False)
+                lmstudio_url="http://localhost:1234", share_samples=False,
+                auto_update=True)  # ask GitHub for a newer version, and (desktop app) download it: see updates.py
 SERVICE = "automl-studio"
 
 
@@ -43,6 +44,8 @@ def save(update: dict) -> dict:
     for k in ("provider", "share_samples"):
         if k in update:
             data[k] = update[k]
+    if "auto_update" in update:
+        data["auto_update"] = bool(update["auto_update"])
     for k in ("ollama_url", "lmstudio_url"):
         if k in update:
             data[k] = _server_url(update[k]) if str(update[k] or "").strip() else DEFAULTS[k]  # empty: the default

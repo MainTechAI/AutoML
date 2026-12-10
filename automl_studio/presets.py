@@ -44,7 +44,8 @@ MODEL_INFO = {
     "gru": "GRU over columns (PyTorch)",
     "cnn1d": "1-D CNN over columns (PyTorch)",
 }
-TORCH_HINT = 'Needs PyTorch: pip install "automl-studio[torch]" (a GPU is used automatically when present)'
+TORCH_HINT = ('Needs PyTorch: download it in Settings > Runtime, or pip install "automl-studio[torch]" '
+              "(a GPU is used automatically when present)")
 # regression: the same names where the family is the same, regression titles where they differ
 MODEL_INFO_REGRESSION = dict(
     MODEL_INFO, ridge="Ridge regression", svm="Support vector regression", sgd="Linear model (SGD)",
