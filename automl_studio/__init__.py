@@ -2,7 +2,7 @@
 
 Start it with ``python -m automl_studio``. See automl_studio/README.md.
 """
-__version__ = "2.6.0"
+__version__ = "2.7.0"
 
 # A PyTorch build downloaded in Settings > Runtime goes on sys.path here, before anything else is imported, so the
 # server and every run process (which import this package first) find it. See runtimes.py.

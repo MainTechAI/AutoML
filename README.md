@@ -235,7 +235,7 @@ The assistant works with **Anthropic Claude**, **OpenAI**, **Google Gemini**, **
 - **AI text categories** are the one feature that needs actual texts: it sends a sample of the text column you chose, and asks you to confirm before using a cloud provider.
 - Every prompt and answer is logged locally.
 - API keys live in the OS keychain (or a user-only file) and never reach the browser in full.
-- Claude needs an API key, because Anthropic doesn't allow third-party apps to use a Claude.ai subscription.
+- Calling Claude directly needs an API key. A Claude subscription is used only through Claude Code, Anthropic's own signed-in CLI; the same goes for ChatGPT through Codex and Google AI through Antigravity.
 
 ### 8. Built to be safe and fast to use
 
