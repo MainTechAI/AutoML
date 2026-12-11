@@ -45,6 +45,8 @@ from . import storage
 from .profiling import apply_fixes, confirmed_fixes, marked_fixes, owned_columns
 
 N_BOOT = 1000
+IMPORTANCE_BATCH_ROWS = 8000  # rows one prediction call gets when columns are shuffled (_importance)
+IMPORTANCE_MIN_ROWS = 200     # a slow model's importance is measured on at least this many test rows
 _PROCS: dict[str, mp.Process] = {}
 
 
@@ -546,7 +548,15 @@ def _evaluate(clf, Xte, yte_enc, metric, rng, classes=None):
     return proba, metrics, (lo, hi), cm
 
 
-def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100, classes=None):
+def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100, classes=None, max_seconds=60.0):
+    """Permutation importance on the test rows: how much the score drops when a column's values are shuffled.
+
+    Every column is shuffled in up to three rounds; ``std`` is the spread between the rounds (None after one round).
+    A large final model predicts slowly, and this must not take longer than the search did, so it aims at
+    ``max_seconds``: the shuffled copies of several columns go through the model in one call, a round that would
+    not fit (judged by its first call) uses fewer rows, at least ``IMPORTANCE_MIN_ROWS``, and a further round starts
+    only if the time left is enough for it. Under the row minimum it can take longer than ``max_seconds``.
+    """
     from automl_v2.search import score_matrix
     if Xte.shape[1] > max_features:
         return None
@@ -555,25 +565,55 @@ def _importance(clf, Xte, yte_enc, metric, seed, max_rows=1000, max_features=100
     y = yte_enc[:max_rows]
     thr = getattr(clf, "threshold_", None) if metric not in ("roc_auc", "log_loss") else None
     own = _model_classes(clf, classes)
+    cols = list(X.columns)
+    start = time.perf_counter()
 
-    def score(rows):
-        return score_matrix(metric, y, *_aligned(clf.predict_matrix(rows), own, classes, thr, metric))
+    def score(matrix, labels):
+        return score_matrix(metric, labels, *_aligned(matrix, own, classes, thr, metric))
+
+    def shuffled(part, n):  # the predictions for the first n rows with each column of ``part`` shuffled: one call
+        copies = []
+        for c in part:
+            Xp = X.iloc[:n].copy()
+            Xp[c] = Xp[c].sample(frac=1.0, random_state=int(rng.integers(1 << 30))).to_numpy()
+            copies.append(Xp)
+        return clf.predict_matrix(pd.concat(copies, ignore_index=True))
+
+    full = clf.predict_matrix(X)
+    n = n_first = len(X)
+    per_call = max(1, IMPORTANCE_BATCH_ROWS // n)
+    t = time.perf_counter()
+    first = shuffled(cols[:per_call], n)  # the first call tells how long the rest of the round takes
+    rest = (time.perf_counter() - t) * (len(cols) - per_call) / per_call
+    left = max_seconds - (time.perf_counter() - start)
+    if rest > left and n > IMPORTANCE_MIN_ROWS:  # too slow: fewer rows (of the first call, the first ones count)
+        n = max(IMPORTANCE_MIN_ROWS, int(n * max(left, 0.0) / rest))
+    y = y[:n]
     try:
-        base = score(X)
+        base = score(full[:n], y)
     except ValueError:
         return None
-    out = []
-    for c in X.columns:
-        drops = []
-        for _ in range(3):
-            Xp = X.copy()
-            Xp[c] = X[c].sample(frac=1.0, random_state=int(rng.integers(1 << 30))).to_numpy()
+    drops = {c: [] for c in cols}
+
+    def add(part, matrix, block):  # ``matrix``: one block of rows per column of ``part``
+        for j, c in enumerate(part):
             try:
-                drops.append(base - score(Xp))
+                drops[c].append(base - score(matrix[j * block:j * block + n], y))
             except ValueError:
                 pass
-        if drops:
-            out.append(dict(feature=str(c), importance=float(np.mean(drops)), std=float(np.std(drops))))
+
+    add(cols[:per_call], first, n_first)
+    done, per_call = per_call, max(1, IMPORTANCE_BATCH_ROWS // n)
+    round_seconds = 0.0
+    for r in range(3):
+        if r and time.perf_counter() - start + round_seconds > max_seconds:
+            break
+        for i in range(done, len(cols), per_call):
+            add(cols[i:i + per_call], shuffled(cols[i:i + per_call], n), n)
+        done = 0
+        round_seconds = (time.perf_counter() - start) / (r + 1)
+    out = [dict(feature=str(c), importance=float(np.mean(d)), std=float(np.std(d)) if len(d) > 1 else None)
+           for c, d in drops.items() if d]
     return sorted(out, key=lambda d: -d["importance"])[:20]
 
 
@@ -907,7 +947,8 @@ def execute(folder: str, home: str) -> None:
             ranked_proba, ranked_thr = _aligned(proba, own, classes, clf.threshold_, rank_metric)
             arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
                        confusion=cm, classes=classes or [], fit=fit,
-                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed, classes=classes),
+                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed, classes=classes,
+                                              max_seconds=max(30.0, plan["time_budget"] / 4)),
                        leaderboard=json.loads(lb.drop(columns=["params"]).assign(
                            params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
                        ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],

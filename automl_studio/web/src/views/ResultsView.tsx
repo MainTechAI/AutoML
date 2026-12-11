@@ -214,7 +214,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
           <h2>Which columns matter</h2>
           <p className="muted small">How much the test score drops when a column's values are shuffled. Near zero means the model barely uses it.</p>
           <BarList label="Column importance" format={(v) => fmtMetric(m, v)}
-            items={a.importance.slice(0, 12).map((x) => ({ name: x.feature, value: x.importance, note: `± ${fmtMetric(m, x.std)}` }))} />
+            items={a.importance.slice(0, 12).map((x) => ({ name: x.feature, value: x.importance, note: x.std == null ? undefined : `± ${fmtMetric(m, x.std)}` }))} />
         </section>
       )}
 
