@@ -45,7 +45,7 @@ The update is checked against the release's checksum, not yet against a code-sig
 The neural-network families (MLP, ResNet, FT-Transformer, LSTM, GRU, 1-D CNN) need PyTorch, which the app does not
 include. Settings > Runtime lists the builds that fit your computer: CPU (about 0.1 GB download), and one per CUDA
 version for an NVIDIA GPU (over 2 GB). **Download** installs the chosen build from PyTorch's own package index
-(`download.pytorch.org`, wheels only) into `runtimes` in the studio folder, then checks it in a separate process by
+(`download.pytorch.org`, wheels only) into `runtimes` in the studio folder (or a folder you choose with **Change folder**, say on a disk with more room), then checks it in a separate process by
 training a tiny network, on the GPU too when there is one. Only a build that passes is used. You can switch between
 installed builds or remove them there. If PyTorch is already installed in the Python environment (pip installs),
 that one is used and nothing is downloaded.

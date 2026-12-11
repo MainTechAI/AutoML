@@ -8,7 +8,7 @@ How it works:
 
 * the list comes from PyTorch's own package index (``download.pytorch.org/whl/torch/``): the newest release with
   wheels for this Python and this operating system, and the builds it comes in;
-* a build is installed by pip into ``<studio folder>/runtimes/<python>/<id>``, from that index only, wheels only
+* a build is installed by pip into ``<runtimes folder>/<python>/<id>``, from that index only, wheels only
   (nothing is built or run during the install), in a separate process. The packaged app carries pip and runs it
   with its own executable;
 * a separate process then imports the build and trains a tiny network (on the GPU too, when the build finds one);
@@ -16,6 +16,9 @@ How it works:
 * the active build's folder is appended to ``sys.path`` when ``automl_studio`` is imported (``activate()``), so
   the server and every run process see it. It goes last: packages the app or the environment already has win.
   PyTorch installed in the Python environment itself always wins, and then nothing is downloaded here.
+
+The runtimes folder is ``<studio folder>/runtimes`` unless the user chose another one, for example on a disk with
+more room (``set_folder``; the choice is kept in ``<studio folder>/runtime_folder.json``).
 
 Set ``AUTOML_STUDIO_RUNTIME=off`` to ignore downloaded runtimes (the tests do).
 
@@ -69,10 +72,26 @@ def _home() -> Path:
     return Path(custom) if custom is not None else Path.home() / ".automl_studio"
 
 
+def default_folder() -> Path:
+    return _home() / "runtimes"
+
+
+def _folder_file() -> Path:
+    return _home() / "runtime_folder.json"
+
+
+def folder() -> Path:
+    """The runtimes folder: the one chosen in Settings > Runtime, or the default in the studio folder."""
+    chosen = (_read_json(_folder_file(), {}) or {}).get("folder")
+    if isinstance(chosen, str) and chosen and Path(chosen).is_absolute():
+        return Path(chosen)
+    return default_folder()
+
+
 def root() -> Path:
-    """Where this Python's runtimes live. A build is made for one Python version, and the studio folder may be
+    """Where this Python's runtimes live. A build is made for one Python version, and the runtimes folder may be
     shared by the desktop app and a pip install with another Python."""
-    return _home() / "runtimes" / abi_tag()
+    return folder() / abi_tag()
 
 
 def platform_key() -> str | None:
@@ -329,7 +348,8 @@ def status(refresh: bool = False) -> dict:
     plat = platform_key()
     out = dict(python=f"{sys.version_info[0]}.{sys.version_info[1]}", platform=plat, environment=env, gpu=None,
                supported=plat is not None and env is None, reason=None, version=None, items=[], active=None,
-               job=job(), error=None, folder=str(root()))
+               job=job(), error=None, folder=str(root()), base=str(folder()),
+               default_base=str(default_folder()), custom_folder=not _same(folder(), default_folder()))
     if plat is None:
         out["reason"] = "PyTorch has no build for this kind of computer."
         return out
@@ -355,6 +375,59 @@ def status(refresh: bool = False) -> dict:
             item["update"] = bool(offered and info.get("version") and info["version"].split("+")[0] != cat["version"])
         out["items"].append(item)
     return out
+
+
+# ----------------------------------------------------------------------------- the runtimes folder
+FOLDER_IN_DRIVE_ROOT = "AutoML Studio runtimes"
+
+
+def _same(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _has_builds(base: Path) -> bool:
+    """Whether a runtimes folder holds a build (or a half-finished one), for any Python."""
+    try:
+        return any(p.is_dir() for p in base.glob("*/torch-*"))
+    except OSError:
+        return False
+
+
+def set_folder(path: str | None) -> None:
+    """Download builds into another folder, such as one on a disk with more room; empty: the default folder.
+
+    Builds are not moved (a CUDA build is gigabytes, and the one in use may be loaded), so the folder changes only
+    while none is downloaded; and a folder that already holds builds is refused, because whatever is there would
+    be put on ``sys.path`` without having been downloaded and checked by the studio."""
+    text = (path or "").strip().strip('"').strip()
+    new = Path(os.path.expandvars(os.path.expanduser(text))) if text else default_folder()
+    if not new.is_absolute():
+        raise RuntimeError_("Give the full path of a folder, such as K:\\AutoML\\runtimes.")
+    if Path(new.anchor) == new:  # a whole disk (K:\): the builds go into a folder of their own there
+        new = new / FOLDER_IN_DRIVE_ROOT
+    with _lock:
+        if _job is not None and _job["state"] in ACTIVE_STATES:
+            raise RuntimeError_("A download is in progress. Wait for it to finish or cancel it first.")
+    current = folder()
+    if _same(new, current):
+        return
+    if _has_builds(current):
+        raise RuntimeError_("Remove the downloaded builds first (they would stay behind in the current folder), "
+                            "then change the folder and download again.")
+    is_default = _same(new, default_folder())
+    if not is_default and _has_builds(new):
+        raise RuntimeError_("That folder already holds PyTorch builds. Choose an empty folder or a new one.")
+    if new.exists() and not new.is_dir():
+        raise RuntimeError_("That is a file, not a folder.")
+    try:
+        new.mkdir(parents=True, exist_ok=True)
+        probe = new / f".write-check-{os.getpid()}"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError as e:
+        raise RuntimeError_(f"The studio cannot write to that folder ({e.strerror or type(e).__name__}).") from None
+    _write_json(_folder_file(), dict(folder=None if is_default else str(new)))
+    activate()
 
 
 # ----------------------------------------------------------------------------- child processes
