@@ -175,7 +175,8 @@ export interface ArmResult {
   fit?: { actual: number[]; predicted: number[]; errors: { median: number; p90: number; max: number; bias: number } } | null;
   /** The model against simple baselines on the same test rows; gain > 0 means the model is better. */
   baselines?: Baseline[];
-  importance: { feature: string; importance: number; std: number }[] | null;
+  /** `std`: the spread between the rounds of shuffling; null when a slow model left time for one round only. */
+  importance: { feature: string; importance: number; std: number | null }[] | null;
   leaderboard: { trial: number; model: string; score: number; fit_s: number; size_kb: number; latency_ms: number; feasible: boolean; ensemble_weight: number; source: string }[];
   ensemble: { model: string; weight: number }[];
   size_bytes: number;
