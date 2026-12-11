@@ -110,7 +110,7 @@ Every answer must match a JSON schema, using the provider's structured-output mo
 - The server listens on 127.0.0.1 only and rejects non-localhost Host headers (DNS rebinding).
 - Every API call needs a per-session token, and the page that carries it is served only to a browser the studio opened itself or one opened with the link it prints: another user of the same computer gets nothing. See [SECURITY.md](../SECURITY.md).
 - Updates (desktop app) come only from this project's GitHub releases: the archive is checked against the SHA-256 the release publishes before it is unpacked, and the update endpoints take no URL from the browser. The archive is not yet checked against a code-signing certificate. A pip install is never changed; Settings shows the command.
-- The PyTorch runtime (Settings > Runtime) is installed by pip from PyTorch's own index (`download.pytorch.org`) only, wheels only, into `runtimes/` in the studio folder; the endpoints take a build id from the list, not a URL or package name.
+- The PyTorch runtime (Settings > Runtime) is installed by pip from PyTorch's own index (`download.pytorch.org`) only, wheels only, into `runtimes/` in the studio folder or a folder the user chose (**Change folder**, e.g. on another disk; kept in `runtime_folder.json`). The endpoints take a build id from the list, not a URL or package name; the folder is changed only while no build is downloaded, and a folder that already holds builds is refused, so nothing the studio did not download and check is put on `sys.path`.
 
 ## Development
 
@@ -121,7 +121,7 @@ npm run build        # type-checks and writes the bundle to automl_studio/static
 python -m pytest -q tests/test_studio.py
 ```
 
-Data lives in `AUTOML_STUDIO_HOME` (default `~/.automl_studio`): `datasets/`, `runs/<id>/` (spec, events, result, models), `llm_log/`, `settings.json`, `runtimes/` (downloaded PyTorch builds), `updates/` (downloaded app updates) and `window.json` (the desktop window's place).
+Data lives in `AUTOML_STUDIO_HOME` (default `~/.automl_studio`): `datasets/`, `runs/<id>/` (spec, events, result, models), `llm_log/`, `settings.json`, `runtimes/` (downloaded PyTorch builds, unless another folder was chosen), `updates/` (downloaded app updates) and `window.json` (the desktop window's place).
 
 **Design.** "Liquid Glass" panels: translucent, blurred and with a specular rim, over a loss-landscape backdrop. Bricolage Grotesque headings and Atkinson Hyperlegible Next text. Light and dark themes. A solid-panel mode follows `prefers-reduced-transparency` or the Settings toggle, and `prefers-reduced-motion` is respected. The layout works at phone widths.
 

@@ -588,6 +588,17 @@ def cancel_runtime():
     return runtimes.status()
 
 
+class RuntimeFolderIn(BaseModel):
+    folder: str | None = None  # empty: the default folder in the studio folder
+
+
+@app.post("/api/runtimes/folder")
+def set_runtime_folder(body: RuntimeFolderIn):
+    """Where builds are downloaded to (a folder on another disk, say). Only a folder: nothing is downloaded from
+    it, and one that already holds builds is refused (runtimes.set_folder)."""
+    return _runtime_action(runtimes.set_folder, body.folder)
+
+
 @app.post("/api/runtimes/{runtime_id}/install")
 async def install_runtime(runtime_id: str):
     return await asyncio.to_thread(_runtime_action, runtimes.install, runtime_id)

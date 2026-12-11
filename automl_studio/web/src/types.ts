@@ -438,7 +438,12 @@ export interface Runtimes {
   active: string | null;
   job: RuntimeJob | null;
   error: string | null;
+  /** This Python's builds: `base` plus a folder per Python version. */
   folder: string;
+  /** The runtimes folder: the default one in the studio folder, or one the user chose (another disk, say). */
+  base: string;
+  default_base: string;
+  custom_folder: boolean;
 }
 
 /** The app's own updates (automl_studio/updates.py). */
