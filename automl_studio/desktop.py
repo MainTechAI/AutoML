@@ -9,9 +9,10 @@ The window uses the system web view (Edge WebView2 on Windows, WebKit on macOS);
 browser opens instead.
 
 The window opens where it was closed: its position, its size and whether it was maximised are kept in
-``window.json`` in the studio folder (see WindowMemory). The app also updates itself from the GitHub releases
-(``automl_studio/updates.py``) and downloads PyTorch on request (``automl_studio/runtimes.py``); both use short-lived
-helper processes that are this same executable started with ``--studio-child`` (see entry()).
+``window.json`` in the studio folder (see WindowMemory), with the page's theme, so the window's background matches
+the page while it loads and while it catches up with a resize (see BACKGROUND). The app also updates itself from
+the GitHub releases (``automl_studio/updates.py``) and downloads PyTorch on request (``automl_studio/runtimes.py``);
+both use short-lived helper processes that are this same executable started with ``--studio-child`` (see entry()).
 
 A tray icon (``automl_studio/tray.py``) shows whether an interface is connected, the runs in progress and CPU,
 RAM and GPU use, and quits the app. Closing the window quits too, unless runs are in progress: then the window
@@ -197,6 +198,60 @@ def _check_helper_process() -> None:
 WINDOW_SIZE = (1380, 920)
 MIN_SIZE = (960, 640)
 
+# What the window shows where the page has not been drawn: while it loads, and for a moment after every resize
+# (maximising, snapping, coming back from the taskbar), until the web view has repainted at the new size. This is
+# the page's own background (--glacier in web/src/styles.css), so the gap is never a white flash.
+BACKGROUND = {"light": "#e6f3f4", "dark": "#0b1d22"}
+
+# The theme the page shows: its own setting (Settings > Look, kept in the web view's storage) or the system's.
+PAGE_THEME_JS = """(() => {
+  let t = null;
+  try { t = localStorage.getItem("studio.theme"); } catch (e) {}
+  t = t || document.documentElement.dataset.theme;
+  return t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+})()"""
+
+
+def system_theme() -> str:
+    """"dark" or "light": what the system asks apps to use, which is what the page follows until the user picks
+    a theme in Settings."""
+    try:
+        if sys.platform == "win32":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+        if sys.platform == "darwin":
+            import subprocess
+            done = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"], capture_output=True, text=True,
+                                  timeout=5)
+            return "dark" if done.stdout.strip().lower() == "dark" else "light"
+    except Exception:  # noqa: BLE001 - unknown: the page's default
+        pass
+    return "light"
+
+
+def window_background(saved) -> str:
+    """The window's background colour: the theme the page had when it was last open, else the system's."""
+    theme = saved.get("theme") if isinstance(saved, dict) else None
+    return BACKGROUND.get(theme) or BACKGROUND[system_theme()]
+
+
+def _paint_native(window, colour: str) -> None:
+    """Change the background of a window that is already open (Windows: the form and the WebView2 control)."""
+    if sys.platform != "win32":
+        return  # elsewhere the colour given to create_window stays until the next start
+    from System import Func, Type
+    from System.Drawing import ColorTranslator
+    form = window.native
+    c = ColorTranslator.FromHtml(colour)
+
+    def paint():
+        form.BackColor = c
+        form.browser.webview.DefaultBackgroundColor = c
+
+    form.Invoke(Func[Type](paint))
+
 
 def restore_window(saved, screens) -> dict:
     """Where to open the window: ``create_window`` arguments from what the last session saved.
@@ -244,6 +299,7 @@ class WindowMemory:
         self.bounds = {k: int(initial[k]) for k in ("x", "y", "width", "height") if initial.get(k) is not None}
         self.maximized = bool(initial.get("maximized"))
         self.minimized = False
+        self.theme = initial.get("theme") if initial.get("theme") in BACKGROUND else None
         self._pending: dict = {}
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
@@ -277,6 +333,16 @@ class WindowMemory:
             self.maximized = self.minimized = False
         self.save()
 
+    def page_theme(self, theme) -> bool:
+        """The page reports its theme (see PAGE_THEME_JS). Returns True if it changed: then it is saved, and the
+        window's background should follow."""
+        if theme not in BACKGROUND or theme == self.theme:
+            return False
+        with self._lock:
+            self.theme = theme
+        self.save()
+        return True
+
     def _later(self, **change) -> None:
         with self._lock:
             self._pending.update(change)
@@ -306,6 +372,8 @@ class WindowMemory:
         from . import storage
         with self._lock:
             data = dict(self.bounds, maximized=self.maximized)
+            if self.theme:
+                data["theme"] = self.theme
         try:
             storage.write_json(self.path, data)
         except OSError:  # a full or read-only disk: the window opens at its default place next time
@@ -338,16 +406,34 @@ def _in_window(webview, url: str, online_link: str, debug: bool) -> int:
         screens = list(webview.screens)
     except Exception:  # noqa: BLE001 - unknown screens: the size is restored, the position is not
         screens = None
-    place = restore_window(storage.read_json(storage.home() / "window.json"), screens)
-    window = webview.create_window("AutoML Studio", url, min_size=MIN_SIZE, text_select=True, **place)
-    memory = WindowMemory(storage.home() / "window.json", place)
+    saved = storage.read_json(storage.home() / "window.json")
+    place = restore_window(saved, screens)
+    window = webview.create_window("AutoML Studio", url, min_size=MIN_SIZE, text_select=True,
+                                   background_color=window_background(saved), **place)
+    theme = saved.get("theme") if isinstance(saved, dict) else None
+    memory = WindowMemory(storage.home() / "window.json", dict(place, theme=theme))
     memory.attach(window)
     state = dict(quitting=False, tray=None)
+
+    def on_loaded():
+        """Learn the page's theme, so the window's background matches it from now on (and at the next start)."""
+        try:
+            if memory.page_theme(window.evaluate_js(PAGE_THEME_JS)):
+                _paint_native(window, BACKGROUND[memory.theme])
+        except Exception:  # noqa: BLE001 - only the colour of a gap that lasts a moment
+            logging.getLogger(__name__).debug("could not follow the page's theme", exc_info=True)
+
+    window.events.loaded += on_loaded
 
     def show():
         window.show()
         try:
-            window.restore()
+            # restore() means "normal size": a window that was maximised before it was hidden or minimised
+            # comes back maximised
+            if memory.maximized:
+                window.maximize()
+            elif memory.minimized:
+                window.restore()
         except Exception:  # noqa: BLE001 - not minimised
             pass
 
