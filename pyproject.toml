@@ -40,7 +40,7 @@ dependencies = [
 # AutoML Studio, the web app (requirements-studio.txt)
 studio = [
     "fastapi>=0.115",
-    "opentelemetry-api<1.46",  # 1.46.0 breaks every request of FastAPI 0.165.1 (see requirements-studio.txt)
+    "opentelemetry-api<1.47",  # 1.46.0 breaks every request of FastAPI 0.165.1 (see requirements-studio.txt)
     "uvicorn[standard]>=0.30",
     "python-multipart>=0.0.9",
     "httpx>=0.27",
