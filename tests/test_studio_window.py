@@ -99,7 +99,8 @@ def test_a_minimised_window_does_not_overwrite_its_place(tmp_path):
 def test_the_window_opens_with_what_was_saved(tmp_path, monkeypatch):
     """_in_window: the saved place goes to create_window, the handlers are attached, and closing saves once more."""
     from automl_studio import runner, storage, tray
-    storage.write_json(storage.home() / "window.json", dict(x=300, y=200, width=1600, height=1000, maximized=True))
+    storage.write_json(storage.home() / "window.json", dict(x=300, y=200, width=1600, height=1000, maximized=True,
+                                                            theme="dark"))
     created = {}
 
     class Event(list):
@@ -109,16 +110,21 @@ def test_the_window_opens_with_what_was_saved(tmp_path, monkeypatch):
 
     class Window:
         events = SimpleNamespace(**{name: Event() for name in ("moved", "resized", "maximized", "minimized",
-                                                                "restored", "closing")})
+                                                                "restored", "closing", "loaded")})
 
         def destroy(self):
             pass
+
+        def evaluate_js(self, script):
+            assert "studio.theme" in script
+            return "light"
 
     def create_window(title, url, **kwargs):
         created.update(kwargs)
         return Window()
 
-    def start(**kwargs):  # the user un-maximises, drags the window, and closes it
+    def start(**kwargs):  # the page loads, the user un-maximises, drags the window, and closes it
+        Window.events.loaded[0]()
         Window.events.restored[0]()
         Window.events.moved[0](420, 260)
         assert Window.events.closing[0]() is True
@@ -129,6 +135,69 @@ def test_the_window_opens_with_what_was_saved(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert desktop._in_window(webview, "http://127.0.0.1:1/", "https://example.org", False) == 0
     assert created == dict(min_size=desktop.MIN_SIZE, text_select=True, x=300, y=200, width=1600, height=1000,
-                           maximized=True)
+                           maximized=True, background_color=desktop.BACKGROUND["dark"])
     assert storage.read_json(storage.home() / "window.json") == dict(x=420, y=260, width=1600, height=1000,
-                                                                      maximized=False)
+                                                                      maximized=False, theme="light")
+
+
+def test_the_background_is_the_pages_theme_else_the_systems(monkeypatch):
+    """The window's background shows while the page loads and while it catches up with a resize (maximising):
+    it must be the page's own colour, never a white flash on a dark page."""
+    monkeypatch.setattr(desktop, "system_theme", lambda: "dark")
+    assert desktop.window_background(None) == desktop.window_background({}) == desktop.BACKGROUND["dark"]
+    assert desktop.window_background(dict(theme="light")) == desktop.BACKGROUND["light"]
+    assert desktop.window_background(dict(theme="#fff; drop")) == desktop.BACKGROUND["dark"]  # never passed on
+    for colour in desktop.BACKGROUND.values():  # pywebview refuses anything but #rrggbb
+        assert len(colour) == 7 and int(colour[1:], 16) >= 0
+
+
+def test_the_system_theme_is_dark_or_light():
+    assert desktop.system_theme() in ("dark", "light")
+
+
+def test_the_pages_theme_is_remembered_with_the_window(tmp_path):
+    m = memory(tmp_path, dict(DEFAULT, theme="dark"))
+    assert m.page_theme("dark") is False and not (tmp_path / "window.json").exists()  # nothing new
+    assert m.page_theme(None) is False and m.page_theme("sepia") is False
+    assert m.page_theme("light") is True
+    assert saved(tmp_path)["theme"] == "light"
+    m.on_moved(100, 80)
+    m.settle()
+    assert saved(tmp_path) == dict(DEFAULT, x=100, y=80, maximized=False, theme="light")
+
+
+def test_show_from_the_tray_keeps_a_maximised_window_maximised(monkeypatch):
+    """Closing the window while runs go on hides it; "Show" in the tray brings it back as it was. pywebview's
+    restore() means "normal size", so it is only for a window that was minimised from normal size."""
+    from automl_studio import runner, tray
+    calls, shown = [], {}
+
+    class Event(list):
+        def __iadd__(self, handler):
+            self.append(handler)
+            return self
+
+    class Window:
+        events = SimpleNamespace(**{name: Event() for name in ("moved", "resized", "maximized", "minimized",
+                                                                "restored", "closing", "loaded")})
+
+        def __getattr__(self, name):  # show, hide, maximize, restore, destroy
+            return lambda *a: calls.append(name)
+
+    def start(func, **kwargs):
+        func()                               # the tray starts
+        w = Window
+        w.events.maximized[0]()
+        shown["show"]()                      # hidden while maximised: shown, still maximised
+        w.events.minimized[0]()
+        shown["show"]()                      # minimised from maximised: back to maximised
+        w.events.restored[0]()               # the user un-maximises
+        w.events.minimized[0]()
+        shown["show"]()                      # minimised from normal: back to normal
+
+    webview = SimpleNamespace(settings={}, create_window=lambda *a, **k: Window(), start=start, screens=[LAPTOP])
+    monkeypatch.setattr(tray, "start", lambda *a, show=None, **k: shown.update(show=show))
+    monkeypatch.setattr(runner, "cancel_all", lambda: None)
+    monkeypatch.setattr(sys, "platform", "linux")
+    desktop._in_window(webview, "http://127.0.0.1:1/", "https://example.org", False)
+    assert calls == ["show", "maximize", "show", "maximize", "show", "restore"]
