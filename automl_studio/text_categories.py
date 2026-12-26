@@ -23,7 +23,6 @@ from pydantic import BaseModel, Field, create_model
 from . import storage
 from .llm import LLMError, Provider, ask, on_this_computer
 
-LOCAL_PROVIDERS = {"ollama", "lmstudio"}
 MAX_TEXT_CHARS = 400        # per text in a prompt
 LABEL_BATCH = 40            # texts per labelling call
 OTHER = ("Other", "Other")
@@ -195,7 +194,11 @@ def train(df: pd.DataFrame, column: str, tax: dict, labels: list[dict], method: 
     group_of = {sid: g for sid, (g, _) in index.items()}
     agreement = dict(subgroup=float(np.mean(pred == y)),
                      group=float(np.mean([group_of[a] == group_of[b] for a, b in zip(pred, y)])), n=len(y))
-    model = TextCategorizer(column, index, method=method, embedder=embedder).fit(texts, y)
+    prefix, n = column, 2
+    while any(str(c).startswith((f"{prefix}_group", f"{prefix}_subgroup", f"{prefix}_category_confidence"))
+              for c in df.columns):  # the new columns must not replace one of the table
+        prefix, n = f"{column}_{n}", n + 1
+    model = TextCategorizer(column, index, method=method, embedder=embedder, prefix=prefix).fit(texts, y)
     full = model.transform(df[[column]])
     model_id = storage.new_id("textcat")
     folder = storage.home() / "text_models" / model_id
@@ -204,10 +207,10 @@ def train(df: pd.DataFrame, column: str, tax: dict, labels: list[dict], method: 
     summary = dict(
         id=model_id, column=column, method=method, embedder=embedder, taxonomy=tax, agreement=agreement,
         n_labels=len(y), n_person=sum(1 for lab in labels if lab.get("source") == "person"),
-        groups=full[f"{column}_group"].value_counts(dropna=False).rename_axis("name").reset_index(name="rows")
+        groups=full[model.output_columns[0]].value_counts(dropna=False).rename_axis("name").reset_index(name="rows")
         .assign(name=lambda d: d["name"].fillna("(empty)")).to_dict("records"),
         output_columns=model.output_columns)
-    review = [dict(text=t[:MAX_TEXT_CHARS], label=yy, predicted=p, confidence=float(c))
+    review = [dict(text=t, label=yy, predicted=p, confidence=float(c))
               for t, yy, p, c in zip(texts, y, pred, conf)]
     storage.write_json(folder / "meta.json", summary)
     storage.write_json(folder / "labels.json", dict(labels=labels))

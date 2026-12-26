@@ -47,8 +47,8 @@ from .budget import (BESIDE_SLOWDOWN, END_GAME_MARGIN, ENSEMBLE_MEMBERS, FLOOR, 
                      ORDER_SHARE, STACK_SHARE, STEER_AFTER, Pace, TrialGuard, TrialTooSlow, cheapest_first,
                      floor_share, prior_seconds)
 from .ensemble import caruana_selection
-from .preprocessing import (high_cardinality_columns, make_preprocessor, make_sampler, native_categorical_mask,
-                            split_columns)
+from .preprocessing import (category_labels, high_cardinality_columns, make_preprocessor, make_sampler,
+                            native_categorical_mask, plain_numbers, split_columns, without_infinite)
 from .spaces import Context, default_registry
 
 AUTO_PORTFOLIO_SECONDS = 900  # portfolio="auto": learned portfolio from this budget up
@@ -97,6 +97,8 @@ def regression_folds(X, y: np.ndarray, k: int, random_state: int) -> list:
 
 def score_proba(metric: str, y: np.ndarray, proba: np.ndarray, threshold: float | None = None) -> float:
     """Greater-is-better score from a probability matrix."""
+    if not np.isfinite(proba).all():  # argmax and >= would read NaN as a decision and give it a normal score
+        raise ValueError("predicted probabilities contain NaN or infinite values")
     if metric == "roc_auc":
         return roc_auc_score(y, proba[:, 1]) if proba.shape[1] == 2 else \
             roc_auc_score(y, proba, multi_class="ovr", labels=np.arange(proba.shape[1]))
@@ -218,6 +220,22 @@ def _internal_names(n: int) -> list[str]:
     return [f"f{i}" for i in range(n)]
 
 
+def threshold_candidates(y: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """The decision thresholds worth trying for the probabilities ``p`` of class 1.
+
+    Quantiles of all rows alone stop at the most confident 1%: with fewer positive rows than that, even a perfect
+    ranking got a threshold that called most of its positives wrong. So also quantiles of the positive rows, and 0.5."""
+    grids = [np.quantile(p, np.linspace(0.01, 0.99, 99)), [0.5]]
+    if (y == 1).any():
+        grids.append(np.quantile(p[y == 1], np.linspace(0, 1, 101)))
+    return np.unique(np.concatenate(grids))
+
+
+def best_threshold(y: np.ndarray, p: np.ndarray, score) -> float:
+    """The candidate with the best ``score(threshold)``; of equally good ones the one nearest to 0.5."""
+    return float(max(threshold_candidates(y, p), key=lambda t: (score(t), -abs(t - 0.5))))
+
+
 class FittedPredictor:
     """Everything prediction needs and nothing else: this is the object ``save()`` writes.
 
@@ -235,6 +253,7 @@ class FittedPredictor:
         self.members = members                           # [(weight, BaggedModel)]
         self.label_encoder_ = label_encoder
         self.threshold_ = threshold
+        self.plain_inputs = True                         # trained on plain_numbers / category_labels, see _align
 
     @property
     def classes_(self):
@@ -251,6 +270,9 @@ class FittedPredictor:
             if missing:
                 raise ValueError(f"X is missing columns the model was trained on: {missing}")
             X = X.loc[:, self.feature_names_in_]         # by label, so column order does not matter
+        plain = getattr(self, "plain_inputs", False)     # models saved by 2.8.0 and earlier have no such mark
+        if plain and isinstance(X, pd.DataFrame):
+            X = plain_numbers(X)
         values = X.to_numpy(dtype=object) if isinstance(X, pd.DataFrame) else np.asarray(X, dtype=object)
         if values.ndim != 2 or values.shape[1] != self.n_features_in_:
             raise ValueError(f"X has {values.shape[-1]} columns, the model expects {self.n_features_in_}")
@@ -258,8 +280,8 @@ class FittedPredictor:
         for c in self.num_:
             X[c] = pd.to_numeric(X[c], errors="coerce")
         for c in self.cat_:
-            X[c] = X[c].astype("object").where(X[c].notna(), None)
-        return X
+            X[c] = category_labels(X[c]) if plain else X[c].astype("object").where(X[c].notna(), None)
+        return without_infinite(X, self.num_) if plain else X
 
     def _raw(self, X) -> np.ndarray:
         """The ensemble's prediction matrix (probabilities, or one column of numbers for regression)."""
@@ -316,9 +338,9 @@ def available_memory_bytes() -> int:
                 return int(v)
         except OSError:
             pass
-    if os.environ.get("SLURM_MEM_PER_NODE"):
+    if int(os.environ.get("SLURM_MEM_PER_NODE") or 0) > 0:  # 0 is Slurm's "all the memory of the node"
         return int(os.environ["SLURM_MEM_PER_NODE"]) * 1024 ** 2
-    if os.environ.get("SLURM_MEM_PER_CPU"):
+    if int(os.environ.get("SLURM_MEM_PER_CPU") or 0) > 0:
         cpus = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.environ.get("SLURM_CPUS_ON_NODE") or 1)
         return int(os.environ["SLURM_MEM_PER_CPU"]) * cpus * 1024 ** 2
     try:
@@ -419,7 +441,7 @@ class AutoMLClassifier:
             if X.columns.duplicated().any():
                 raise ValueError(f"duplicate columns in X: {X.columns[X.columns.duplicated()].unique().tolist()}")
             feature_names = list(X.columns)
-            X = X.copy()
+            X = plain_numbers(X).copy()
         else:
             X = pd.DataFrame(np.asarray(X))
         cat_pos = sorted({int(c) if isinstance(c, (int, np.integer)) else feature_names.index(c)
@@ -530,6 +552,10 @@ class AutoMLClassifier:
     def _prepare(self, X, y, cat_features):
         """Shared by fit() and evaluate_config(): frame, labels, column types, context, registry and folds."""
         self.memory_budget_ = self.memory_limit_bytes or available_memory_bytes() // 4
+        for name in ("max_model_bytes", "max_predict_ms"):
+            limit = getattr(self, name)
+            if limit is not None and not limit > 0:
+                raise ValueError(f"{name} must be greater than 0 (None: no limit)")
         self.raw_row_ = X.iloc[:1] if isinstance(X, pd.DataFrame) else np.asarray(X)[:1]
         if self.feature_steps:
             if not isinstance(X, pd.DataFrame):
@@ -550,15 +576,25 @@ class AutoMLClassifier:
             if self.imbalance is not None:
                 raise ValueError("imbalance strategies are for classification")
         else:
+            if pd.isna(np.asarray(y, dtype=object)).any():
+                raise ValueError("y has missing values; leave those rows out")  # LabelEncoder makes NaN a class
             self.label_encoder_ = LabelEncoder().fit(y)
             y = self.label_encoder_.transform(y)
             self.classes_ = self.label_encoder_.classes_
             self.n_classes_ = self.n_out_ = len(self.classes_)
             if self.metric not in LABEL_METRICS | PROBA_METRICS:
                 raise ValueError(f"metric must be one of {sorted(LABEL_METRICS | PROBA_METRICS)}")
+            # Every trial would fail on these: say so now, not after the whole time budget.
+            if self.n_classes_ < 2:
+                raise ValueError("y needs at least two different classes")
+            if self.metric == "f1" and self.n_classes_ > 2:
+                raise ValueError("metric 'f1' is for two classes; use 'f1_macro'")
         self.num_, self.cat_ = split_columns(X, cat_features)
         self.text_ = self._text_columns(X)
+        X = without_infinite(X, self.num_)
         self.cat_ = [c for c in self.cat_ if c not in self.text_]
+        for c in self.cat_:
+            X[c] = category_labels(X[c])
         self.high_ = [] if self.high_cardinality == "ordinal" else high_cardinality_columns(X, self.cat_)
         if self.high_cardinality not in ("target", "ordinal"):
             raise ValueError("high_cardinality must be 'target' or 'ordinal'")
@@ -615,6 +651,7 @@ class AutoMLClassifier:
             if pos is None:
                 raise ValueError(f"text_features: no column {c!r}")
             out.append(X.columns[pos])
+        out = list(dict.fromkeys(out))  # a column named twice (or by label and position) is one column
         self.num_ = [c for c in self.num_ if c not in out]
         return out
 
@@ -1122,8 +1159,7 @@ class AutoMLClassifier:
         if tune == "auto":
             tune = self.metric in LABEL_METRICS - {"accuracy"} or self.imbalance == "threshold"
         if tune and not self.regression_ and self.n_classes_ == 2 and self.metric in LABEL_METRICS:
-            grid = np.unique(np.quantile(ens_oof[:, 1], np.linspace(0.01, 0.99, 99)))
-            self.threshold_ = float(max(grid, key=lambda t: score_proba(self.metric, y, ens_oof, t)))
+            self.threshold_ = best_threshold(y, ens_oof[:, 1], lambda t: score_proba(self.metric, y, ens_oof, t))
         self.ensemble_oof_score_ = self._score(y, ens_oof, self.threshold_)
         self.predictor_ = FittedPredictor(self.feature_names_in_, self.num_, self.object_columns_,
                                           [(w, r.bagged) for w, r in self.ensemble_], self.label_encoder_,

@@ -31,7 +31,8 @@ def openalex(query: str, limit: int = 12, since: int = 2015) -> list[dict]:
         out.append(dict(id="oa:" + w["id"].rsplit("/", 1)[-1], title=w.get("title") or "", year=w.get("publication_year"),
                         citations=w.get("cited_by_count", 0), venue=src,
                         url=w.get("doi") or w["id"], abstract=_abstract(w.get("abstract_inverted_index"))[:1500],
-                        authors=[a["author"]["display_name"] for a in (w.get("authorships") or [])[:4]]))
+                        authors=[name for a in (w.get("authorships") or [])[:4]
+                                 if (name := (a.get("author") or {}).get("display_name"))]))
     return out
 
 
@@ -45,7 +46,7 @@ def arxiv(query: str, limit: int = 8) -> list[dict]:
     for e in ET.fromstring(r.text).findall("a:entry", ns):
         url = e.findtext("a:id", default="", namespaces=ns)
         out.append(dict(id="arxiv:" + url.rsplit("/", 1)[-1], title=" ".join(e.findtext("a:title", "", ns).split()),
-                        year=int(e.findtext("a:published", "0000", ns)[:4]), citations=None, venue="arXiv", url=url,
+                        year=int(y) if (y := e.findtext("a:published", "", ns)[:4]).isdigit() else None, citations=None, venue="arXiv", url=url,
                         abstract=" ".join(e.findtext("a:summary", "", ns).split())[:1500],
                         authors=[a.findtext("a:name", "", ns) for a in e.findall("a:author", ns)[:4]]))
     return out
@@ -57,7 +58,8 @@ def search(query: str, limit: int = 15) -> tuple[list[dict], list[str]]:
     for name, fn in (("OpenAlex", openalex), ("arXiv", arxiv)):
         try:
             papers += fn(query)
-        except (httpx.HTTPError, ET.ParseError) as e:
+        # an answer in an unexpected form fails that source, not the whole search
+        except (httpx.HTTPError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError) as e:
             failed.append(f"{name}: {type(e).__name__}")
     seen, unique = set(), []
     for p in papers:

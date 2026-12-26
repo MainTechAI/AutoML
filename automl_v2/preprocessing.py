@@ -109,6 +109,81 @@ class FillEmptyColumns(BaseEstimator, TransformerMixin):
                           [f"x{j}" for j in range(self.n_features_in_)], dtype=object)
 
 
+def plain_numbers(X: pd.DataFrame) -> pd.DataFrame:
+    """``X`` with dates and durations (nanoseconds, for dates since 1970) and pandas' nullable numbers as ordinary
+    numbers, NaN where missing.
+
+    Training and prediction both use this. Left as they are, dates fail every model that also gets a number, and
+    nullable numbers fail on their own missing value."""
+    odd = [c for c, t in X.dtypes.items() if getattr(t, "kind", "O") in "mM"
+           or (getattr(t, "kind", "O") in "iuf" and pd.api.types.is_extension_array_dtype(t))]
+    if not odd:
+        return X
+    X = X.copy()  # not DataFrame.assign: column labels need not be text
+    for c in odd:
+        s = X[c]
+        if s.dtype.kind in "mM":
+            if s.dtype.kind == "M":
+                s = s - pd.Timestamp(0, tz=getattr(s.dtype, "tz", None))
+            X[c] = s.dt.total_seconds() * 1e9
+        else:
+            X[c] = s.to_numpy(dtype=float, na_value=np.nan)
+    return X
+
+
+def without_infinite(X: pd.DataFrame, columns: list) -> pd.DataFrame:
+    """``X`` with infinite values of its numeric ``columns`` as missing: most models refuse them, so one in the new
+    rows failed the whole prediction. Changes ``X`` in place."""
+    if columns and np.isinf(X[columns].to_numpy(dtype=float, na_value=np.nan)).any():
+        X[columns] = X[columns].replace([np.inf, -np.inf], np.nan)
+    return X
+
+
+def _label(v) -> str:
+    return str(int(v)) if isinstance(v, (float, np.floating)) and float(v).is_integer() else str(v)
+
+
+def category_labels(s: pd.Series) -> pd.Series:
+    """A categorical column as text labels, with NaN for missing values.
+
+    Training and prediction both use this, so a code is the same category whether a table holds it as the text "1",
+    as 1 or as 1.0 (whole numbers turn into the last as soon as one value is missing), and a missing value is the same
+    missing value: the encoders tell None from NaN."""
+    a = s.to_numpy(dtype=object)
+    missing = pd.isna(a)
+    if pd.api.types.infer_dtype(a, skipna=True) != "string":
+        a = np.array([None if m else _label(v) for v, m in zip(a, missing)], dtype=object)
+    out = np.where(missing, np.nan, a) if missing.any() else a
+    return pd.Series(out, index=s.index, dtype=object)
+
+
+class MissingSafeSMOTE(BaseEstimator):
+    """SMOTE for data that may hold missing values and rare classes, which imblearn's SMOTE refuses.
+
+    The "native" preprocessor leaves missing values to the models, so every such trial failed. Neighbours are found,
+    and synthetic rows made, on median-filled values; the real rows keep their missing values. A class with too few
+    rows for five neighbours uses as many as it has; with a class of one row, rows are repeated instead.
+    """
+
+    def __init__(self, random_state: int = 0):
+        self.random_state = random_state
+
+    def fit_resample(self, X, y):
+        from imblearn.over_sampling import SMOTE, RandomOverSampler
+        X = np.asarray(X, dtype=np.float64)
+        neighbours = min(5, int(np.unique(y, return_counts=True)[1].min()) - 1)
+        if neighbours < 1:
+            return RandomOverSampler(random_state=self.random_state).fit_resample(X, y)
+        missing = np.isnan(X)
+        filled = X
+        if missing.any():
+            medians = np.array([np.median(c[~m]) if not m.all() else 0.0 for c, m in zip(X.T, missing.T)])
+            filled = np.where(missing, medians, X)
+        out, y_out = SMOTE(random_state=self.random_state, k_neighbors=neighbours).fit_resample(filled, y)
+        out[:len(X)] = X  # SMOTE puts the real rows first, the synthetic ones after them
+        return out, y_out
+
+
 def high_cardinality_columns(X: pd.DataFrame, cat: list[str], threshold: int = HIGH_CARDINALITY) -> list[str]:
     return [c for c in cat if X[c].nunique(dropna=True) > threshold]
 
@@ -202,6 +277,5 @@ def make_sampler(strategy: str | None, random_state: int):
         from imblearn.under_sampling import RandomUnderSampler
         return RandomUnderSampler(random_state=random_state)
     if strategy == "smote":
-        from imblearn.over_sampling import SMOTE
-        return SMOTE(random_state=random_state)
+        return MissingSafeSMOTE(random_state=random_state)
     raise ValueError(f"unknown imbalance strategy {strategy!r}")

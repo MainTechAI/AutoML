@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from automl_v2.search import LABEL_METRICS, PROBA_METRICS, REGRESSION_METRICS
 from automl_v2.spaces import Context, default_registry
@@ -149,6 +150,8 @@ def validate_plan(plan: dict, n_classes: int = 2, task: str = "classification") 
             out[key] = None
             continue
         try:
+            if not math.isfinite(float(v)):
+                raise ValueError(v)
             out[key] = max(float(v), lo) if key == "max_predict_ms" else int(max(float(v), lo))
         except (TypeError, ValueError):
             out[key] = None
@@ -157,6 +160,9 @@ def validate_plan(plan: dict, n_classes: int = 2, task: str = "classification") 
                   cat_mask=[False] * 10, task=task)
     warm = []
     for cfg in plan.get("warm_start") or []:
+        if not isinstance(cfg, dict):
+            notes.append("a warm-start config that is not an object was dropped")
+            continue
         name = cfg.get("model")
         params = cfg.get("params")
         if params is None and isinstance(cfg.get("params_json"), str):
@@ -182,6 +188,14 @@ def validate_plan(plan: dict, n_classes: int = 2, task: str = "classification") 
     return out, notes
 
 
+def sends_texts_away(embedder) -> bool:
+    """Would this embedding model send the texts to another computer? Only ``openai-compatible:<url>|<model>`` can
+    name one. The app does not offer it, and nobody was asked whether the texts may leave."""
+    from .llm import is_this_computer
+    kind, _, rest = str(embedder or "").partition(":")
+    return kind == "openai-compatible" and not is_this_computer(rest.split("|", 1)[0])
+
+
 def validate_text(text, notes: list[str]) -> dict:
     """How free-text columns are used: method (tfidf, embedding, none), embedding model, and whether AI
     categories (if any were trained for this run) are added."""
@@ -195,6 +209,9 @@ def validate_text(text, notes: list[str]) -> dict:
         from automl_v2.text import embedder_available
         if not isinstance(t["embedder"], str) or not (t["embedder"] in EMBEDDERS or ":" in t["embedder"]):
             notes.append(f"embedding model {t['embedder']!r} is not known; using balanced")
+            t["embedder"] = "balanced"
+        if sends_texts_away(t["embedder"]):
+            notes.append("an embedding server must be on this computer; using balanced")
             t["embedder"] = "balanced"
         try:
             ok, hint = embedder_available(t["embedder"])

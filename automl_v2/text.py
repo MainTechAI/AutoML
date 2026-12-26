@@ -108,12 +108,13 @@ def clear_caches():
     _FITTED.clear()
     _OUTPUT.clear()
     for e in list(_EMBEDDERS.values()):
-        e.cache.clear()
+        with e._lock:  # another search in this process may be reading what it has just stored
+            e.cache.clear()
 
 
 # ----------------------------------------------------------------------------- embedders
 _EMBEDDERS: dict = {}           # one shared embedder per spec in a process
-_EMBEDDERS_LOCK = threading.Lock()
+_EMBEDDERS_LOCK = threading.RLock()  # re-entrant: make_embedder holds it while Embedder.__init__ registers
 
 
 class Embedder:
@@ -217,16 +218,20 @@ def make_embedder(spec=None) -> Embedder:
     if spec is not None and not isinstance(spec, str):
         return spec
     spec = EMBEDDING_PRESETS.get(spec or DEFAULT_EMBEDDER, spec or EMBEDDING_PRESETS[DEFAULT_EMBEDDER])
-    with _EMBEDDERS_LOCK:
-        if spec in _EMBEDDERS:
-            return _EMBEDDERS[spec]
     kind = spec.split(":", 1)[0]
     cls = {"fastembed": FastEmbedEmbedder, "sentence-transformers": SentenceTransformersEmbedder,
            "ollama": OpenAICompatibleEmbedder, "lmstudio": OpenAICompatibleEmbedder,
            "openai-compatible": OpenAICompatibleEmbedder}.get(kind)
-    if cls is None:
-        raise ValueError(f"unknown embedder {spec!r}")
-    return cls(spec) if spec not in _EMBEDDERS else _EMBEDDERS[spec]
+    with _EMBEDDERS_LOCK:  # held while it is made: parallel trials get one instance, and never a half-made one
+        if spec in _EMBEDDERS:
+            return _EMBEDDERS[spec]
+        if cls is None:
+            raise ValueError(f"unknown embedder {spec!r}")
+        try:
+            return cls(spec)
+        except Exception:
+            _EMBEDDERS.pop(spec, None)  # __init__ registers first: a spec it refuses must not stay registered
+            raise
 
 
 def embedder_available(spec=None) -> tuple[bool, str]:

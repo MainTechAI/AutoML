@@ -273,7 +273,7 @@ export interface Baseline {
 export interface Comparison {
   arm: number;
   versus: number;
-  difference: number;
+  difference: number | null;
   ci: [number, number] | null;
   p_value: number;
   p_holm: number;
@@ -284,6 +284,8 @@ export interface Comparison {
 export interface RunResult {
   task?: Task;
   arms: ArmResult[];
+  /** Plans that produced no model; they are not in ``arms``. */
+  failed?: { title: string; error: string }[];
   comparisons: Comparison[];
   prep_log: string[];
   n_train: number;
