@@ -25,6 +25,7 @@ import math
 import os
 from urllib.parse import urlencode, urlparse
 import secrets
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -162,6 +163,11 @@ async def invalid_id(request: Request, exc: storage.InvalidId):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
+@app.exception_handler(storage.UnknownDataset)
+async def unknown_dataset(request: Request, exc: storage.UnknownDataset):
+    return JSONResponse({"detail": str(exc)}, status_code=404)
+
+
 def _err(e: Exception, status: int = 400):
     raise HTTPException(status, str(e))
 
@@ -245,7 +251,8 @@ async def upload(file: UploadFile = File(...), sheet: str | None = Form(None)):
                     info = await asyncio.to_thread(storage.excel_sheets, path)
                     if len(info["sheets"]) > 1:
                         upload_id = storage.new_id("upload")
-                        os.replace(path, _uploads() / f"{upload_id}{suffix}")
+                        # not os.replace: the temporary folder and the studio's may be on different disks
+                        await asyncio.to_thread(shutil.move, str(path), str(_uploads() / f"{upload_id}{suffix}"))
                         storage.write_json(_uploads() / f"{upload_id}.json", dict(filename=filename))
                         keep = True
                         return dict(needs_sheet=True, upload_id=upload_id, filename=filename, **info)
@@ -658,7 +665,7 @@ def _share():
 
 @app.post("/api/assistant/review")
 async def ai_review(body: AskIn):
-    df = storage.load_dataset(body.dataset_id)
+    df = _table_with(body.dataset_id, body.target, body.task)
     try:
         return await asyncio.to_thread(assistant.review, _provider(), df, body.target, body.goal, _share(), body.task)
     except LLMError as e:
@@ -667,7 +674,7 @@ async def ai_review(body: AskIn):
 
 @app.post("/api/assistant/plan")
 async def ai_plan(body: AskIn):
-    df = storage.load_dataset(body.dataset_id)
+    df = _table_with(body.dataset_id, body.target, body.task)
     try:
         return await asyncio.to_thread(assistant.propose_plan, _provider(), df, body.target, body.goal, _share(),
                                        body.constraints, body.task)
@@ -708,7 +715,9 @@ class TrainCategoriesIn(BaseModel):
     embedder: str | None = None
 
 
-def _text_df(ds_id: str, column: str):
+def _table_with(ds_id: str, column: str, task: str | None = None):
+    if task not in (None, *profiling.TASKS):
+        raise HTTPException(400, f"task must be one of {profiling.TASKS}")
     df = storage.load_dataset(ds_id)
     if column not in df.columns:
         raise HTTPException(404, f"no column named {column!r}")
@@ -717,13 +726,13 @@ def _text_df(ds_id: str, column: str):
 
 @app.post("/api/text-categories/sample")
 def text_sample(body: TextSampleIn):
-    df = _text_df(body.dataset_id, body.column)
+    df = _table_with(body.dataset_id, body.column)
     return dict(texts=text_categories.sample_texts(df, body.column, max(1, min(body.n, 5000)), body.seed))
 
 
 @app.post("/api/text-categories/propose")
 async def text_propose(body: TaxonomyIn):
-    df = _text_df(body.dataset_id, body.column)
+    df = _table_with(body.dataset_id, body.column)
     provider = _provider()
     try:
         text_categories.check_privacy(provider, body.allow_remote, _share())
@@ -741,7 +750,7 @@ async def text_label(body: LabelIn):
     provider = _provider()
     try:
         text_categories.check_privacy(provider, body.allow_remote, _share())
-        texts = [str(t)[:2000] for t in body.texts[:200]]
+        texts = [str(t) for t in body.texts[:200]]  # whole: the page matches labels to its texts by them
         ids = await asyncio.to_thread(text_categories.label, provider, body.taxonomy, texts)
     except LLMError as e:
         _err(e, 502)
@@ -752,8 +761,10 @@ async def text_label(body: LabelIn):
 
 @app.post("/api/text-categories/train")
 async def text_train(body: TrainCategoriesIn):
-    df = _text_df(body.dataset_id, body.column)
+    df = _table_with(body.dataset_id, body.column)
     method = "embedding" if body.method == "embedding" else "tfidf"
+    if method == "embedding" and presets.sends_texts_away(body.embedder):
+        raise HTTPException(400, "An embedding server must be on this computer.")
     try:
         out = await asyncio.to_thread(text_categories.train, df, body.column, body.taxonomy, body.labels, method,
                                       body.embedder if method == "embedding" else None)
@@ -916,6 +927,8 @@ async def run_events(run_id: str, request: Request, offset: int = 0):
 
 @app.post("/api/runs/{run_id}/cancel")
 def cancel_run(run_id: str):
+    if storage.read_json(runner.run_dir(run_id) / "spec.json") is None:
+        raise HTTPException(404, "run not found")
     runner.cancel(run_id)
     return runner.status(run_id)
 
@@ -1061,7 +1074,11 @@ async def feedback_admin_list(request: Request):
 
 @app.post("/api/feedback/admin")
 async def feedback_admin_set(request: Request):
-    return await _feedback_service("POST", "-admin", await request.json(), token=request.headers.get("x-admin-token"))
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Send JSON.") from None
+    return await _feedback_service("POST", "-admin", body, token=request.headers.get("x-admin-token"))
 
 
 _NOT_ADMITTED_HTML = """<!doctype html>

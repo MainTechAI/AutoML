@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Settings, Taxonomy, TextLabel, TrainedCategories } from "../types";
 import { BarList } from "./charts";
@@ -28,6 +28,7 @@ export default function TextCategories({ datasetId, column, settings, onUse, onC
   const [filter, setFilter] = useState<"all" | "disagree" | "person">("all");
   const [error, setError] = useState<string | null>(null);
   const cancel = useRef(false);
+  useEffect(() => () => { cancel.current = true; }, []);  // leaving stops the labelling: no more texts are sent
 
   const provider = settings?.provider ?? "";
   const providerTitle = settings?.providers.find((p) => p.name === provider)?.title ?? provider;

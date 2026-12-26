@@ -42,7 +42,7 @@ import numpy as np
 import pandas as pd
 
 from . import storage
-from .profiling import apply_fixes, confirmed_fixes, marked_fixes, owned_columns
+from .profiling import apply_fixes, confirmed_fixes, date_part_names, marked_fixes, owned_columns
 
 N_BOOT = 1000
 _PROCS: dict[str, mp.Process] = {}
@@ -178,7 +178,8 @@ def pause(run_id: str) -> dict:
     storage.write_json(folder / "pause.json", dict(paused_total=float(info.get("paused_total") or 0.0),
                                                    paused_since=time.time()))
     tree[0].suspend()  # the run process first, so it cannot start new workers meanwhile
-    for p in tree[1:] + _tree(run_id)[1:]:
+    # each process once: Windows counts suspensions, so one suspended twice would sleep on after one resume
+    for p in dict.fromkeys(tree[1:] + _tree(run_id)[1:]):
         try:
             p.suspend()
         except psutil.Error:
@@ -228,6 +229,8 @@ def cancel(run_id: str) -> None:
     run that waits only takes it off the list, and the process (frozen or not) goes on with the others."""
     folder = run_dir(run_id)
     status = storage.read_json(folder / "status.json", {}) or {}
+    if status.get("state") not in ("queued", "running"):
+        return  # it ended before the click arrived: its results stay
     group = (storage.read_json(folder / "spec.json", {}) or {}).get("group", [run_id])
     others = [r for r in group if r != run_id
               and (storage.read_json(run_dir(r) / "status.json", {}) or {}).get("state") in ("queued", "running")]
@@ -238,6 +241,7 @@ def cancel(run_id: str) -> None:
     for r in group:
         if _pause_info(run_dir(r)).get("paused_since"):
             resume(r)  # a frozen process does not act on SIGTERM until it runs again
+    workers = _tree(run_id)[1:]  # they do not end with the run process
     proc = _PROCS.get(run_id)
     if proc is not None and proc.is_alive():
         proc.terminate()
@@ -246,8 +250,14 @@ def cancel(run_id: str) -> None:
             os.kill(int(status["pid"]), signal.SIGTERM)
         except OSError:
             pass
-    storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
-    _emit(folder, "cancelled")
+    for w in workers:
+        try:
+            w.kill()
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    if (storage.read_json(folder / "status.json", {}) or {}).get("state") != "done":  # finished meanwhile
+        storage.write_json(folder / "status.json", dict(status, state="cancelled", finished=time.time()))
+        _emit(folder, "cancelled")
     for other in others:  # the rest of the group ran in the same process
         f = run_dir(other)
         st = storage.read_json(f / "status.json", {}) or {}
@@ -376,7 +386,8 @@ def read_events(run_id: str, offset: int = 0) -> tuple[list[dict], int]:
 
 def _emit(folder: Path, kind: str, **data) -> None:
     with open(folder / "events.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(dict(type=kind, t=time.time(), **data), default=str) + "\n")
+        line = json.loads(json.dumps(dict(type=kind, t=time.time(), **data), default=str))
+        f.write(json.dumps(storage._finite(line)) + "\n")  # the browser's JSON.parse refuses NaN
 
 
 # ----------------------------------------------------------------------------- scoring helpers
@@ -406,9 +417,11 @@ def _boot_ci(fn, n: int, rng) -> tuple[float | None, float | None]:
     for _ in range(N_BOOT):
         idx = rng.integers(0, n, n)
         try:
-            vals.append(fn(idx))
+            v = fn(idx)
         except ValueError:  # a resample without every class
             continue
+        if np.isfinite(v):  # ROC AUC of a resample with one class is NaN, not an error
+            vals.append(v)
     if len(vals) < N_BOOT // 2:  # too few rows of some class for an interval
         return None, None
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
@@ -419,7 +432,7 @@ def _choose_threshold(clf, ytr) -> str | None:
     mean never predicting the rare outcome. Like H2O, pick the threshold that maximises F1 on the search's
     out-of-fold predictions (never the test rows); it is saved with the model and used by predict()."""
     from sklearn.metrics import f1_score
-    from automl_v2.search import PROBA_METRICS
+    from automl_v2.search import PROBA_METRICS, best_threshold
     # Label metrics (accuracy, F1, ...) are the user's choice of trade-off: the search already tunes the
     # threshold for those that need it, and accuracy is maximised at 0.5. Only probability metrics get one here.
     if clf.metric not in PROBA_METRICS:
@@ -430,8 +443,7 @@ def _choose_threshold(clf, ytr) -> str | None:
         return None
     oof = sum(w * r.oof for w, r in clf.ensemble_)[:, 1]
     y = clf.label_encoder_.transform(ytr)
-    grid = np.unique(np.quantile(oof, np.linspace(0.02, 0.98, 97)))
-    t = float(max(grid, key=lambda g: f1_score(y, (oof >= g).astype(int), zero_division=0)))
+    t = best_threshold(y, oof, lambda g: f1_score(y, (oof >= g).astype(int), zero_division=0))
     clf.threshold_ = clf.predictor_.threshold_ = t
     from automl_v2.search import serialized_bytes
     size = serialized_bytes(clf.predictor_)  # the saved file now carries the threshold: a few bytes more
@@ -521,8 +533,9 @@ def _aligned(matrix, own, classes, thr, metric):
     return out, None
 
 
-def _evaluate(clf, Xte, yte_enc, metric, rng, classes=None):
-    """``classes``: the run's class list, which ``yte_enc`` indexes (default: the model's own). Returns the model's
+def _evaluate(clf, Xte, yte_enc, metric, rng, classes=None, also=()):
+    """``classes``: the run's class list, which ``yte_enc`` indexes (default: the model's own). ``also``: more metrics
+    to report, such as the one the run ranks its plans by. Returns the model's
     own probability matrix; score it through ``_aligned``."""
     from sklearn.metrics import confusion_matrix
     from automl_v2.search import score_proba
@@ -532,10 +545,11 @@ def _evaluate(clf, Xte, yte_enc, metric, rng, classes=None):
     n_classes = proba.shape[1] if own is None else len(classes)
     names = ["accuracy", "balanced_accuracy", "roc_auc", "log_loss", "f1_macro"] + (["f1", "mcc"] if n_classes == 2 else [])
     metrics = {}
-    for m in dict.fromkeys([metric] + names):
+    for m in dict.fromkeys([metric, *also] + names):
         try:
             p, t = _aligned(proba, own, classes, thr if m not in ("roc_auc", "log_loss") else None, m)
-            metrics[m] = _display(m, score_proba(m, yte_enc, p, t))
+            v = _display(m, score_proba(m, yte_enc, p, t))
+            metrics[m] = v if np.isfinite(v) else None
         except ValueError:
             metrics[m] = None
     p, t = _aligned(proba, own, classes, thr, metric)
@@ -588,14 +602,18 @@ def _compare(arms_out, yte_enc, metric, rng):
         for _ in range(N_BOOT):
             idx = rng.integers(0, n, n)
             try:
-                diffs.append(_display(metric, score_proba(metric, yte_enc[idx], arm["_proba"][idx], arm["_thr"]))
-                             - _display(metric, score_proba(metric, yte_enc[idx], base["_proba"][idx], base["_thr"])))
+                d = (_display(metric, score_proba(metric, yte_enc[idx], arm["_proba"][idx], arm["_thr"]))
+                     - _display(metric, score_proba(metric, yte_enc[idx], base["_proba"][idx], base["_thr"])))
             except ValueError:
                 continue
+            if np.isfinite(d):  # an undefined score is no difference: NaN counted as "never 0" gave p = 0
+                diffs.append(d)
         diffs = np.asarray(diffs)
-        p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if len(diffs) else 1.0
-        rows.append(dict(arm=k, versus=0, difference=float(arm["metrics"][metric] - base["metrics"][metric]),
-                         ci=[float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))] if len(diffs) else None,
+        tested = len(diffs) >= N_BOOT // 2  # as in _boot_ci: with fewer there is nothing to conclude from
+        p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if tested else 1.0
+        a, b = arm["metrics"].get(metric), base["metrics"].get(metric)
+        rows.append(dict(arm=k, versus=0, difference=None if a is None or b is None else float(a - b),
+                         ci=[float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))] if tested else None,
                          p_value=p))
     order = sorted(range(len(rows)), key=lambda i: rows[i]["p_value"])  # Holm step-down
     running = 0.0
@@ -604,7 +622,7 @@ def _compare(arms_out, yte_enc, metric, rng):
         rows[i]["p_holm"] = running
     better_is_higher = _higher_is_better(metric)
     for r in rows:
-        r["significant"] = bool(r["p_holm"] < 0.05)
+        r["significant"] = bool(r["difference"] is not None and r["p_holm"] < 0.05)
         r["better"] = (r["difference"] > 0) == better_is_higher if r["significant"] else None
     return rows
 
@@ -648,6 +666,8 @@ def summarise_experiment(plans, scores, prior, metric, n_train, n_test):
         v = np.asarray([x for x in scores[a_i] if x is not None], dtype=float)
         if len(v):
             mean, _, ci = corrected_ttest(v, n_train, n_test)  # interval of the mean score itself
+            if len(v) < 2:  # one score says nothing about how much scores vary
+                ci = (None, None)
         else:
             mean, ci = None, (None, None)
         filled = [x if x is not None else p for x, p in zip(scores[a_i], prior)]
@@ -736,6 +756,14 @@ def _split_columns(raw, spec: dict, fixes: list[dict], X, splits) -> tuple[list[
     return columns, log
 
 
+def _defined(score: float) -> float:
+    """``score``, or an error when it is NaN (ROC AUC of test rows that hold one class): one NaN among the splits
+    would make every mean, interval and comparison NaN."""
+    if not np.isfinite(score):
+        raise ValueError("the metric is undefined on this split's test rows (do they hold every class?)")
+    return score
+
+
 def _experiment(folder: Path, spec: dict, raw, fixes: list[dict], X, y, log, seed: int, n_jobs: int, st: dict) -> None:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.preprocessing import LabelEncoder
@@ -769,7 +797,7 @@ def _experiment(folder: Path, spec: dict, raw, fixes: list[dict], X, y, log, see
         base = np.full((len(te), 1), yy[tr].mean()) if regression else \
             np.tile(np.bincount(yy[tr], minlength=len(enc.classes_)) / len(tr), (len(te), 1))
         try:
-            prior.append(_display(metric, score_matrix(metric, yy[te], base, None)))
+            prior.append(_defined(_display(metric, score_matrix(metric, yy[te], base, None))))
         except ValueError:
             prior.append(None)
         for a_i, plan in enumerate(spec["arms"]):
@@ -788,8 +816,8 @@ def _experiment(folder: Path, spec: dict, raw, fixes: list[dict], X, y, log, see
                 _searched(folder, clf, clock() - t0, arm=a_i, split=s_i)
                 thr = clf.threshold_ if metric not in ("roc_auc", "log_loss") else None
                 # a class with fewer rows than folds is missing from some training parts: align by class label
-                value = _display(metric, score_matrix(metric, yy[te], *_aligned(
-                    clf.predict_matrix(Xte), _model_classes(clf, classes), classes, thr, metric)))
+                value = _defined(_display(metric, score_matrix(metric, yy[te], *_aligned(
+                    clf.predict_matrix(Xte), _model_classes(clf, classes), classes, thr, metric))))
             except Exception as e:  # noqa: BLE001 - a plan failing on one split is a result, not a crash
                 scores[a_i].append(None)
                 _emit(folder, "arm_failed", arm=a_i, split=s_i, error=f"{type(e).__name__}: {e}"[:300])
@@ -877,8 +905,8 @@ def execute(folder: str, home: str) -> None:
                                              task, classes, seed)
         except Exception:  # noqa: BLE001 - results without baselines are still results
             baselines = []
-        rank_metric = spec["arms"][0]["metric"]
-        arms_out = []
+        plan_metrics = [plan["metric"] for plan in spec["arms"]]
+        arms_out, failed = [], []
         for i, plan in enumerate(spec["arms"]):
             _emit(folder, "arm_start", arm=i, title=plan.get("title"), time_budget=plan["time_budget"])
             t0 = clock()
@@ -887,47 +915,59 @@ def execute(folder: str, home: str) -> None:
                 _emit(folder, "trial", arm=i, number=rec.number, model=rec.model, score=_display(plan["metric"], rec.score),
                       fit_seconds=round(rec.fit_seconds, 3), feasible=bool(rec.feasible), source=rec.source,
                       elapsed=round(clock() - t0, 2))
-            clf = _model(task, plan, n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
-                         **plan_options(plan, category_steps(fixes, X)))
-            clf.fit(Xtr, ytr)
-            _searched(folder, clf, clock() - t0, arm=i)
-            if regression:
-                threshold_note, cm = None, None
-                proba, metrics, ci, fit = _evaluate_regression(clf, Xte, yte_enc, plan["metric"], rng)
-            else:
-                threshold_note, fit = _choose_threshold(clf, ytr), None
-                proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng, classes)
-            # The model's own columns are those of the classes in its training rows: wherever the test rows are
-            # scored, they are placed in the run's class list first (_aligned).
-            own = _model_classes(clf, classes)
-            model_path = folder / f"model_{i}.joblib"
-            clf.save(model_path)
-            lb = clf.leaderboard_.head(25)
-            lb = lb.assign(score=lb.score.map(lambda v: _display(plan["metric"], v)))
-            ranked_proba, ranked_thr = _aligned(proba, own, classes, clf.threshold_, rank_metric)
-            arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
-                       confusion=cm, classes=classes or [], fit=fit,
-                       importance=_importance(clf, Xte, yte_enc, plan["metric"], seed, classes=classes),
-                       leaderboard=json.loads(lb.drop(columns=["params"]).assign(
-                           params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
-                       ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
-                       size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
-                       cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
-                       fit_seconds=round(clock() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
-                       text_columns=[str(c) for c in clf.text_columns_],
-                       high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
-                       category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
-                       rashomon=rashomon(clf, X.index.to_numpy()[order[~test]], ytr), composition=composition(clf),
-                       model_file=model_path.name, _proba=ranked_proba, _thr=ranked_thr)
             try:
-                from automl_v2.baselines import compare as compare_baselines
-                own_proba, own_thr = _aligned(proba, own, classes, clf.threshold_, plan["metric"])
-                arm["baselines"] = compare_baselines(own_proba, yte_enc, baselines, plan["metric"], own_thr, seed)
-            except Exception:  # noqa: BLE001
-                arm["baselines"] = []
+                clf = _model(task, plan, n_jobs=n_jobs, random_state=seed, callback=on_trial, clock=clock,
+                             **plan_options(plan, category_steps(fixes, X)))
+                clf.fit(Xtr, ytr)
+                _searched(folder, clf, clock() - t0, arm=i)
+                if regression:
+                    threshold_note, cm = None, None
+                    proba, metrics, ci, fit = _evaluate_regression(clf, Xte, yte_enc, plan["metric"], rng)
+                else:
+                    threshold_note, fit = _choose_threshold(clf, ytr), None
+                    proba, metrics, ci, cm = _evaluate(clf, Xte, yte_enc, plan["metric"], rng, classes, plan_metrics)
+                # The model's own columns are those of the classes in its training rows: wherever the test rows are
+                # scored, they are placed in the run's class list first (_aligned).
+                own = _model_classes(clf, classes)
+                model_path = folder / f"model_{len(arms_out)}.joblib"  # by its place in the results
+                clf.save(model_path)
+                lb = clf.leaderboard_.head(25)
+                lb = lb.assign(score=lb.score.map(lambda v: _display(plan["metric"], v)))
+                arm = dict(title=plan.get("title"), plan=plan, metric=plan["metric"], metrics=metrics, ci=list(ci),
+                           confusion=cm, classes=classes or [], fit=fit,
+                           importance=_importance(clf, Xte, yte_enc, plan["metric"], seed, classes=classes),
+                           leaderboard=json.loads(lb.drop(columns=["params"]).assign(
+                               params=lb["params"].map(lambda p: json.dumps(p, default=str))).to_json(orient="records")),
+                           ensemble=[dict(model=r.model, weight=float(w)) for w, r in clf.ensemble_],
+                           size_bytes=int(clf.final_size_bytes_), latency_ms=float(clf.final_latency_ms_),
+                           cv_score=_display(plan["metric"], clf.ensemble_oof_score_), n_trials=len(clf.records_),
+                           fit_seconds=round(clock() - t0, 1), threshold=clf.threshold_, threshold_note=threshold_note,
+                           text_columns=[str(c) for c in clf.text_columns_],
+                           high_cardinality_columns=[str(c) for c in clf.high_cardinality_columns_],
+                           category_columns=[c for s in clf.feature_steps for c in getattr(s, "output_columns", [])],
+                           rashomon=rashomon(clf, X.index.to_numpy()[order[~test]], ytr), composition=composition(clf),
+                           model_file=model_path.name, _raw=(proba, own, clf.threshold_))
+                try:
+                    from automl_v2.baselines import compare as compare_baselines
+                    own_proba, own_thr = _aligned(proba, own, classes, clf.threshold_, plan["metric"])
+                    arm["baselines"] = compare_baselines(own_proba, yte_enc, baselines, plan["metric"], own_thr, seed)
+                except Exception:  # noqa: BLE001
+                    arm["baselines"] = []
+            except Exception as e:  # noqa: BLE001 - the other plans' results still count
+                if len(spec["arms"]) == 1:
+                    raise
+                failed.append(dict(title=plan.get("title"), error=f"{type(e).__name__}: {e}"[:300]))
+                _emit(folder, "arm_failed", arm=i, error=failed[-1]["error"])
+                continue
             arms_out.append(arm)
             _emit(folder, "arm_done", arm=i, metric=plan["metric"], score=metrics[plan["metric"]], ci=list(ci),
                   n_trials=arm["n_trials"])
+        if not arms_out:
+            raise RuntimeError("every plan failed: " + "; ".join(f"{f['title']}: {f['error']}" for f in failed))
+        rank_metric = arms_out[0]["metric"]  # the first plan that worked
+        for a in arms_out:
+            proba, own, thr = a.pop("_raw")
+            a["_proba"], a["_thr"] = _aligned(proba, own, classes, thr, rank_metric)
         comparisons = _compare(arms_out, yte_enc, rank_metric, rng) if len(arms_out) > 1 else []
         for a in arms_out:
             a.pop("_proba"), a.pop("_thr")
@@ -935,8 +975,11 @@ def execute(folder: str, home: str) -> None:
         sign = 1 if _higher_is_better(rank_metric) else -1
         ranked = [sign * v if (v := a["metrics"].get(rank_metric)) is not None else -np.inf for a in arms_out]
         best = int(np.argmax(ranked))
-        result = dict(task=task, arms=arms_out, comparisons=comparisons, prep_log=log, n_train=len(Xtr), n_test=len(Xte),
+        result = dict(task=task, arms=arms_out, failed=failed, comparisons=comparisons, prep_log=log,
+                      n_train=len(Xtr), n_test=len(Xte),
                       features=[str(c) for c in X.columns], fixes=fixes, best_arm=best,
+                      date_parts={fx["column"]: date_part_names(raw.columns, fx["column"]) for fx in fixes
+                                  if fx.get("action") == "convert_datetime" and fx.get("column")},
                       best_summary=dict(metric=rank_metric, score=arms_out[best]["metrics"].get(rank_metric)))
         storage.write_json(folder / "result.json", result)
         storage.write_json(folder / "status.json", dict(st, state="done", finished=time.time()))
@@ -957,7 +1000,9 @@ def predict_script(run_id: str, arm: int = 0) -> str:
     is written as a Python literal (repr), never pasted into the code, so no name can break or change it."""
     spec = storage.read_json(run_dir(run_id) / "spec.json")
     # the fixes the run applied: a drop its own check did not confirm was left out (profiling.confirmed_fixes)
-    fixes = (storage.read_json(run_dir(run_id) / "result.json") or {}).get("fixes", spec.get("fixes", []))
+    result = storage.read_json(run_dir(run_id) / "result.json") or {}
+    fixes = result.get("fixes", spec.get("fixes", []))
+    parts = result.get("date_parts") or {}  # runs saved before it existed used <column>_<part>
     t = str(spec["target"])
     output = ('rows[PREDICTION] = model.predict(rows)   # the predicted number'
               if spec.get("task") == "regression" else
@@ -978,6 +1023,7 @@ MODEL = {model_download_name(run_id, arm)!r}  # the model file as the app names 
 TARGET = {t!r}  # the column the model predicts; new rows do not need it
 PREDICTION = {t + "_prediction"!r}
 FIXES = json.loads({json.dumps(fixes)!r})  # column fixes applied before training
+DATE_PARTS = json.loads({json.dumps(parts)!r})  # date column -> the names of its parts, as in training
 
 
 def transform(df):
@@ -988,10 +1034,10 @@ def transform(df):
         if fx["action"] == "drop_column":
             df = df.drop(columns=[col])
         elif fx["action"] == "convert_datetime":
-            d = pd.to_datetime(df[col], errors="coerce", format="mixed")
+            d = pd.to_datetime(df[col], errors="coerce", format="mixed", utc={"date_parts" in result!r})
             for name, attr in (("year", "year"), ("month", "month"), ("day", "day"),
                                ("dayofweek", "day_of_week"), ("hour", "hour")):
-                df[f"{{col}}_{{name}}"] = getattr(d.dt, attr)
+                df[DATE_PARTS.get(col, {{}}).get(name, f"{{col}}_{{name}}")] = getattr(d.dt, attr)
             df = df.drop(columns=[col])
     return df
 

@@ -86,6 +86,9 @@ def _download(url: str, suffix_hint: str = "") -> tuple[Path, str]:
                 tmp.write(chunk)
             ctype = r.headers.get("content-type", "")
         done = True
+    except httpx.HTTPStatusError as e:  # its own message repeats the link, with any password or token in it
+        raise ConnectorError(f"Could not download the file: {public_url(url)} answered with error "
+                             f"{e.response.status_code}.") from e
     except httpx.HTTPError as e:
         raise ConnectorError(f"Could not download the file: {e}") from e
     finally:
@@ -154,7 +157,8 @@ class SheetsConnector(Connector):
     def read(self, cfg, table, limit):
         path, _ = _download(sheets_csv_url(cfg.get("url", "")), ".csv")
         try:
-            head = path.read_bytes()[:200].lower()
+            with open(path, "rb") as f:
+                head = f.read(200).lower()
             if b"<html" in head or b"<!doctype" in head:
                 raise ConnectorError("Google asked for a sign-in. Set sharing to “Anyone with the link can view”.")
             return pd.read_csv(path, low_memory=False).head(limit)
@@ -167,9 +171,10 @@ class SheetsConnector(Connector):
 
 READ_ONLY = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
 # "into": SELECT ... INTO OUTFILE / DUMPFILE writes a file on a MySQL server, SELECT ... INTO makes a table elsewhere.
-# The last five are statements that SQL Server runs after a SELECT without any separator.
+# Those from "deny" on are statements that SQL Server runs after a SELECT without any separator.
 FORBIDDEN = re.compile(r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|attach|copy|"
-                       r"call|exec|execute|vacuum|pragma|into|deny|dbcc|kill|shutdown|reconfigure)\b", re.IGNORECASE)
+                       r"call|exec|execute|vacuum|pragma|into|deny|dbcc|kill|shutdown|reconfigure|"
+                       r"(?:backup|restore)\s+(?:database|log)|disable\s+trigger)\b", re.IGNORECASE)
 # Sent before the query where the database has such a setting. For the whole session in MySQL: it also holds for a
 # transaction started later, and the connection is closed after the import.
 SET_READ_ONLY = {"postgresql": "SET TRANSACTION READ ONLY", "mysql": "SET SESSION TRANSACTION READ ONLY",
@@ -191,6 +196,8 @@ def _code(sql: str) -> str:
     def unclear():
         raise ConnectorError(UNCLEAR)
 
+    if re.search(r"\r(?!\n)", sql):
+        unclear()  # a lone carriage return ends a -- comment in PostgreSQL and SQL Server, not in MySQL or SQLite
     out, i, n = [], 0, len(sql)
     backtick = bracket = False  # inside `name` (MySQL, SQLite) or [name] (SQL Server, SQLite)
     hash_eol = -1               # where the line with a # ends (MySQL skips the rest of that line)
@@ -287,12 +294,16 @@ class SqlConnector(Connector):
         except Exception as e:  # noqa: BLE001
             raise ConnectorError(f"Could not create the connection: {e}") from e
 
-    def tables(self, cfg):
+    @staticmethod
+    def _names(engine) -> list[str]:
         from sqlalchemy import inspect
+        insp = inspect(engine)
+        return sorted(insp.get_table_names() + insp.get_view_names())
+
+    def tables(self, cfg):
         engine = self._engine(cfg)
         try:
-            insp = inspect(engine)
-            return sorted(insp.get_table_names() + insp.get_view_names())
+            return self._names(engine)
         except ConnectorError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -312,7 +323,10 @@ class SqlConnector(Connector):
                     stmt = text(check_query(query))
                 elif table:
                     q = engine.dialect.identifier_preparer.quote
-                    schema, _, name = table.rpartition(".")
+                    # "sales.orders" is a table in a schema, unless the database has a table of that very name
+                    schema, name = "", table
+                    if "." in table and table not in self._names(engine):
+                        schema, _, name = table.rpartition(".")
                     stmt = text(f"SELECT * FROM {q(schema) + '.' if schema else ''}{q(name)}")
                 else:
                     raise ConnectorError("Choose a table or write a query.")

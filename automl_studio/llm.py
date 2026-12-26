@@ -65,10 +65,18 @@ def is_this_computer(url: str | None) -> bool:
         return False
 
 
+def is_cloud_model(model: str | None) -> bool:
+    """True for an Ollama cloud model ("gpt-oss:120b-cloud", "glm-4.6:cloud"): the Ollama on this computer passes
+    the prompts for it on to ollama.com."""
+    tag = str(model or "").strip().lower().rpartition(":")[2] if ":" in str(model or "") else ""
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
 def on_this_computer(provider) -> bool:
-    """Does this provider keep prompts on this computer? Only Ollama and LM Studio at a loopback address. A CLI
-    provider runs a program here, but that program sends the prompt to its vendor."""
-    if getattr(provider, "kind", None) == "cli":
+    """Does this provider keep prompts on this computer? Only Ollama and LM Studio at a loopback address, and not
+    with a cloud model of Ollama's. A CLI provider runs a program here, but that program sends the prompt to its
+    vendor."""
+    if getattr(provider, "kind", None) == "cli" or is_cloud_model(getattr(provider, "model", None)):
         return False
     base = getattr(provider, "base", None)
     return isinstance(base, str) and is_this_computer(base)

@@ -38,12 +38,18 @@ def _kind(s: pd.Series) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         if sample.str.len().between(6, 40).mean() > 0.9 and \
-                pd.to_datetime(sample, errors="coerce", format="mixed").notna().mean() > 0.9:
+                parse_dates(sample).notna().mean() > 0.9:
             return "datetime"
     from automl_v2.text import is_text
     if is_text(s):  # the engine's own test, so the studio and the search agree on what is text
         return "text"
     return "categorical"
+
+
+def parse_dates(s: pd.Series) -> pd.Series:
+    """Dates in any common form; what is none is missing. Times with a UTC offset are read as UTC: summer and winter
+    time in one column have two, and pandas refuses such a mix otherwise."""
+    return pd.to_datetime(s, errors="coerce", format="mixed", utc=True)
 
 
 def _check(cid, severity, title, detail, column=None, fix=None):
@@ -77,19 +83,24 @@ def target_task(df: pd.DataFrame, target: str, kind: str | None = None) -> str:
 
 
 def _single_column_score(x: pd.Series, y: pd.Series) -> float:
-    """Balanced accuracy of a depth-3 tree on one column (3-fold CV). Fast leakage screen."""
+    """Balanced accuracy of a small tree on one column (3-fold CV). Fast leakage screen."""
     from sklearn.model_selection import cross_val_score
     from sklearn.tree import DecisionTreeClassifier
     if pd.api.types.is_numeric_dtype(x):
         X = x.fillna(x.median() if x.notna().any() else 0).to_numpy().reshape(-1, 1)
     else:
         X = x.astype(str).astype("category").cat.codes.to_numpy().reshape(-1, 1)
-    folds = int(min(3, y.value_counts().min()))
-    if folds < 2:
+    counts = y.value_counts()
+    counts = counts[counts >= 3]  # one row of a class (a typo) must not switch the check off for the others
+    if len(counts) < 2:  # and with one class every column "predicts" it perfectly
         return 0.0
+    kept = y.isin(counts.index).to_numpy()
+    X, y = X[kept], y[kept]
+    # a depth of 3 has 8 leaves, too few to tell more classes than that apart
+    size = dict(max_depth=3) if len(counts) <= 4 else dict(max_leaf_nodes=2 * len(counts))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return float(cross_val_score(DecisionTreeClassifier(max_depth=3, random_state=0), X, y, cv=folds,
+        return float(cross_val_score(DecisionTreeClassifier(**size, random_state=0), X, y, cv=3,
                                      scoring="balanced_accuracy").mean())
 
 
@@ -179,11 +190,12 @@ def confirmed_fixes(df: pd.DataFrame, target: str, task: str, fixes: list[dict],
 def owned_columns(df: pd.DataFrame, target: str, task: str, fixes: list[dict], column: str) -> set:
     """The columns of the prepared table that are there only while the marked drop of ``column`` is left out of
     ``fixes``: the column itself, or what another fix makes of it (a date split into parts)."""
-    part = df[[column, target]]
+    part, names = df[[column, target]], list(df.columns)  # the parts are named as in the whole table
     mine = [fx for fx in fixes or [] if fx.get("column") in (column, target)]
     marked = marked_fixes(mine, part, target)
-    return set(apply_fixes(part, target, [fx for fx in mine if not any(fx is m for m in marked)], task)[0].columns) \
-        - set(apply_fixes(part, target, mine, task)[0].columns)
+    return set(apply_fixes(part, target, [fx for fx in mine if not any(fx is m for m in marked)], task,
+                           columns=names)[0].columns) \
+        - set(apply_fixes(part, target, mine, task, columns=names)[0].columns)
 
 
 def reserved_test_rows(df: pd.DataFrame, target: str, task: str = "classification",
@@ -256,6 +268,11 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
             v = v[np.isfinite(v.to_numpy(dtype=float, na_value=np.nan))]  # +-inf: no statistic survives them
             col.update(min=float(v.min()) if v.notna().any() else None, max=float(v.max()) if v.notna().any() else None,
                        mean=float(v.mean()) if v.notna().any() else None, std=float(v.std()) if v.notna().sum() > 1 else None)
+            stray = int((s.notna() & pd.to_numeric(s, errors="coerce").isna()).sum())
+            if stray and c != target:
+                checks.append(_check("mixed_numbers", "warning", f"“{c}” has {stray} value(s) that are not numbers",
+                                     "Because of them models read the whole column as categories, not as numbers. "
+                                     "Empty those cells in the file and import it again.", c))
         else:
             top = s.astype(str).where(s.notna()).value_counts().head(5)
             col["top"] = [dict(value=str(k), count=int(v)) for k, v in top.items()]
@@ -318,19 +335,20 @@ def profile(df: pd.DataFrame, target: str | None = None, task: str | None = None
             infinite = int((v.notna().to_numpy() & ~finite).sum())
             v = v[finite]  # as a run reads it: +-inf is no more a value to predict than a blank
             tgt["classes"], tgt["n_classes"] = [], 0
-            q = v.quantile([0.0, 0.25, 0.5, 0.75, 1.0]).tolist()
             skew = float(v.skew()) if len(v) > 2 else 0.0
-            hist, edges = np.histogram(v, bins=min(30, max(5, int(np.sqrt(len(v))))))
-            tgt["stats"] = dict(mean=float(v.mean()), std=float(v.std()) if len(v) > 1 else 0.0, min=q[0], q1=q[1],
-                                median=q[2], q3=q[3], max=q[4], skew=skew, unique=int(v.nunique()),
-                                histogram=dict(counts=hist.tolist(), edges=[float(e) for e in edges]))
+            if len(v):  # none when every value is missing, text or infinite
+                q = v.quantile([0.0, 0.25, 0.5, 0.75, 1.0]).tolist()
+                hist, edges = np.histogram(v, bins=min(30, max(5, int(np.sqrt(len(v))))))
+                tgt["stats"] = dict(mean=float(v.mean()), std=float(v.std()) if len(v) > 1 else 0.0, min=q[0], q1=q[1],
+                                    median=q[2], q3=q[3], max=q[4], skew=skew, unique=int(v.nunique()),
+                                    histogram=dict(counts=hist.tolist(), edges=[float(e) for e in edges]))
             if pd.to_numeric(df[target], errors="coerce").notna().sum() < df[target].notna().sum():
                 checks.append(_check("target_not_numeric", "warning", f"Some values of “{target}” are not numbers",
                                      "Those rows are left out of training and testing.", target))
             if infinite:
                 checks.append(_check("target_infinite", "warning", f"{infinite} values of “{target}” are infinite",
                                      "Those rows are left out of training and testing.", target))
-            if abs(skew) > 2 and v.min() >= 0:
+            if len(v) and abs(skew) > 2 and v.min() >= 0:
                 checks.append(_check("skewed_target", "info", f"“{target}” is strongly skewed (skewness {skew:.1f})",
                                      "A few very large values dominate RMSE, so the model works hardest on them. If "
                                      "typical rows matter more, judge models by MAE.", target))
@@ -401,8 +419,25 @@ def llm_view(prof: dict, df: pd.DataFrame | None = None, share_samples: bool = F
     return view
 
 
+DATE_PARTS = (("year", "year"), ("month", "month"), ("day", "day"), ("dayofweek", "day_of_week"), ("hour", "hour"))
+
+
+def date_part_names(columns, column: str) -> dict[str, str]:
+    """What the parts of the date ``column`` are called in a table with these ``columns``: ``<column>_<part>``, with a
+    number added when the table already has a column of that name. A part must never replace a column: one that
+    replaced the target was trained on and predicted in its place."""
+    taken, out = {str(c) for c in columns}, {}
+    for part, _ in DATE_PARTS:
+        name, n = f"{column}_{part}", 2
+        while name in taken:
+            name, n = f"{column}_{part}_{n}", n + 1
+        out[part] = name
+        taken.add(name)
+    return out
+
+
 def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "classification",
-                other_targets=()) -> tuple[pd.DataFrame, list[str]]:
+                other_targets=(), columns=None) -> tuple[pd.DataFrame, list[str]]:
     """Apply fix actions; returns the new frame and a human-readable log. For regression the target becomes
     numbers and rows without a finite numeric target are dropped. Rows keep their index labels, so the caller
     can tell which rows of ``df`` are left.
@@ -410,7 +445,11 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "c
     ``other_targets``: the other columns predicted from this table (one model each). They are removed before any
     fix runs, whatever the order of ``fixes``, so no fix can turn one of them into input columns. A column with a
     ``drop_column`` fix is dropped whatever the order as well: a date split into parts before its drop would
-    otherwise stay in the table under other names."""
+    otherwise stay in the table under other names.
+
+    ``columns``: the columns of the uploaded table when ``df`` holds only some of them; the names of date parts
+    depend on them (``date_part_names``)."""
+    columns = list(df.columns if columns is None else columns)
     log = []
     dropped = {fx.get("column") for fx in fixes or [] if fx.get("action") == "drop_column"}
     y, ok = usable_target(df[target], task)
@@ -443,12 +482,12 @@ def apply_fixes(df: pd.DataFrame, target: str, fixes: list[dict], task: str = "c
                 continue  # its drop comes later in the list
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                d = pd.to_datetime(df[col], errors="coerce", format="mixed")
-            for name, attr in (("year", "year"), ("month", "month"), ("day", "day"),
-                               ("dayofweek", "day_of_week"), ("hour", "hour")):
+                d = parse_dates(df[col])
+            names = date_part_names(columns, col)
+            for part, attr in DATE_PARTS:
                 vals = getattr(d.dt, attr)
                 if vals.nunique(dropna=True) > 1:
-                    df[f"{col}_{name}"] = vals
+                    df[names[part]] = vals
             df = df.drop(columns=[col])
             log.append(f"Split “{col}” into date parts")
         elif action == "drop_rare_classes" and task != "regression" and col == target:  # not another target's fix
