@@ -244,10 +244,10 @@ def dataset_meta(ds_id: str) -> dict:
 
 
 def load_dataset(ds_id: str) -> pd.DataFrame:
-    path = home() / "datasets" / safe_id(ds_id) / "data.parquet"
-    if not path.exists():
-        raise UnknownDataset(ds_id)
-    return pd.read_parquet(path)
+    try:
+        return pd.read_parquet(home() / "datasets" / safe_id(ds_id) / "data.parquet")
+    except FileNotFoundError:
+        raise UnknownDataset(ds_id) from None
 
 
 def list_datasets() -> list[dict]:
