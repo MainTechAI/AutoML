@@ -14,6 +14,7 @@
   <a href="https://pypi.org/project/automl-studio/"><img alt="PyPI" src="https://img.shields.io/pypi/v/automl-studio?color=3776ab"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776ab">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-0e6e73"></a>
+  <a href="https://buymeacoffee.com/maintechai"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 <p align="center">
