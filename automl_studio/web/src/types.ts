@@ -273,7 +273,7 @@ export interface Baseline {
 export interface Comparison {
   arm: number;
   versus: number;
-  difference: number;
+  difference: number | null;
   ci: [number, number] | null;
   p_value: number;
   p_holm: number;
@@ -284,6 +284,8 @@ export interface Comparison {
 export interface RunResult {
   task?: Task;
   arms: ArmResult[];
+  /** Plans that produced no model; they are not in ``arms``. */
+  failed?: { title: string; error: string }[];
   comparisons: Comparison[];
   prep_log: string[];
   n_train: number;
@@ -438,7 +440,12 @@ export interface Runtimes {
   active: string | null;
   job: RuntimeJob | null;
   error: string | null;
+  /** This Python's builds: `base` plus a folder per Python version. */
   folder: string;
+  /** The runtimes folder: the default one in the studio folder, or one the user chose (another disk, say). */
+  base: string;
+  default_base: string;
+  custom_folder: boolean;
 }
 
 /** The app's own updates (automl_studio/updates.py). */

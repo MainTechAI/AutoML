@@ -35,6 +35,15 @@ export default function RuntimePanel({ onChange }: { onChange?: () => void }) {
     return () => clearInterval(t);
   }, [busy, load, onChange]);
 
+  async function setFolder(folder: string | null) {
+    setPending("folder");
+    setError(null);
+    try {
+      setData(await api.post<Runtimes>("/api/runtimes/folder", { folder }));
+      return true;
+    } catch (e) { setError((e as Error).message); return false; } finally { setPending(null); }
+  }
+
   async function act(id: string | null, action: string) {
     setPending(id ?? "all");
     setError(null);
@@ -82,11 +91,51 @@ export default function RuntimePanel({ onChange }: { onChange?: () => void }) {
             ))}
           </ul>
           {data.error && <p className="small muted" role="status">{data.error}{data.items.length ? " The list may be out of date." : ""}</p>}
-          <p className="small muted">Downloaded from download.pytorch.org into <code className="rt-path">{data.folder}</code>. PyTorch is BSD-licensed software by the PyTorch Foundation.</p>
+          <Folder data={data} locked={busy || (pending !== null && pending !== "folder")} saving={pending === "folder"} save={setFolder} />
+          <p className="small muted">PyTorch is BSD-licensed software by the PyTorch Foundation.</p>
         </>
       )}
       <ErrorNote message={error} />
     </section>
+  );
+}
+
+function Folder({ data, locked, saving, save }: { data: Runtimes; locked: boolean; saving: boolean; save: (folder: string | null) => Promise<boolean> }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(data.base);
+  const hasBuilds = data.items.some((i) => i.installed);
+  async function submit(folder: string | null) {
+    if (await save(folder)) setEditing(false);
+  }
+  if (!editing)
+    return (
+      <div className="rt-folder">
+        <p className="small muted">
+          Downloaded from download.pytorch.org into <code className="rt-path">{data.folder}</code>
+          {data.custom_folder ? " (a folder you chose)" : ""}.
+        </p>
+        <Button kind="quiet" disabled={locked || hasBuilds}
+          title={hasBuilds ? "Remove the downloaded builds first; they are not moved." : undefined}
+          onClick={() => { setValue(data.base); setEditing(true); }}>Change folder</Button>
+      </div>
+    );
+  return (
+    <form className="stack rt-folder-form" onSubmit={(e) => { e.preventDefault(); void submit(value); }}>
+      <label className="field">
+        Download PyTorch into this folder
+        <input className="input rt-path" value={value} autoFocus spellCheck={false}
+          placeholder="K:\AutoML\runtimes" onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <p className="small muted">
+        A folder on any disk, for example one with more free space: a CUDA build needs about 7 GB while it installs.
+        The studio creates it if needed. Default: <code className="rt-path">{data.default_base}</code>
+      </p>
+      <div className="row">
+        <Button type="submit" kind="primary" busy={saving} disabled={locked || !value.trim()}>Save</Button>
+        {data.custom_folder && <Button disabled={locked || saving} onClick={() => void submit(null)}>Use the default</Button>}
+        <Button kind="quiet" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+      </div>
+    </form>
   );
 }
 

@@ -27,7 +27,10 @@ export async function POST(request: Request): Promise<Response> {
   if (Number.isFinite(length) && length > MAX_BODY) return json({ error: "The message is too large." }, 413);
   let body: Record<string, unknown>;
   try {
-    body = await request.json();
+    const raw = await request.text();
+    // content-length is absent when the body is sent in chunks: what counts is what arrived
+    if (new TextEncoder().encode(raw).length > MAX_BODY) return json({ error: "The message is too large." }, 413);
+    body = JSON.parse(raw);
   } catch {
     return json({ error: "Send JSON." }, 400);
   }

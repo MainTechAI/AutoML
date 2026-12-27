@@ -142,7 +142,7 @@ export default function SettingsView({ settings, onChange, update, section }: {
           <input type="checkbox" checked={settings.share_samples} onChange={(e) => save({ share_samples: e.target.checked })} />
           <span>
             Let the AI see sample rows: the first five rows and the most common values of each column
-            <span className="small muted" style={{ display: "block" }}>Off by default. Your data stays on your computer: without this, a cloud AI gets only a summary of the table (column names and types, missing and distinct counts, numeric summaries, the outcome's categories), never rows. A local model (Ollama, LM Studio) keeps everything on your computer either way; a signed-in CLI (Antigravity, Claude Code, Codex) is a cloud model. Every request and answer is kept in the studio's llm_log folder.</span>
+            <span className="small muted" style={{ display: "block" }}>Off by default. Your data stays on your computer: without this, a cloud AI gets only a summary of the table (column names and types, missing and distinct counts, numeric summaries, the outcome's categories), never rows. A local model (Ollama, LM Studio) keeps everything on your computer either way, except Ollama's cloud models (names ending in “cloud”), which run on Ollama's servers; a signed-in CLI (Antigravity, Claude Code, Codex) is a cloud model. Every request and answer is kept in the studio's llm_log folder.</span>
           </span>
         </label>
       </section>

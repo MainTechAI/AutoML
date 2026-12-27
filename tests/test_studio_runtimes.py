@@ -296,6 +296,48 @@ def test_a_runtime_is_ignored_when_switched_off_or_made_for_another_python(studi
     assert runtimes.activate() is None and runtimes.installed() == {}
 
 
+# ----------------------------------------------------------------------------- the runtimes folder
+def test_builds_can_go_to_a_folder_on_another_disk(studio, tmp_path):
+    other = tmp_path / "other disk" / "runtimes"
+    runtimes.set_folder(f' "{other}" ')                  # pasted with quotes and spaces
+    st = runtimes.status()
+    assert st["custom_folder"] and Path(st["base"]) == other and Path(st["folder"]) == other / PY
+    runtimes.install("torch-cpu")
+    assert (j := wait())["state"] == "done", j
+    assert (other / PY / "torch-cpu" / "torch" / "__init__.py").exists()
+    assert not (studio / "runtimes" / PY / "torch-cpu").exists()
+    assert runtimes.activate() == "torch-cpu" and sys.path[-1] == str(other / PY / "torch-cpu")
+    with pytest.raises(runtimes.RuntimeError_, match="Remove the downloaded builds first"):
+        runtimes.set_folder(str(tmp_path / "third"))   # builds are not moved
+    runtimes.remove("torch-cpu")
+    runtimes.set_folder(None)                          # back to the default
+    st = runtimes.status()
+    assert not st["custom_folder"] and Path(st["folder"]) == studio / "runtimes" / PY and st["active"] is None
+
+
+def test_a_folder_that_holds_builds_or_is_not_usable_is_refused(studio, tmp_path):
+    planted = tmp_path / "planted"
+    (planted / PY / "torch-cpu").mkdir(parents=True)  # not downloaded by the studio: never put on sys.path
+    with pytest.raises(runtimes.RuntimeError_, match="already holds PyTorch builds"):
+        runtimes.set_folder(str(planted))
+    with pytest.raises(runtimes.RuntimeError_, match="full path"):
+        runtimes.set_folder("relative/folder")
+    (tmp_path / "a file").write_text("x")
+    with pytest.raises(runtimes.RuntimeError_, match="not a folder"):
+        runtimes.set_folder(str(tmp_path / "a file"))
+    assert not runtimes.status()["custom_folder"]
+
+
+def test_the_folder_does_not_change_during_a_download(studio, tmp_path):
+    mode(studio, "slow")
+    runtimes.install("torch-cpu")
+    wait(states=("downloading",))
+    with pytest.raises(runtimes.RuntimeError_, match="download is in progress"):
+        runtimes.set_folder(str(tmp_path / "elsewhere"))
+    runtimes.cancel()
+    assert wait()["state"] == "cancelled"
+
+
 # ----------------------------------------------------------------------------- the API
 def test_the_api_lists_installs_and_refuses_unknown_builds(studio):
     from automl_studio import server
@@ -311,6 +353,10 @@ def test_the_api_lists_installs_and_refuses_unknown_builds(studio):
         r = client.post(path)
         assert r.status_code == 409, path
     assert client.post("/api/runtimes/torch-cpu/remove").json()["active"] is None
+    st = client.post("/api/runtimes/folder", json={"folder": str(studio.parent / "k")}).json()
+    assert st["custom_folder"] and Path(st["base"]) == studio.parent / "k"
+    assert client.post("/api/runtimes/folder", json={"folder": "not/absolute"}).status_code == 409
+    assert client.post("/api/runtimes/folder", json={}).json()["custom_folder"] is False
     assert TestClient(server.app).get("/api/runtimes").status_code == 401  # like every API call: the token
 
 

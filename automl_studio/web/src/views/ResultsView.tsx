@@ -9,10 +9,14 @@ import { Button, ErrorNote, fmtBytes, fmtMetric, fmtNumber, Head, LOWER_IS_BETTE
 import type { ArmResult, Baseline, CatalogEntry, DatasetMeta, ExperimentResult, Plan, RunInfo, RunResult } from "../types";
 import ExperimentView from "./ExperimentView";
 
-function verdict(r: RunResult, metric: string): string {
-  const c = r.comparisons[0];
-  if (!c) return "";
+/** One sentence per plan compared with the first one. All plans are compared on the first plan's metric (runner.py). */
+function verdict(r: RunResult): string {
+  return r.comparisons.map((c) => compareSentence(r, c, r.arms[0].metric)).join(" ");
+}
+
+function compareSentence(r: RunResult, c: RunResult["comparisons"][number], metric: string): string {
   const a = r.arms[c.arm].title, b = r.arms[c.versus].title;
+  if (c.difference === null) return `“${a}” and “${b}” cannot be compared: ${METRIC_NAMES[metric]} is undefined on this test set.`;
   const d = fmtMetric(metric, Math.abs(c.difference));
   if (!c.significant)
     return `“${a}” and “${b}” differ by ${d} ${METRIC_NAMES[metric]}, which is within what chance alone produces on this test set (p = ${c.p_holm.toFixed(2)}). Treat them as equally good.`;
@@ -108,6 +112,7 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
   }, [info]);
 
   useEffect(() => {
+    setScript(null);  // the script of the run shown before
     api.get<RunInfo>(`/api/runs/${runId}`).then((r) => { setInfo(r); setArm(r.result?.best_arm ?? 0); }).catch((e) => setError(e.message));
   }, [runId]);
 
@@ -157,13 +162,17 @@ export default function ResultsView({ runId, again, trainWinner, openRun, openGu
         );
       })()}
 
+      {res.failed?.map((f, i) => <p key={i} className="notice info small">“{f.title}” produced no model: {f.error}</p>)}
+
       {res.arms.length > 1 && (
         <section className="panel stack">
           <h2>Plans compared on the same test rows</h2>
-          <ArmCompare metric={m} arms={res.arms.map((x) => ({ title: x.title, value: x.metrics[m] as number, ci: x.ci }))} />
-          <p>{verdict(res, m)}</p>
+          {/* one metric for all plans, whichever is shown below; an interval is of a plan's own metric */}
+          <ArmCompare metric={res.arms[0].metric} arms={res.arms.filter((x) => x.metrics[res.arms[0].metric] != null).map((x) => ({
+            title: x.title, value: x.metrics[res.arms[0].metric] as number, ci: x.metric === res.arms[0].metric ? x.ci : [null, null] }))} />
+          <p>{verdict(res)}</p>
           <div className="chips" role="group" aria-label="Show plan">
-            {res.arms.map((x, i) => <button key={i} className="chip" aria-pressed={i === arm} onClick={() => setArm(i)}>{x.title}</button>)}
+            {res.arms.map((x, i) => <button key={i} className="chip" aria-pressed={i === arm} onClick={() => { setArm(i); setScript(null); }}>{x.title}</button>)}
           </div>
         </section>
       )}
