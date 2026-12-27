@@ -21,7 +21,9 @@ function readConnection(): Connection | null {
     link.delete("connect");
     link.delete("token");
     history.replaceState(null, "", `${location.pathname}${location.search}${link.toString() ? `#${link}` : ""}`);
-    save({ base: base.replace(/\/$/, ""), token: tok });
+    const fromLink = { base: base.replace(/\/$/, ""), token: tok };
+    save(fromLink);
+    return fromLink;  // not read back: where storage is blocked it would be gone
   }
   try {
     const saved = sessionStorage.getItem(KEY);

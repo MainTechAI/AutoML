@@ -55,7 +55,7 @@ def _matrix(df: pd.DataFrame, num: list[str], cat: list[str]) -> np.ndarray:
     from sklearn.preprocessing import OneHotEncoder, StandardScaler
     X = df[num + cat].copy()
     for c in num:
-        X[c] = pd.to_numeric(X[c], errors="coerce")
+        X[c] = pd.to_numeric(X[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
         lo, hi = X[c].quantile([0.01, 0.99])
         X[c] = X[c].clip(lo, hi)  # a few extreme values shouldn't become a group of their own
     for c in cat:
@@ -111,14 +111,18 @@ def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | N
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fits = {}
-        for kk in ([k] if k else K_RANGE):
+        distinct = len(np.unique(M, axis=0))  # more groups than different rows would leave some empty
+        for kk in sorted({min(kk, distinct) for kk in ([k] if k else K_RANGE)}):
             if kk >= len(sample):
                 continue
             km = KMeans(n_clusters=kk, n_init=4, random_state=seed).fit(M)
             if len(set(km.labels_)) < 2:
                 continue
             fits[kk] = km
-            scores[kk] = float(silhouette_score(M, km.labels_, sample_size=min(2000, len(M)), random_state=seed))
+            try:
+                scores[kk] = float(silhouette_score(M, km.labels_, sample_size=min(2000, len(M)), random_state=seed))
+            except ValueError:  # the sampled rows are all of one group, or each a group of its own
+                scores[kk] = 0.0
     if not fits:
         raise ValueError("The rows are too similar to split into groups.")
     best = k if k in fits else max(scores, key=scores.get)
@@ -138,7 +142,7 @@ def clusters(df: pd.DataFrame, target: str | None = None, exclude: list[str] | N
     y = None
     if target and not numeric:
         y = sample[target].astype(str).where(sample[target].notna())
-    yn = pd.to_numeric(sample[target], errors="coerce") if numeric else None
+    yn = pd.to_numeric(sample[target], errors="coerce").replace([np.inf, -np.inf], np.nan) if numeric else None
     points = [dict(x=round(float(xy[i, 0]), 3), y=round(float(xy[i, 1]), 3), c=int(labels[i]),
                    **({"t": None if pd.isna(y.iloc[i]) else y.iloc[i]} if y is not None else {})) for i in shown]
 
