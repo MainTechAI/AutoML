@@ -168,7 +168,7 @@ export default function DataView({ flow, update, next }: { flow: Flow; update: (
               <p className="muted">{ds.n_rows.toLocaleString()} rows and {ds.n_cols} columns
                 {ds.source && ds.source.connector === "openml" && <>, from <a href={safeUrl(ds.source.url)} target="_blank" rel="noreferrer">OpenML</a></>}
                 {ds.source && ds.source.connector === "catalog" && <>, from <a href={safeUrl(ds.source.url)} target="_blank" rel="noreferrer">{ds.source.name ?? "its publisher"}</a></>}
-                {ds.source && ds.source.connector !== "file" && ds.source.connector !== "openml" && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
+                {ds.source && !["file", "openml", "catalog"].includes(ds.source.connector ?? "file") && <>, imported from {ds.source.url ?? ds.source.path ?? ds.source.connector}{ds.source.table ? ` (${ds.source.table})` : ""}</>}</p>
             </div>
             <label className="field" style={{ minWidth: 260 }}>
               Column to predict

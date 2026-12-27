@@ -93,7 +93,9 @@ export default function RunView({ runId, onTrials, finished, next, restarted, ag
         setLog((l) => [...l, `Finished after ${e.n_trials} trials. Test ${METRIC_NAMES[e.metric] ?? e.metric}: ${fmtMetric(e.metric, e.score)}`]);
       } else if (e.type === "arm_failed") {
         setDone((d) => ({ ...d, [`${e.split ?? 0}-${e.arm}`]: { score: null, metric: "", n_trials: 0 } }));
-        setLog((l) => [...l, `Split ${e.split + 1}: this plan produced no model (${e.error}). The split is left out of the comparison.`]);
+        setLog((l) => [...l, e.split === undefined
+          ? `This plan produced no model (${e.error}). The other plans go on.`
+          : `Split ${e.split + 1}: this plan produced no model (${e.error}). The split is left out of the comparison.`]);
       } else if (e.type === "paused") {
         setPausedSince(e.t);
         setState("paused");
