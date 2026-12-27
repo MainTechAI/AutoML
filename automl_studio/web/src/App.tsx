@@ -95,6 +95,8 @@ export default function App() {
   return <Studio leave={() => { disconnect(); history.replaceState(null, "", location.pathname); setReady(false); }} />;
 }
 
+const VIEWS: readonly string[] = ["data", "check", "plan", "run", "results", "research", "settings", "guide", "feedback"];
+
 function Studio({ leave }: { leave: () => void }) {
   const [view, setView] = useState<View>("data");
   const [flow, setFlow] = useState<Flow>({ dataset: null, target: null, also: [], task: null, profile: null, fixes: [], goal: "", arms: [], draft: null, runId: null, protocol: null });
@@ -114,15 +116,17 @@ function Studio({ leave }: { leave: () => void }) {
     if (glass) document.documentElement.dataset.glass = glass;
     // Restore from the link (#view=…&ds=…&target=…&run=…), else reopen the last dataset and target.
     const link = new URLSearchParams(location.hash.slice(1));
-    const ds = link.get("ds") ?? memory.get("dataset");
-    const run = link.get("run");
+    // Ids become part of API paths, and a link can come from anywhere: "../" in one would call another address.
+    const id = (v: string | null) => (v && /^[A-Za-z0-9_-]{1,80}$/.test(v) ? v : null);
+    const ds = id(link.get("ds")) ?? id(memory.get("dataset"));
+    const run = id(link.get("run"));
     if (run) update({ runId: run });
     if (ds)
       api.get<DatasetMeta>(`/api/datasets/${ds}`).then((meta) => {
         const target = link.get("target") ?? memory.get("target");
         update({ dataset: meta, target: target && meta.columns.includes(target) ? target : null });
-        const v = link.get("view") as View | null;
-        if (v) setView(v);
+        const v = link.get("view");
+        if (v && VIEWS.includes(v) && (run || (v !== "run" && v !== "results"))) setView(v as View);
       }).catch(() => memory.set("dataset", null));
     else if (run && (link.get("view") === "results" || link.get("view") === "run")) setView(link.get("view") as View);
     else if (["research", "settings", "guide", "feedback"].includes(link.get("view") ?? "")) setView(link.get("view") as View);

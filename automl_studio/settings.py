@@ -2,12 +2,13 @@
 only by the current user. Keys are never returned to the browser in full, logged, or written to run files."""
 from __future__ import annotations
 
+import copy
 import os
 import stat
 
 from . import storage
 from . import cli_llm
-from .llm import PROVIDERS, ProviderConfig, is_this_computer
+from .llm import PROVIDERS, ProviderConfig, is_cloud_model, is_this_computer
 
 DEFAULTS = dict(provider="anthropic", models={}, ollama_url="http://localhost:11434",
                 lmstudio_url="http://localhost:1234", share_samples=False,
@@ -24,8 +25,10 @@ def _secrets_path():
 
 
 def load() -> dict:
-    data = dict(DEFAULTS)
+    data = copy.deepcopy(DEFAULTS)  # save() changes "models" in place
     data.update(storage.read_json(_settings_path(), {}) or {})
+    if data["provider"] not in PROVIDERS:  # saved by a version that had another one
+        data["provider"] = DEFAULTS["provider"]
     return data
 
 
@@ -61,8 +64,9 @@ def save(update: dict) -> dict:
 def _keyring():
     try:
         import keyring
-        keyring.get_keyring()
-        return keyring
+        from keyring.backends import fail
+        # Without a keychain (many Linux servers) keyring gives a backend whose every call raises.
+        return None if isinstance(keyring.get_keyring(), fail.Keyring) else keyring
     except Exception:  # noqa: BLE001 - not installed, or no usable backend
         return None
 
@@ -98,8 +102,13 @@ def get_key(provider: str) -> str | None:
     if PROVIDERS[provider].kind == "cli":
         return None  # the CLI keeps its own sign-in; the studio never reads it
     kr = _keyring()
-    key = kr.get_password(SERVICE, provider) if kr is not None else \
-        (storage.read_json(_secrets_path(), {}) or {}).get(provider)
+    if kr is None:
+        key = (storage.read_json(_secrets_path(), {}) or {}).get(provider)
+    else:
+        try:
+            key = kr.get_password(SERVICE, provider)
+        except Exception:  # noqa: BLE001 - a locked keychain: no key for now, but Settings must still open
+            key = None
     env = PROVIDERS[provider].env_key
     return key or (os.environ.get(env) if env else None)
 
@@ -111,8 +120,10 @@ def public(data: dict | None = None) -> dict:
     for name, cls in PROVIDERS.items():
         k = get_key(name)
         keys[name] = None if not k else ("…" + k[-4:] if len(k) > 8 else "set")
-    # which providers keep prompts on this computer: Ollama or LM Studio, and only at a localhost address
-    local = [n for n in ("ollama", "lmstudio") if is_this_computer(data.get(f"{n}_url"))]
+    # which providers keep prompts on this computer: Ollama or LM Studio, only at a localhost address and not with
+    # one of Ollama's cloud models
+    local = [n for n in ("ollama", "lmstudio") if is_this_computer(data.get(f"{n}_url"))
+             and not is_cloud_model((data.get("models") or {}).get(n))]
     return dict(data, keys=keys, keychain=_keyring() is not None, local_providers=local,
                 providers=[_describe(n, c) for n, c in PROVIDERS.items()])
 

@@ -50,7 +50,8 @@ def _prepare(X_train: pd.DataFrame, X_test: pd.DataFrame) -> tuple[pd.DataFrame,
     """Numbers stored as text become numeric, everything else non-numeric becomes strings. Each column's type is
     decided on the training rows and applied to the test rows too: decided separately, a column of numbers with
     one stray string among the test rows would be numeric in training and text in the test."""
-    Xtr, Xte = X_train.copy(), X_test.copy()
+    from .preprocessing import category_labels, plain_numbers
+    Xtr, Xte = plain_numbers(X_train).copy(), plain_numbers(X_test).copy()
     for c in Xtr.columns:
         s = Xtr[c]
         if pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s):
@@ -60,7 +61,10 @@ def _prepare(X_train: pd.DataFrame, X_test: pd.DataFrame) -> tuple[pd.DataFrame,
         elif pd.api.types.is_numeric_dtype(s):
             numeric = True
         else:
-            continue  # dates, pandas categoricals: left as they are
+            for X in (Xtr, Xte):  # pandas categoricals, of text or of numbers
+                if c in X.columns:
+                    X[c] = category_labels(X[c])
+            continue
         for X in (Xtr, Xte):
             if c not in X.columns:
                 continue
@@ -143,8 +147,6 @@ def compare(model_pred: np.ndarray, y_test, baselines: list[dict], metric: str, 
         i = slice(None) if idx is None else idx
         return sign * score_matrix(metric, y[i], pred[i], t)
 
-    rng = np.random.default_rng(random_state)
-    boots = [rng.integers(0, len(y), len(y)) for _ in range(N_BOOT)]
     mine = score(model_pred, t=thr)
     rows = []
     for b in baselines:
@@ -152,12 +154,18 @@ def compare(model_pred: np.ndarray, y_test, baselines: list[dict], metric: str, 
             base = score(b["pred"])
         except ValueError:
             continue
+        if not np.isfinite(base):
+            continue
         diffs = []
-        for idx in boots:
+        rng = np.random.default_rng(random_state)  # the same resamples for every baseline, never all in memory
+        for _ in range(N_BOOT):
+            idx = rng.integers(0, len(y), len(y))
             try:
-                diffs.append(sign * (score(model_pred, idx, thr) - score(b["pred"], idx)))
+                d = sign * (score(model_pred, idx, thr) - score(b["pred"], idx))
             except ValueError:  # a resample without every class
                 continue
+            if np.isfinite(d):
+                diffs.append(d)
         gain = sign * (mine - base)
         ci = [float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))] if len(diffs) >= N_BOOT // 2 else None
         rows.append(dict(id=b["id"], name=b["name"], about=b["about"], score=float(base), gain=float(gain), ci=ci,

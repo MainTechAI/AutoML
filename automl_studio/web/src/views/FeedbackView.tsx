@@ -132,7 +132,8 @@ export default function FeedbackView({ settings, goSettings }: { settings: Setti
   const demo = mode() === "demo";
   const canAnonymise = !demo && aiReady(settings);
 
-  useEffect(() => { memory.set("feedback-draft", message || null); }, [message]);
+  // A draft is kept for the next visit, but not the original of an anonymous message: that stays off the disk.
+  useEffect(() => { memory.set("feedback-draft", anonymous ? null : message || null); }, [message, anonymous]);
   useEffect(() => { service.published().then((r) => setPublished(r.items)).catch(() => setPublished([])); }, [sent]);
   useEffect(() => { setRewrite(null); }, [message, anonymous]);  // a changed message needs a new rewrite
 
