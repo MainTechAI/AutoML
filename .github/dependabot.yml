@@ -16,6 +16,13 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    # CodeQL init and analyze must use the same release in each workflow.
+    groups:
+      codeql:
+        patterns: ["github/codeql-action/*"]
+      codeql-security:
+        applies-to: security-updates
+        patterns: ["github/codeql-action/*"]
   # The web UI and the feedback functions (the built UI is committed, so a merge needs `npm run build`).
   - package-ecosystem: npm
     directory: "/automl_studio/web"
